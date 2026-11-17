@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "base": {
+    "name": "drax-ai-workflow",
+    "version": "0.4.2"
+  },
+  "project": "requester",
+  "workflows": [
+    "council",
+    "hillclimb",
+    "grilling",
+    "handoff",
+    "security"
+  ],
+  "checks": {
+    "build": {
+      "command": "npm run build",
+      "cwd": "."
+    },
+    "test": {
+      "command": "npm test",
+      "cwd": "."
+    },
+    "free": [],
+    "paid": []
+  },
+  "verify": {
+    "surface": "web",
+    "seed": "",
+    "capture": "",
+    "widths": [
+      375,
+      900
+    ],
+    "themes": [
+      "light",
+      "dark"
+    ],
+    "notes": ""
+  },
+  "rubrics": {
+    "default": "perception"
+  },
+  "docs": {
+    "issues": ".scratch",
+    "glossary": "GLOSSARY.md",
+    "adr": "docs/adr"
+  },
+  "neverCommit": [
+    ".env",
+    "*.pem",
+    "*.key",
+    "*.local.json"
+  ],
+  "packs": [
+    "engineering"
+  ]
+}

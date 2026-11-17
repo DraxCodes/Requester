@@ -1,0 +1,181 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "surplus/deepseek-v4.1-flash-1017",
+  "compaction": {
+    "auto": true,
+    "buffer": "20%",
+    "keep": {
+      "tokens": 12000
+    }
+  },
+  "tool_output": {
+    "max_lines": 500,
+    "max_bytes": 32768
+  },
+  "provider": {
+    "surplus": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Surplus Intelligence",
+      "options": {
+        "baseURL": "https://api.surplusintelligence.ai/min80/v1",
+        "apiKey": "{env:SURPLUS_API_KEY}"
+      },
+      "models": {
+        "deepseek-v4.1-flash-1017": {
+          "name": "DeepSeek 4.1 Flash 1017 (Surplus)",
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
+        },
+        "glm-5.3-flash": {
+          "name": "GLM 5.3 Flash (Surplus)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
+        },
+        "qwen3.8-flash": {
+          "name": "Qwen 3.8 Flash (Surplus)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
+        },
+        "claude-haiku-4.5": {
+          "name": "Claude Haiku 4.5 (Surplus)",
+          "tool_call": true,
+          "reasoning": false,
+          "limit": {
+            "context": 200000,
+            "output": 32000
+          }
+        },
+        "claude-sonnet-5": {
+          "name": "Claude Sonnet 5 (Surplus)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
+        },
+        "claude-sonnet-4.6": {
+          "name": "Claude Sonnet 4.6 (Surplus)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
+        }
+      }
+    }
+  },
+  "agents": {
+    "task-orchestrator": {
+      "model": "surplus/deepseek-v4.1-flash-1017#low"
+    },
+    "plan-architect": {
+      "model": "surplus/deepseek-v4.1-flash-1017#medium",
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "quality-gatekeeper": {
+      "model": "surplus/glm-5.3-flash#medium",
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "security-auditor": {
+      "model": "surplus/claude-sonnet-5#medium",
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    }
+  },
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "read",
+      "resource": "**/.env*",
+      "effect": "ask"
+    },
+    {
+      "action": "read",
+      "resource": "**/*.pem",
+      "effect": "ask"
+    },
+    {
+      "action": "read",
+      "resource": "**/*.key",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git push",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "rm -rf *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "Remove-Item *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git reset --hard *",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git clean *",
+      "effect": "ask"
+    },
+    {
+      "action": "skill",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "skill",
+      "resource": "setup-pre-commit",
+      "effect": "deny"
+    },
+    {
+      "action": "skill",
+      "resource": "context-engineering",
+      "effect": "deny"
+    }
+  ]
+}
