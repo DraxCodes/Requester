@@ -129,7 +129,7 @@ export default async function BrowsePage({
           {isAdmin ? (
             <Link
               href="/settings"
-              className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+              className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
               Open settings
             </Link>
@@ -184,7 +184,7 @@ function SearchResults({
           {isAdmin ? (
             <Link
               href="/settings"
-              className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+              className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
               Open settings
             </Link>
@@ -199,7 +199,7 @@ function SearchResults({
           <div className="mt-4 flex flex-wrap gap-3">
             <Link
               href={searchHref(query, page)}
-              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
               Try again
             </Link>

@@ -310,3 +310,9 @@ this as taken; changing it needs a measured repeat-search rate, not a hunch.
   two-line title pushes its own meta line 18px off the row baseline. Measured on the live dev
   view: **0 rows with a baseline break in 33 rows** at 375 and 900 — `min-h-[2lh]` on the title
   plus `mt-auto` on the meta already does it, and the gate's reading was the correct one.
+- **The third gate shipped the lane at 8/10.** It named five nits and, deliberately, left them:
+  `/browse` has three names across three screens ("Browse all", "Browse the lists", "Browse"); the
+  zero state repeats the query in the heading and the panel; the error state offers a retry in the
+  form and in the panel; a single-page result set and a search-unconfigured state have no shot;
+  and the filled link-CTAs now carry the same `hover:opacity-90` as `Button`'s primary variant.
+  None is on the main path. A future pass should fix them together, not one per commit.

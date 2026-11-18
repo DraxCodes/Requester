@@ -112,7 +112,7 @@ export default async function TitlePage({
             {unconfigured ? null : (
               <Link
                 href={`/browse/${mediaType}/${tmdbId}`}
-                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
               >
                 Try again
               </Link>
@@ -120,7 +120,7 @@ export default async function TitlePage({
             {unconfigured && isAdmin ? (
               <Link
                 href="/settings"
-                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
               >
                 Open settings
               </Link>
