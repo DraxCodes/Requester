@@ -240,7 +240,7 @@ await page.waitForSelector("#results-heading", { timeout: 30000 });
 await settleImages();
 run.search = await page.evaluate(() => ({
   heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
-  pageLine: document.querySelector("#results-heading + p")?.textContent?.trim() ?? "",
+  pageLine: document.querySelector("#results-page")?.textContent?.trim() ?? "",
   links: [...document.querySelectorAll("main section ul li a")].map((a) => a.getAttribute("href")),
   titles: [...document.querySelectorAll("main section ul li h2")].map((h2) => h2.textContent?.trim() ?? ""),
   aspects: Array.from(document.querySelectorAll("main section [data-poster-image]")).map((img) => {

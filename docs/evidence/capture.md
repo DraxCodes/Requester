@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `67af2ef` + uncommitted changes
+- Commit: `010df2e` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -40,7 +40,10 @@
 - `setup-done-375-dark.png` (the one-time card)
 - `search-pending-375-dark.png` (busy)
 - `search-empty-375-dark.png` (no results, shelf filter)
-- `search-none-375-dark.png` (no results, catalogue search)
+- `search-none-375-dark.png`, `search-none-375-light.png` (no results, catalogue search)
+- `search-page2-375-dark.png` (page 2 of results)
+- `search-error-375-dark.png` (a failed search)
+- `browse-unconfigured-375-dark.png` (browse before a key exists)
 
 ## Assertions
 
@@ -64,6 +67,7 @@
 | PASS | no horizontal overflow on the empty shelf at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the empty shelf at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the empty shelf at 900 light | 900 <= 900 |
+| PASS | browse with no credential says what is missing and who can fix it | Find something to watch — says true, settings true |
 | PASS | the verify shelf was seeded | 15 titles |
 | PASS | the wall shows at least 12 posters | 15 |
 | PASS | every poster sits in a 2:3 box | 15 boxes |
@@ -117,18 +121,22 @@
 | PASS | search drops people and malformed results | filtered |
 | PASS | search results link to their title pages | /browse/movie/438631, /browse/tv/84773 |
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23068 bytes |
+| PASS | a search owns the page heading instead of the browse one | Results for “dune” |
+| PASS | results offer a labelled way back to the rows | /browse |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 22973 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 light | 900 <= 900 |
 | PASS | a search with no results names the query and offers a way back | line true, posters 0, clear true |
+| PASS | the second page names its position and offers the way back | Results for “dune” — Page 2 of 2; /browse?q=dune |
+| PASS | a failed search says so, keeps the query and offers a retry | Results for “boom” — says true, retry true |
 | PASS | the signed-in name is legible and complete at 375 | {"width":56,"height":16,"clipped":false,"title":"Alexandra Whitmore","pastRight":-16} |
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 21/21 |
 | PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 16/16 |
-| PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 8/8 |
+| PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 4/4 |
 | PASS | the settings tab order reaches both integrations | 16 stops, page / form / radarr / sonarr |
 | PASS | signing out and back in returns to the shelf | / |

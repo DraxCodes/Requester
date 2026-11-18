@@ -40,17 +40,58 @@ export default async function BrowsePage({
   const unconfigured = rows.length > 0 && rows.every((row) => row.state === "unconfigured");
   const retryable = rows.some((row) => row.state === "error" || row.state === "stale");
 
+  // A search is a different state, not a section of this one, so it owns the
+  // page's heading. Leaving "Find something to watch" and the rows' subtitle on
+  // screen while the rows are gone told the user the page had not changed - the
+  // gate named that as the first flaw holding the lane at 7.
+  const resultPageLine =
+    search && search.state === "fresh"
+      ? search.totalPages > 1
+        ? `Page ${search.page} of ${search.totalPages}`
+        : search.titles.length > 0
+          ? "One page of results"
+          : null
+      : null;
+
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-12 sm:px-6 sm:pt-16">
       <div className="max-w-2xl">
-        <h1 className="text-balance text-[1.875rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.5rem] sm:leading-[1.1]">
-          Find something to watch
-        </h1>
-        <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-muted sm:max-w-[58ch]">
-          {unconfigured
-            ? "TMDB fills these lists."
-            : "What’s popular, what’s coming, and what’s still airing."}
-        </p>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h1
+            id={search ? "results-heading" : undefined}
+            className="text-balance text-[1.875rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.5rem] sm:leading-[1.1]"
+          >
+            {search ? `Results for “${search.query}”` : "Find something to watch"}
+          </h1>
+
+          {/* The rows are the other half of browse, and a result set is a detour
+              from them. Without this, the only route back was to empty the
+              field and submit, which the interface never said. The other
+              search states carry their own action in the panel, so repeating
+              it here would put two controls with one label on one screen. */}
+          {search && search.titles.length > 0 ? (
+            <Link
+              href="/browse"
+              className="rounded text-sm font-medium text-muted underline underline-offset-4 hover:text-foreground"
+            >
+              ← Browse the lists
+            </Link>
+          ) : null}
+        </div>
+
+        {search ? (
+          resultPageLine ? (
+            <p id="results-page" className="mt-2 text-sm text-muted">
+              {resultPageLine}
+            </p>
+          ) : null
+        ) : (
+          <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-muted sm:max-w-[58ch]">
+            {unconfigured
+              ? "TMDB fills these lists."
+              : "What’s popular, what’s coming, and what’s still airing."}
+          </p>
+        )}
       </div>
 
       <form
@@ -132,14 +173,7 @@ function SearchResults({
   const { query, titles, page, totalPages, state } = search;
 
   return (
-    <section aria-labelledby="results-heading" className="mt-10 sm:mt-12">
-      <h2
-        id="results-heading"
-        className="text-balance break-words text-lg font-semibold tracking-[-0.01em] text-foreground sm:text-xl"
-      >
-        Results for “{query}”
-      </h2>
-
+    <section aria-labelledby="results-heading" className="mt-8 sm:mt-10">
       {state === "unconfigured" ? (
         <div className="mt-4 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
           <p className="text-sm text-foreground">TMDB isn’t connected.</p>
@@ -193,10 +227,7 @@ function SearchResults({
         </div>
       ) : (
         <>
-          <p className="mt-2 text-sm text-muted">
-            {totalPages > 1 ? `Page ${page} of ${totalPages}` : "One page of results"}
-          </p>
-          <div className="mt-5">
+          <div className="mt-2">
             <PosterWall titles={titles} />
           </div>
 

@@ -219,6 +219,13 @@ const stub = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   if (url.pathname === "/3/search/multi") {
     const query = (url.searchParams.get("query") ?? "").trim().toLowerCase();
+    // One query is answered with a failure so the error panel is photographed
+    // and asserted, not just designed.
+    if (query === "boom") {
+      response.writeHead(500, { "content-type": "application/json" });
+      response.end(JSON.stringify({ status_message: "Internal error." }));
+      return;
+    }
     const body =
       query === "zzzzz"
         ? { page: 1, total_pages: 0, total_results: 0, results: [] }
@@ -371,6 +378,28 @@ try {
 
   // The empty state, before any shelf exists: the first run's third screen.
   const emptyShots = await captureMatrix(page, "empty", "on the empty shelf");
+
+  // Browse with no credential: the state that tells an admin which piece is
+  // missing, and a member who to ask.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const browseUnconfigured = await page.evaluate(() => ({
+    heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
+    says: document.body.innerText.includes("TMDB fills these lists."),
+    settings: [...document.querySelectorAll("main a")].some(
+      (link) => link.getAttribute("href") === "/settings",
+    ),
+    posters: document.querySelectorAll("main img[data-poster-image]").length,
+  }));
+  check(
+    "browse with no credential says what is missing and who can fix it",
+    browseUnconfigured.says && browseUnconfigured.settings && browseUnconfigured.posters === 0,
+    `${browseUnconfigured.heading} — says ${browseUnconfigured.says}, settings ${browseUnconfigured.settings}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "browse-unconfigured-375-dark.png"), fullPage: true });
 
   // The wall. Fixtures supply the list and the titles; the posters are real
   // TMDB files fetched through the app's own proxy, so this exercises the
@@ -802,6 +831,10 @@ try {
     const form = document.querySelector('form[role="search"]');
     return {
       heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
+      headings: [...document.querySelectorAll("main h1")].map((h1) => h1.textContent?.trim() ?? ""),
+      back: [...document.querySelectorAll("main a")].find((link) =>
+        link.textContent?.includes("Browse the lists"),
+      )?.getAttribute("href"),
       posters: document.querySelectorAll("main img[data-poster-image]").length,
       hrefs: [...document.querySelectorAll("main ul li a")].map((link) => link.getAttribute("href")),
       pager: [...document.querySelectorAll("main nav a")].map((link) => link.getAttribute("href")),
@@ -836,6 +869,16 @@ try {
     search.pageLine === "Page 1 of 2" && search.pager.includes("/browse?q=dune&page=2"),
     `${search.pageLine}; ${search.pager.join(", ")}`,
   );
+  check(
+    "a search owns the page heading instead of the browse one",
+    search.headings.length === 1 && search.headings[0] === "Results for “dune”",
+    search.headings.join(" | "),
+  );
+  check(
+    "results offer a labelled way back to the rows",
+    search.back === "/browse",
+    search.back ?? "no link",
+  );
 
   // Server rendering is the claim option A makes: the same URL answers with the
   // results in the HTML, so a deep link, a first paint and a back-button restore
@@ -865,6 +908,49 @@ try {
     `line ${none.line}, posters ${none.posters}, clear ${none.clear}`,
   );
   await page.screenshot({ path: join(EVIDENCE_DIR, "search-none-375-dark.png"), fullPage: true });
+
+  // The same state in the other theme: the panel is a border and two greys, and
+  // which of them disappears at 375 light is not something to assume.
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "search-none-375-light.png"), fullPage: true });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  // Page 2: the state where the pager has to say where you are, not just where
+  // you can go.
+  await page.goto(`${BASE_URL}/browse?q=dune&page=2`, { waitUntil: "networkidle" });
+  const page2 = await page.evaluate(() => ({
+    heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
+    line: document.querySelector("#results-page")?.textContent?.trim() ?? "",
+    pager: [...document.querySelectorAll("main nav a")].map((link) => link.getAttribute("href")),
+  }));
+  check(
+    "the second page names its position and offers the way back",
+    page2.line === "Page 2 of 2" && page2.pager.includes("/browse?q=dune"),
+    `${page2.heading} — ${page2.line}; ${page2.pager.join(", ")}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "search-page2-375-dark.png"), fullPage: true });
+
+  // A search that fails: the panel that only ever existed in source until now.
+  await page.goto(`${BASE_URL}/browse?q=boom`, { waitUntil: "networkidle" });
+  const failedSearch = await page.evaluate(() => ({
+    heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
+    says: document.body.innerText.includes("Search didn’t answer"),
+    retry: [...document.querySelectorAll("main a")].some((link) =>
+      (link.textContent ?? "").includes("Try again"),
+    ),
+    posters: document.querySelectorAll("main img[data-poster-image]").length,
+  }));
+  check(
+    "a failed search says so, keeps the query and offers a retry",
+    failedSearch.says && failedSearch.retry && failedSearch.posters === 0,
+    `${failedSearch.heading} — says ${failedSearch.says}, retry ${failedSearch.retry}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "search-error-375-dark.png"), fullPage: true });
 
   // Identity has to survive at 375, where the header is tightest.
   await page.setViewportSize({ width: 375, height: 812 });
@@ -1035,7 +1121,10 @@ try {
       "- `setup-done-375-dark.png` (the one-time card)",
       "- `search-pending-375-dark.png` (busy)",
       "- `search-empty-375-dark.png` (no results, shelf filter)",
-      "- `search-none-375-dark.png` (no results, catalogue search)",
+      "- `search-none-375-dark.png`, `search-none-375-light.png` (no results, catalogue search)",
+      "- `search-page2-375-dark.png` (page 2 of results)",
+      "- `search-error-375-dark.png` (a failed search)",
+      "- `browse-unconfigured-375-dark.png` (browse before a key exists)",
       "",
       "## Assertions",
       "",

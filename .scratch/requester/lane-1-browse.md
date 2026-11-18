@@ -295,7 +295,18 @@ this as taken; changing it needs a measured repeat-search rate, not a hunch.
   top never scrolls, so `loading="lazy"` posters below the fold photographed as their w92 blur
   placeholder — evidence of the network, not of the layout. Every matrix now flips the attribute
   and awaits `decode()`.
-- **Two capture assertions were tightened, not loosened.** "Only the first row loads eagerly" now
-  counts poster images per row (`4 / 0 / 0`) instead of every `img` in `main`, which had counted the
-  blur placeholders too; and the row-fixture assertion counts titles per row rather than trusting a
-  total.
+- **Two capture assertions were tightened, not loosened.** "Only the first row loads posters
+  eagerly" now counts poster images per row (`4 / 0 / 0`) instead of every `img` in `main`, which
+  had counted the blur placeholders too; and the row-fixture assertion counts titles per row rather
+  than trusting a total.
+- **The first `perception` gate scored 7/10 and named one seam: search never claimed the page.**
+  The marketing H1 and the rows' subtitle stayed on screen while the rows were gone, the new state
+  was announced below them at 375, and a result set had no labelled way back to the rows. The
+  search state now owns the H1 (`Results for “q”`), the page line sits under it, and a results
+  state carries `← Browse the lists`. The panels keep their own action, so no screen has two
+  controls with one label. Evidence for the error, unconfigured, page-2 and light zero-result
+  states was added in the same change — the gate had to score them blind before.
+- **A claimed caption-baseline flaw was refuted by measurement, not argument.** The plan said a
+  two-line title pushes its own meta line 18px off the row baseline. Measured on the live dev
+  view: **0 rows with a baseline break in 33 rows** at 375 and 900 — `min-h-[2lh]` on the title
+  plus `mt-auto` on the meta already does it, and the gate's reading was the correct one.
