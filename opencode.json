@@ -118,7 +118,7 @@
       ]
     },
     "quality-gatekeeper": {
-      "model": "surplus/qwen3.8-flash#medium",
+      "model": "surplus/glm-5.3#high",
       "permissions": [
         {
           "action": "edit",

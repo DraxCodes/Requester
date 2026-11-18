@@ -199,8 +199,8 @@ so asking it "what is available" gives seven answers where the catalogue holds
 | --- | --- | --- | --- | --- |
 | `deepseek-v4.1-flash-1017` | 0.036 | 0.50 | yes | chair, shape |
 | `glm-5.3-flash` | 0.040 | 0.078 | yes | council experience; spare |
-| `qwen3.8-flash` | 0.150 | 0.47 | yes | **quality gate**; audit fallback |
-| `glm-5.3` | 0.070 | 1.40 | yes — effort `low`/`high`/`max` only | **security audit**; gate fallback |
+| `qwen3.8-flash` | 0.150 | 0.47 | **no** — best offer 73.8% on 2026-11-18 | audit fallback; gate when routable |
+| `glm-5.3` | 0.070 | 1.40 | yes — effort `low`/`high`/`max` only | **security audit**; **quality gate** (fallback, in use) |
 | `gemini-4-argon` | 2.00 | 10.0 | yes | escalation when a finding is contested |
 | `claude-sonnet-5` | 2.00 | 10.0 | yes | on request only |
 | `claude-haiku-5.5` | 0.100 | 0.50 | **no** — best offer 65% | — |
@@ -219,6 +219,12 @@ The seats moved on 2026-11-18 on **measured catch rate**, not price alone:
   on: on the notify change it found six real defects, including a regression that
   change introduced, and re-ran the build to correct a claim the brief had got
   wrong. $0.0026 per 105k-token audit.
+- **The gate is on `glm-5.3` for now, and that costs independence.** On 2026-11-18
+  `qwen3.8-flash` dropped to a 73.8% best offer and stopped routing, so the gate
+  moved to its written fallback mid-task. Gate and audit now share a lineage: a
+  blind spot in one appears in both, which is exactly what two seats are meant to
+  prevent. Treat a gate score from this period as one opinion, not two, and put the
+  gate back on `qwen3.8-flash` when its market clears 80%.
 - **Sonnet 5 stays declared, unseated.** Measured at $2.39 over a day and a half
   against $0.57 for five days on DeepSeek 4.1 Flash, with no catch the cheap seat
   failed to reproduce. Reach for it when a finding is contested, not by default.
