@@ -19,10 +19,20 @@ export const dynamic = "force-dynamic";
  * chip; a disabled button or an empty chip would be a promise the app cannot
  * keep, so the action's absence is deliberate rather than a stub.
  */
-const MEDIA_TYPES: readonly string[] = ["movie", "tv"];
+/**
+ * Every media type, as a record keyed by the type rather than a list of strings.
+ *
+ * A `readonly string[]` compiles fine if `MediaType` ever gains a member, and
+ * the new value would 404 on a route the type system says exists. Keyed by the
+ * type, adding a member is a build error here instead — which is the one place
+ * that has to decide whether a URL segment is a media type at all.
+ */
+const MEDIA_TYPES: Record<MediaType, true> = { movie: true, tv: true };
 
 function toMediaType(value: string): MediaType | null {
-  return MEDIA_TYPES.includes(value) ? (value as MediaType) : null;
+  // `hasOwn`, not `in`: `"toString" in MEDIA_TYPES` is true, and casting it
+  // would send the prototype's name to TMDB as a media type.
+  return Object.hasOwn(MEDIA_TYPES, value) ? (value as MediaType) : null;
 }
 
 /** Ids are TMDB's integers; anything else is a URL someone typed, not a title. */
