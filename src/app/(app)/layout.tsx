@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { setupRequired } from "@/server/auth/bootstrap";
+import { devAutoLoginEnabled } from "@/server/auth/dev-login";
 import { requireUser } from "@/server/auth/session";
 import { signOut } from "@/app/sign-out";
 
@@ -14,7 +15,10 @@ export const dynamic = "force-dynamic";
  * (app) without this layout above it.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  if (setupRequired()) redirect("/setup");
+  // With auto sign-in on, the dev view never has an unconfigured state to show:
+  // the sign-in route creates the admin on its way past.
+  const autoSignIn = devAutoLoginEnabled();
+  if (setupRequired() && !autoSignIn) redirect("/setup");
 
   const current = await requireUser();
 
@@ -27,21 +31,25 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </span>
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             {/* Always present, never just at sm+: on a shared phone the reader
-                has to know whose account is open before signing out. */}
+                has to know whose account is open. */}
             <span
               title={current.name}
               className="max-w-[6.5rem] truncate text-sm text-muted sm:max-w-[16rem]"
             >
               {current.name}
             </span>
-            <form action={signOut} className="shrink-0">
-              <button
-                type="submit"
-                className="inline-flex h-10 items-center rounded px-1 text-sm text-muted underline-offset-4 hover:text-foreground hover:underline"
-              >
-                Sign out
-              </button>
-            </form>
+            {/* Not rendered at all with auto sign-in on: /login would send the browser
+                straight back here, so the control would silently undo itself. */}
+            {autoSignIn ? null : (
+              <form action={signOut} className="shrink-0">
+                <button
+                  type="submit"
+                  className="inline-flex h-10 items-center rounded px-1 text-sm text-muted underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  Sign out
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </header>

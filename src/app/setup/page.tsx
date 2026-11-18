@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { setupRequired } from "@/server/auth/bootstrap";
+import { devAutoLoginEnabled } from "@/server/auth/dev-login";
 import { SetupForm } from "./setup-form";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,13 @@ export default async function SetupPage({
   searchParams: Promise<{ done?: string }>;
 }) {
   const params = await searchParams;
+
+  // With auto sign-in on, this screen is a trap: no token is issued on boot, so
+  // the form can only answer "Restart the container to generate one", and
+  // creating an admin here takes the dev account's place. Send the browser to
+  // the dev view instead of offering it.
+  if (devAutoLoginEnabled()) redirect("/");
+
   const needsSetup = setupRequired();
 
   // Once an admin exists this route is gone, with one exception: the render that

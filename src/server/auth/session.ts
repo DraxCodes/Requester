@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { user } from "@/server/db/schema";
 import { getAuth } from "./index";
+import { devAutoLoginEnabled } from "./dev-login";
 
 export type SessionUser = {
   id: string;
@@ -31,7 +32,12 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
 export async function requireUser(): Promise<SessionUser> {
   const current = await getSessionUser();
-  if (!current) redirect("/login");
+  if (!current) {
+    // The dev viewing surface signs itself in; see server/auth/dev-login.ts for
+    // the double gate that keeps this inert in production.
+    if (devAutoLoginEnabled()) redirect("/api/dev-sign-in");
+    redirect("/login");
+  }
   return current;
 }
 
