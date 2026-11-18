@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { settleImages } from "./settle-images.mjs";
 
 /**
  * The live half of the shelf evidence: a running Requester, a TMDB credential,
@@ -183,22 +184,16 @@ await page.screenshot({ path: join(outDir, "shelf-live-900-dark.png"), fullPage:
 /**
  * Lazy posters below the fold are never requested from a viewport that does not
  * scroll, so a screenshot from the top would photograph the w92 blur
- * placeholder. Ask for them and wait for decode: the claim is about the layout,
- * not about which request happened to win the networkidle race.
+ * placeholder. The shared helper waits for the load event and `decode()`; the
+ * claim is about the layout, not about which request happened to win the
+ * networkidle race.
  */
-async function settleImages() {
-  await page.evaluate(async () => {
-    const images = [...document.images];
-    for (const image of images) if (image.loading === "lazy") image.loading = "eager";
-    await Promise.all(images.map((image) => image.decode().catch(() => {})));
-  });
-}
 
 // Browse, at 375: three real rows, fetched from TMDB on a database that has
 // never seen a fixture.
 await page.setViewportSize({ width: 375, height: 812 });
 await page.goto(`${base}/browse`, { waitUntil: "networkidle" });
-await settleImages();
+await settleImages(page);
 run.browse = await page.evaluate(() => ({
   sections: [...document.querySelectorAll("main section")].map((section) => ({
     label: section.querySelector("h2")?.textContent?.trim() ?? "",
@@ -237,7 +232,7 @@ await page.screenshot({ path: join(outDir, "browse-live-900-dark.png"), fullPage
 await page.setViewportSize({ width: 375, height: 812 });
 await page.goto(`${base}/browse?q=dune`, { waitUntil: "networkidle" });
 await page.waitForSelector("#results-heading", { timeout: 30000 });
-await settleImages();
+await settleImages(page);
 run.search = await page.evaluate(() => ({
   heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
   pageLine: document.querySelector("#results-page")?.textContent?.trim() ?? "",

@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { chromium } from "playwright";
 import { seed, seedRows, seedShelf } from "./seed.mjs";
+import { settleImages } from "./settle-images.mjs";
 import {
   ADMIN,
   BASE_URL,
@@ -57,34 +58,6 @@ async function waitForHealth(timeoutMs = 30_000) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return false;
-}
-
-/**
- * Make a full-page screenshot show the design, not the loading state.
- *
- * Every poster below the fold is `loading="lazy"`, and a full-page shot taken
- * from the top never scrolls past them, so the request can be held until the
- * viewport grows — which lands in the PNG as the w92 blur placeholder. Asking
- * for them and waiting on `decode()` costs a second and is the difference
- * between evidence of the layout and evidence of the network.
- */
-async function settleImages(page) {
-  await page.evaluate(async () => {
-    const images = [...document.images];
-    for (const image of images) {
-      if (image.loading === "lazy") image.loading = "eager";
-    }
-    await Promise.all(
-      images.map((image) =>
-        image.complete
-          ? image.decode().catch(() => {})
-          : new Promise((resolve) => {
-              image.addEventListener("load", resolve, { once: true });
-              image.addEventListener("error", resolve, { once: true });
-            }).then(() => image.decode().catch(() => {})),
-      ),
-    );
-  });
 }
 
 /** The four declared combinations of one screen, produced from one recorded command. */
@@ -832,9 +805,13 @@ try {
   await page.fill("#tmdb-secret", "0123456789abcdef0123456789abcdef");
   await page.click('form:has(#tmdb-secret) button[type="submit"]');
   await page.waitForSelector('form:has(#tmdb-secret) p[role="status"]', { timeout: 20_000 });
-  await page
+  // A save that silently failed used to surface forty lines later as "0 posters",
+  // which reads like TMDB returned nothing rather than the write not landing.
+  const savedKey = await page
     .waitForFunction(() => document.body.innerText.includes("••••cdef"), { timeout: 20_000 })
-    .catch(() => {});
+    .then(() => true)
+    .catch(() => false);
+  check("the key saved and came back masked to its last four", savedKey);
   seedRows({ dbPath: DB_PATH });
 
   const searchResponse = await page.goto(`${BASE_URL}/browse?q=dune`, { waitUntil: "networkidle" });
