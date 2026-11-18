@@ -97,21 +97,36 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   name; the full name is the element's `title` and an `sr-only` copy, because the full name
   needs 111px of a 77px slot beside Settings and Sign out. Assert the `title` attribute (and
   `scrollWidth <= clientWidth` for clipping), never `textContent` — it holds both copies.
+- **A full-page screenshot from the top never requests the lazy images.** `loading="lazy"`
+  posters below the fold are not fetched, so the PNG shows the w92 blur placeholder and the
+  evidence proves the network, not the layout. `settleImages()` flips `img.loading` to `eager`
+  and awaits `img.decode()` before the shot. This is why the first browse captures at 375 looked
+  like coloured smudges under the first row while 900 looked perfect: the taller page had more
+  un-requested rows.
+- **A cookie-less GET of a guarded route is not a smoke test.** `Invoke-WebRequest …/browse`
+  follows the guard's redirect and returns **200 with the shelf's HTML**, which reads exactly
+  like "the new route renders the old page". Hit `/api/dev-sign-in` first and pass the session
+  cookie, or look at the dev view in a browser that already has one.
 
 ## Output
 
 `docs/evidence/`: `setup-{375,900}-{dark,light}.png` (the install screen),
 `setup-done-375-dark.png` (the one-time card), `empty-{375,900}-{dark,light}.png`,
 `shelf-{375,900}-{dark,light}.png` (the poster wall),
+`browse-{375,900}-{dark,light}.png` (the discovery rows), `title-{375,900}-{dark,light}.png`
+(a title page), `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
+(zero matches, catalogue search),
 `settings-{375,900}-{dark,light}.png`, `settings-test-375-dark.png` (the connection
 result), `settings-saved-{375-dark,900-light}.png` (a key saved and masked),
 `search-pending-375-dark.png`, `search-empty-375-dark.png`, plus `keyboard.md` (tab order
-and focus behaviour on `/` and `/settings`) and `capture.md` (the run log).
-`docs/evidence/capture.md` is the artefact to cite in a review; the images alone are not.
+and focus behaviour on `/`, `/settings`, browse results and a title page) and `capture.md`
+(the run log). `docs/evidence/capture.md` is the artefact to cite in a review; the images
+alone are not.
 
-The live half of the same surface — a real container, a credential saved through Settings, the
-wall from TMDB's trending list — is not part of this harness. It is observed once in
-`docs/evidence/live-tmdb.md`, and a `--live` mode is the way to make it repeatable.
+The live half of the same surfaces — a real container, a credential saved through Settings, the
+wall from TMDB's trending list, the three rows, a search and the title page it opens — is not part
+of this harness. It is observed once in `docs/evidence/live-tmdb.md`, and a `--live` mode is the
+way to make it repeatable.
 
 ## Traps found while adding the wall
 
