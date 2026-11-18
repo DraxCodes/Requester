@@ -27,6 +27,7 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+!.env.development.example
 *.local.json
 *.pem
 *.key

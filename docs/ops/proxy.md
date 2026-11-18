@@ -15,6 +15,33 @@ what a later release needs if per-request scheme detection is ever turned on. It
 decides anything today, so do not go hunting through proxy headers for a cookie bug — check `BASE_URL`
 first.
 
+## Reaching the app by more than one address
+
+Every POST that carries cookies — sign-in included — is checked against an allowlist of origins:
+`BASE_URL`, plus whatever `TRUSTED_ORIGINS` lists. Anything else is refused with
+`403 INVALID_ORIGIN`. Only the POST is refused: `GET` still renders the page, so an untrusted address
+shows a perfectly normal login form that rejects a perfectly correct password.
+
+That mismatch is the whole failure mode, so learn the shape of it: **if one address signs in and another
+does not, the credentials are fine and an origin is missing.** Base `TRUSTED_ORIGINS` on the addresses
+you actually type in a browser, not on how the traffic arrives:
+
+```dotenv
+BASE_URL=https://requester.example.com
+TRUSTED_ORIGINS=http://192.168.1.20:3000,http://media.lan:3000,http://draxdesktop.tailxxxx.ts.net:3000
+```
+
+- Scheme, host and port must match the browser's origin exactly. `http://` and `https://` are different
+  origins; `https://host` is not the same as `https://host:3000`.
+- Since 0.1.0 the login form names the cause instead of reporting a bad password, and the container log
+  line names the rejected origin, so a rejected address is diagnosable without guesswork.
+- Restart the container after changing either value: both are read once at startup.
+- Better Auth also accepts `*` patterns, but listing the exact origins is what has been verified here.
+
+**Cookies ignore the port.** Two addresses on the same host and different ports share one cookie jar, so
+signing in to one signs you out of the other. That is why the local development view runs on a different
+*hostname*, not merely a different port; see `docs/ops/live-dev.md`.
+
 ## nginx
 
 ```nginx

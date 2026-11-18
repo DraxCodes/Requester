@@ -110,6 +110,7 @@ exists. Nothing in the app updates itself.
 | --- | --- | --- |
 | `SQLITE_CANTOPEN` in the logs | `/data` not writable by UID 1001 | `sudo chown -R 1001:1001 data` |
 | Login succeeds then bounces to `/login` | `BASE_URL` scheme does not match the public URL | Set `BASE_URL` to the exact `https://` origin |
+| Login form rejects a correct password, and works at another address | That address is not in `TRUSTED_ORIGINS`; the POST returns `403 INVALID_ORIGIN`. The log line names the rejected origin | Add the origin to `TRUSTED_ORIGINS` in `.env`, restart. See `docs/ops/proxy.md` |
 | `/setup` 404s unexpectedly | A user already exists, or the token row was consumed by 10 failed attempts | `docker compose restart requester` regenerates only while no user exists |
 | Health check 503 | Database unreachable or migrations not applied | `docker compose exec requester node scripts/migrate.mjs` |
 | Read-only file system errors | Something is writing outside `/data`, `/tmp`, `/app/.next/cache` | Those three are the only writable paths; fix the write, do not remove `read_only` |
