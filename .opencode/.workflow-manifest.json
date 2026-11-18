@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "base": "drax-ai-workflow",
-  "version": "0.5.0",
-  "commit": "f470aac",
-  "installedAt": "2026-11-18T04:12:33.438Z",
+  "version": "0.5.1",
+  "commit": "c2245e2",
+  "installedAt": "2026-11-18T04:20:32.316Z",
   "files": {
     ".opencode/agents/plan-architect.md": "sha256:93e2db8627c5ac13e3ec29043e7d186f271e81e599c037a43c47d9488a20d1bb",
     ".opencode/agents/quality-gatekeeper.md": "sha256:dfd6109aac01af2ce694286b2dd60ef98b6481536926f3d011b68459cc4bba3c",
@@ -67,7 +67,7 @@
     ".github/skills/workflow-base/references/seam.md": "sha256:298cfc83006ee779f98023e071bb80bb577e884c2286fa0943e20356ac88b7f0",
     ".github/skills/workflow-base/SKILL.md": "sha256:5509872d61b9617aa079adb320e4a8f65afb2b0fdbcd44b7b404bbf609a01dee"
   },
-  "agentsBlockHash": "sha256:f89bc3554f94aaec810275dd00a88f338309cbc2a49d971c4417c48a9daba889",
+  "agentsBlockHash": "sha256:4a9ac3d1a1047423561c49cc54d44bee5a4972aa5261d85c534512ebf7ff3cab",
   "packs": [
     "engineering"
   ]
