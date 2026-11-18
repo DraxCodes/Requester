@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { PosterRow } from "@/components/poster/poster-row";
-import { PosterWall } from "@/components/poster/poster-wall";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSessionUser } from "@/server/auth/session";
 import { getBrowseRows, searchTitles } from "@/server/metadata";
+import { SearchResults } from "./search-results";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Browse — Requester" };
@@ -154,108 +154,5 @@ export default async function BrowsePage({
         </p>
       ) : null}
     </main>
-  );
-}
-
-function searchHref(query: string, page: number): string {
-  const encoded = encodeURIComponent(query);
-  return page > 1 ? `/browse?q=${encoded}&page=${page}` : `/browse?q=${encoded}`;
-}
-
-function SearchResults({
-  search,
-  isAdmin,
-}: {
-  search: Awaited<ReturnType<typeof searchTitles>>;
-  isAdmin: boolean;
-}) {
-  const { query, titles, page, totalPages, state } = search;
-
-  return (
-    <section aria-labelledby="results-heading" className="mt-8 sm:mt-10">
-      {state === "unconfigured" ? (
-        <div className="mt-4 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
-          <p className="text-sm text-foreground">TMDB isn’t connected.</p>
-          <p className="mt-1 text-sm leading-relaxed text-muted">
-            {isAdmin
-              ? "A key in Settings is all it takes."
-              : "Ask your admin to connect TMDB in Settings."}
-          </p>
-          {isAdmin ? (
-            <Link
-              href="/settings"
-              className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-            >
-              Open settings
-            </Link>
-          ) : null}
-        </div>
-      ) : state === "error" ? (
-        <div className="mt-4 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
-          <p className="text-sm text-foreground">Search didn’t answer.</p>
-          <p className="mt-1 text-sm leading-relaxed text-muted">
-            TMDB may be having a moment. Try again, or browse the lists instead.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Link
-              href={searchHref(query, page)}
-              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-            >
-              Try again
-            </Link>
-            <Link
-              href="/browse"
-              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
-            >
-              Browse the lists
-            </Link>
-          </div>
-        </div>
-      ) : titles.length === 0 ? (
-        <div className="mt-4 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
-          <p className="text-sm text-foreground">Nothing matches “{query}”.</p>
-          <p className="mt-1 text-sm leading-relaxed text-muted">
-            Try a shorter search, or check the spelling.
-          </p>
-          <Link
-            href="/browse"
-            className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
-          >
-            Clear the search
-          </Link>
-        </div>
-      ) : (
-        <>
-          <div className="mt-2">
-            <PosterWall titles={titles} />
-          </div>
-
-          {totalPages > 1 ? (
-            <nav aria-label="Search pages" className="mt-8 flex items-center justify-between gap-4">
-              {page > 1 ? (
-                <Link
-                  href={searchHref(query, page - 1)}
-                  className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
-                >
-                  <span aria-hidden="true">←</span>&nbsp;Previous
-                </Link>
-              ) : (
-                <span />
-              )}
-              {page < totalPages ? (
-                <Link
-                  href={searchHref(query, page + 1)}
-                  className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
-                >
-                  Next&nbsp;<span aria-hidden="true">→</span>
-                </Link>
-              ) : (
-                <span />
-              )}
-            </nav>
-          ) : null}
-        </>
-      )}
-    </section>
   );
 }
