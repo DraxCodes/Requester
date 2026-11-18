@@ -16,8 +16,11 @@ export function PosterCard({ title, priority = false }: { title: ShelfTitle; pri
   const kind = title.mediaType === "tv" ? "Series" : "Film";
 
   return (
-    <li className="min-w-0">
-      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[var(--radius)] border border-border bg-elevated">
+    // A grid cell stretches to its row's height, so a column with the title in a
+    // fixed two-line box and the meta row pushed to the bottom keeps `2021 · Film`
+    // on one baseline across the row — one-line titles reserve the same height.
+    <li className="flex min-w-0 flex-col">
+      <div className="relative aspect-[2/3] w-full shrink-0 overflow-hidden rounded-[var(--radius)] border border-border bg-elevated">
         {blur ? (
           <img
             src={blur}
@@ -50,8 +53,10 @@ export function PosterCard({ title, priority = false }: { title: ShelfTitle; pri
         )}
       </div>
 
-      <h2 className="mt-2 line-clamp-2 text-sm font-medium leading-snug text-foreground">{title.title}</h2>
-      <p className="mt-0.5 text-xs text-muted">
+      <h2 className="mt-2 line-clamp-2 min-h-[2lh] text-sm font-medium leading-snug text-foreground">
+        {title.title}
+      </h2>
+      <p className="mt-auto pt-0.5 text-xs text-muted">
         {title.year ?? "—"} · {kind}
       </p>
     </li>

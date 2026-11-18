@@ -120,8 +120,7 @@ function EmptyShelfNotice({
               key form rather than the thing it described. */}
           <p className="text-sm text-foreground">TMDB fills the shelf.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
-            Settings also holds the Radarr and Sonarr keys. Only the last four characters are ever shown
-            again.
+            Settings also holds the Radarr and Sonarr keys.
           </p>
           <Link
             href="/settings"

@@ -24,7 +24,6 @@ export function SetupForm() {
           defaultValue={state?.values?.token ?? ""}
           aria-invalid={state?.field === "token" || undefined}
           aria-describedby="token-hint"
-          placeholder="Paste the token from your container logs"
         />
         <p id="token-hint" className="text-xs text-muted">
           Docker: <code className="text-foreground">docker compose logs requester</code>. It rotates on

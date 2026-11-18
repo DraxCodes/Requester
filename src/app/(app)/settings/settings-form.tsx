@@ -126,7 +126,7 @@ function IntegrationCard({
       </p>
 
       <p className="mt-4 text-sm">
-        <span className="text-muted">Saved key </span>
+        <span className="text-muted">Current key </span>
         {integration ? (
           <span className="font-mono text-foreground">{integration.maskedSecret}</span>
         ) : (
@@ -136,7 +136,7 @@ function IntegrationCard({
       </p>
       {integration && !integration.readable ? (
         <p className="mt-1 text-sm text-danger">
-          The saved key can’t be read with the current ENCRYPTION_KEY. Paste it again to replace it.
+          This key can’t be read with the current ENCRYPTION_KEY. Paste it again to replace it.
         </p>
       ) : null}
 
@@ -177,12 +177,8 @@ function IntegrationCard({
             spellCheck={false}
             value={secret}
             onChange={(event) => setSecret(event.target.value)}
-            placeholder={integration ? "Leave blank to keep the saved key" : "Paste the API key"}
-            aria-describedby={`${type}-secret-hint`}
+            placeholder={integration ? "Leave blank to keep the current key" : "Paste the API key"}
           />
-          <p id={`${type}-secret-hint`} className="text-xs leading-relaxed text-muted">
-            Stored encrypted. Only the last four characters are shown.
-          </p>
         </div>
 
         <Feedback state={state} />

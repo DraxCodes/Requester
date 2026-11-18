@@ -37,11 +37,14 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - No spinner or skeleton in front of the empty state.
 - No horizontal overflow at each declared width and theme, on every captured screen —
   including `/setup`, which used to be a single 375/dark shot.
-- The signed-in name is visible and sign-out is on screen at 375.
+- The signed-in name is legible at 375 — the visible text fits without an ellipsis, and the
+  full name is on the element as its `title` — and sign-out is on screen.
 - The wordmark is a link home and Settings carries `aria-current="page"` on its own page.
 - Search reports a busy state while it runs, and the zero-result copy appears after.
 - The wall shows at least 12 posters, every box is 2:3 within 0.01, and CLS stays under
   0.01 while the images load.
+- Poster captions share one baseline inside every row at 375 and at 900: cards are grouped
+  by their poster's top edge and each group's meta rows must land within 0.5px.
 - The first four posters are eager and the rest lazy, and every full poster loaded through
   a local `/api/img/` path.
 - The proxy returns an image with `cache-control: private, … immutable`, refuses an anonymous
@@ -52,6 +55,8 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   keeps its own label and both are disabled.
 - A saved key comes back as `••••` plus its last four, the field is cleared, and the
   plaintext appears nowhere in the page.
+- `/settings` states the encryption promise exactly once, and all three cards name the empty
+  key state the same way ("Current key not set").
 - Every keyboard stop on `/` and on `/settings` shows a focus ring, and the settings pass
   reaches both `radarr` and `sonarr` contexts.
 - Signing out and back in returns to the shelf.
@@ -81,6 +86,10 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - **Saving a key scrolls the page** (Playwright clicks a low button), so the sticky header
   lands mid-image on the next full-page shot. Scroll to the top before every
   `page.screenshot({ fullPage: true })`, not just the first.
+- **The header's account name is shortened at 375 on purpose.** The visible text is the first
+  name; the full name is the element's `title` and an `sr-only` copy, because the full name
+  needs 111px of a 77px slot beside Settings and Sign out. Assert the `title` attribute (and
+  `scrollWidth <= clientWidth` for clipping), never `textContent` — it holds both copies.
 
 ## Output
 

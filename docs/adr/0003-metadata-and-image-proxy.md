@@ -52,7 +52,11 @@ popular/trending cached through the proxy.
 4. **The wall is server-rendered and its box is sized before its bytes.** Each card is an
    `aspect-[2/3]` box; the w92 poster sits behind a blur as the placeholder and the w342/w500
    poster paints over it. The first four images are eager, the rest lazy. No client JavaScript
-   is involved, so there is no hydration step between the first paint and the wall.
+   is involved, so there is no hydration step between the first paint and the wall. The caption
+   is part of the card's layout, not decoration under it: a fixed two-line title block with the
+   `year · type` row pinned to the card's bottom edge, so a title that wraps cannot push its own
+   meta row out of line with its neighbours' — the capture asserts a 0px spread per row at 375
+   and 900.
 
 5. **Settings is an admin route whose writes re-check the session.** The page calls
    `requireAdmin()`; each server action calls `getSessionUser()` again, because an action is a

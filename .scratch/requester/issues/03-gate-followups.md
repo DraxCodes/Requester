@@ -1,7 +1,8 @@
 # 03 — Gate follow-ups: the 7/10 ceiling on the poster wall
 
 **Type:** task
-**Status:** open — filed 2026-11-18, task 3 shipped at **7/10** on `perception` (target 8, STOP)
+**Status:** closed — 2026-11-18, re-scored **8/10** on `perception` (target 8, SHIP); filed
+2026-11-18 after task 3 shipped at 7/10
 **Origin:** task 3 gate, three scores at 7 (baseline, after the six-flaw pass, and the conformance
 score of the shipped tree) — `quality-gatekeeper`, `perception` rubric
 **Spec:** `../spec.md` task 3 · **ADR:** `../../docs/adr/0003-metadata-and-image-proxy.md`
@@ -67,3 +68,45 @@ below recovers the meaning, so this is a nit, not a blocker.
   evidence item is unverified.
 
 Neither is a UI flaw; both are evidence debt that the next task can pay in one sitting.
+
+## Comments
+
+### 2026-11-18 — closed, 7 → 8 on `perception`
+
+All four were closed in one pass and the surface re-scored **8/10 (Clean & Clear)**, target 8,
+verdict **SHIP**. The gate checked each claim against the pixels, not the diff:
+
+1. **Captions.** `poster-card.tsx` is a flex-column cell; the title is a fixed two-line block
+   (`line-clamp-2 min-h-[2lh]`) and `year · type` is pinned to the cell's bottom edge with
+   `mt-auto`. The gate measured one y per row: at 375 → 681, 1015, 1348, 1682, 2016, 2350, 2683,
+   3017; at 900 → row 3 at 1455 in all four columns beside the wrapped "Shang-Chi…" title.
+2. **Account name.** The full name never fit: 129px at `text-sm` (111px at `text-xs`) against
+   77px of room beside Settings and Sign out at 375 — which is why it used to clip.
+   `(app)/layout.tsx` shows the first name below `sm` and the whole name from `sm` up, one size
+   down and a weight heavier than the two controls, with the full name in `title` and an
+   `sr-only` copy. The gate read it as identity, not a third control, at both widths.
+3. **Copy.** One encryption statement, in the `/settings` subtitle; both per-card hints and
+   their `aria-describedby` are gone; all three cards say "Current key". The shelf's empty
+   notice lost the duplicate masking sentence.
+4. **Setup.** The token field's placeholder is removed — it clipped at 375 and repeated what the
+   label and the hint below it already say.
+
+**Evidence.** `npm run capture` went from 50 to **54** assertions, three of them measurements
+rather than descriptions: caption baseline per row at 375 and at 900 (0px spread), the account
+name's `title` and clipping state, and the `/settings` copy counts (1 mention of "encrypted";
+3 "Current key", 0 "Saved key"). See `docs/evidence/capture.md`,
+`shelf|settings|setup-{375,900}-{dark,light}.png` and `keyboard.md` (5/5 and 16/16 stops ringed).
+Floor: `npm test` 129/129 · `npm run build` exit 0 · `npm run capture` 54/54 · `tsc --noEmit`
+clean · `base check .` clean (61 files) · `base doctor .` no errors.
+
+**Not run:** a live TMDB metadata fetch and `docker compose up` against a live key. Both still
+need a credential this machine does not have, and both remain the evidence debt recorded above.
+
+**Named, left open — each below the bar, none actionable now:**
+
+- `/setup` says "After this, accounts are created from the admin panel", and no admin panel
+  ships yet. Reword when lane 3 lands.
+- The empty shelf's dashed callout is 566px inside an 810px column at 900, while it is full
+  width at 375 — intentional measure, but width-dependent.
+- No screenshot captures a hover state; focus, disabled, busy and saved are all proven. Adding
+  a hover assertion to the capture is how to close it.

@@ -308,6 +308,19 @@ setup form the council's thesis described.
 come through the proxy) and `docker compose up` against a live key, so the live half of this task's
 evidence remains **unverified**.
 
+**Follow-up — 2026-11-18, the issue-03 pass.** The four flaws filed in
+[issues/03-gate-followups.md](./issues/03-gate-followups.md) were closed in one pass and the
+surface re-scored **8/10** on `perception` (target 8, **SHIP**): the caption block is a fixed
+two-line title with `year · type` pinned to the card's bottom edge, so every meta row shares one
+baseline at both widths and themes; the header shows the first name at 375 and the full name from
+`sm` up, one size below the two controls beside it; `/settings` states the encryption promise
+once; the setup token field no longer carries a clipping placeholder. `npm run capture` grew from
+50 to **54** assertions — three of them measure those claims instead of describing them — and the
+suite stays at 129 tests. Two nits and one evidence gap remain, all named on the issue: the
+`/setup` sentence that promises an admin panel lane 3 has not built, an empty-state callout that
+is 566px inside an 810px column at 900, and no captured hover state. The live TMDB fetch and
+`docker compose up` with a live key are still **not run** for want of a credential.
+
 ## 10. Risks and their mitigations
 
 | Risk | Mitigation |

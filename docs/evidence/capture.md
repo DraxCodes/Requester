@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `f046173` + uncommitted changes
+- Commit: `2355a92` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -58,6 +58,8 @@
 | PASS | posters load through the app's proxy | 15/15 loaded |
 | PASS | no layout shift while the wall loads | CLS 0.000 |
 | PASS | the poster src is a local proxy path | /api/img/t/p/w342/1g0dhYtq4irTY1GPXvft6k4YLjm.jpg, /api/img/t/p/w342/4j0PNHkMr5ax3IA8tjtxcmPU3QT.jpg |
+| PASS | poster captions share one baseline at 375 | 8 rows, 15 cards, worst 0px |
+| PASS | poster captions share one baseline at 900 | 4 rows, 15 cards, worst 0px |
 | PASS | the proxy serves an image with a long private immutable cache | 200 image/jpeg private, max-age=31536000, immutable |
 | PASS | the proxy serves nothing without a session | status 404 |
 | PASS | the image proxy rejects a non-TMDB path | status 400 |
@@ -66,6 +68,8 @@
 | PASS | no horizontal overflow on the poster wall at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the poster wall at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the poster wall at 900 light | 900 <= 900 |
+| PASS | the encryption promise is told once on settings | 1 mention of “encrypted” |
+| PASS | the empty-key state has one name | 3 “Current key”, 0 “Saved key” |
 | PASS | only the running button names its own work | Save (disabled) / Testing… (disabled) |
 | PASS | a failed connection test answers in plain language | Couldn't reach that address. Is Radarr running and on the same network? |
 | PASS | no key is echoed into the connection result | Couldn't reach that address. Is Radarr running and on the same network? |
@@ -75,7 +79,7 @@
 | PASS | no horizontal overflow on settings at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 light | 900 <= 900 |
 | PASS | a saved key shows only its last four, and the plaintext is never rendered | mask ••••cdef; field cleared: true |
-| PASS | the signed-in name is visible and sign-out is on screen at 375 | {"width":77,"height":20,"pastRight":-16,"name":"Alexandra Whitmore"} |
+| PASS | the signed-in name is legible and complete at 375 | {"width":56,"height":16,"clipped":false,"title":"Alexandra Whitmore","pastRight":-16} |
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 5/5 |

@@ -23,6 +23,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (setupRequired() && !autoSignIn) redirect("/setup");
 
   const current = await requireUser();
+  // "Alexandra Whitmore" measures 111px at text-xs and needs 129px at text-sm,
+  // against 77px of room beside Settings and Sign out at 375 — which is why the
+  // old header clipped it to "Alexandra …". The first name is what identifies the
+  // account on a shared phone; the whole name stays on the element as its title
+  // and as the accessible name, so nothing is lost to a screen reader.
+  const [firstName, ...restOfName] = current.name.trim().split(/\s+/);
+  const rest = restOfName.join(" ");
 
   return (
     <div className="min-h-dvh">
@@ -32,19 +39,25 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               that have no other exit of their own. */}
           <Link
             href="/"
-            className="shrink-0 rounded text-sm font-semibold uppercase tracking-[0.2em] text-foreground sm:tracking-[0.25em]"
+            className="shrink-0 rounded text-sm font-semibold uppercase tracking-[0.2em] text-foreground transition-colors hover:text-muted sm:tracking-[0.25em]"
           >
             Requester
           </Link>
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             {current.role === "admin" ? <SettingsNavLink /> : null}
-            {/* Always present, never just at sm+: on a shared phone the reader
-                has to know whose account is open. */}
+            {/* Identity, not a control: one size down and a weight heavier than the
+                two links beside it, so it never reads as a third control that does
+                nothing. Always present, never just at sm+: on a shared phone the
+                reader has to know whose account is open. */}
             <span
               title={current.name}
-              className="max-w-[6.5rem] truncate text-sm text-muted sm:max-w-[16rem]"
+              className="min-w-0 max-w-[7rem] truncate text-xs font-medium text-muted sm:max-w-[16rem]"
             >
-              {current.name}
+              <span aria-hidden="true">
+                {firstName}
+                {rest ? <span className="hidden sm:inline"> {rest}</span> : null}
+              </span>
+              <span className="sr-only">{current.name}</span>
             </span>
             {/* Not rendered at all with auto sign-in on: /login would send the browser
                 straight back here, so the control would silently undo itself. */}

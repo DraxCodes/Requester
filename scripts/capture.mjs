@@ -235,13 +235,17 @@ try {
   await page.fill("#password", ADMIN.password);
   await page.click('button[type="submit"]');
   await page.waitForSelector('h1:has-text("What are we watching next?")', { timeout: 30_000 });
-  const firstRun = {
-    url: page.url().replace(BASE_URL, "") || "/",
-    name: (await page.textContent("header span[title]")).trim(),
-  };
+  const firstRun = await page.evaluate(() => {
+    const node = document.querySelector("header span[title]");
+    return {
+      url: location.pathname,
+      name: node?.getAttribute("title") ?? "",
+      visible: (node?.textContent ?? "").trim(),
+    };
+  });
   check(
     "setup signs the admin in and lands on the shelf, no second sign-in",
-    firstRun.url === "/" && firstRun.name === ADMIN.name,
+    firstRun.url === "/" && firstRun.name === ADMIN.name && firstRun.visible.length > 0,
     `${firstRun.url} as ${firstRun.name}`,
   );
 
@@ -347,6 +351,48 @@ try {
   );
 
   const posterSrc = wall.sources[0];
+
+  // Flaw 1's done-when, measured rather than eyeballed: inside one grid row every
+  // card must put `2021 · Film` on the same baseline, whatever its title's line
+  // count. Cards in one row share a poster top edge, so that is the row key.
+  async function captionRows() {
+    return page.evaluate(() => {
+      const rows = new Map();
+      for (const item of document.querySelectorAll("main ul li")) {
+        const poster = item.querySelector("div");
+        const meta = item.querySelector("p");
+        if (!poster || !meta) continue;
+        const key = Math.round(poster.getBoundingClientRect().top);
+        const top = meta.getBoundingClientRect().top;
+        rows.set(key, [...(rows.get(key) ?? []), top]);
+      }
+      let worst = 0;
+      let cards = 0;
+      for (const tops of rows.values()) {
+        cards += tops.length;
+        worst = Math.max(worst, Math.max(...tops) - Math.min(...tops));
+      }
+      return rows.size === 0 ? null : { rows: rows.size, cards, worst: Math.round(worst * 10) / 10 };
+    });
+  }
+
+  const captions375 = await captionRows();
+  check(
+    "poster captions share one baseline at 375",
+    Boolean(captions375) && captions375.rows >= 4 && captions375.worst <= 0.5,
+    captions375 ? `${captions375.rows} rows, ${captions375.cards} cards, worst ${captions375.worst}px` : "no cards",
+  );
+
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.waitForTimeout(150);
+  const captions900 = await captionRows();
+  check(
+    "poster captions share one baseline at 900",
+    Boolean(captions900) && captions900.rows >= 3 && captions900.worst <= 0.5,
+    captions900 ? `${captions900.rows} rows, ${captions900.cards} cards, worst ${captions900.worst}px` : "no cards",
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+
   const imageResponse = await page.request.get(`${BASE_URL}${posterSrc}`);
   const imageHeaders = imageResponse.headers();
   check(
@@ -382,6 +428,25 @@ try {
   // answer is a sentence. An unreachable port is used so no real arr is needed.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+
+  // Flaw 3: the promise about encrypted keys is a property of the page, so it is
+  // said once at the top; and the empty state has one name, not "Current key" on
+  // one card and "Saved key" on the other two.
+  const copy = await page.evaluate(() => {
+    const text = document.body.innerText;
+    const count = (needle) => text.split(needle).length - 1;
+    return { encrypted: count("encrypted"), current: count("Current key"), saved: count("Saved key") };
+  });
+  check(
+    "the encryption promise is told once on settings",
+    copy.encrypted === 1,
+    `${copy.encrypted} mention of “encrypted”`,
+  );
+  check(
+    "the empty-key state has one name",
+    copy.current === 3 && copy.saved === 0,
+    `${copy.current} “Current key”, ${copy.saved} “Saved key”`,
+  );
 
   // Which button is running has to be readable from the button. Hold the action
   // so the busy state is observable, then let it finish.
@@ -510,13 +575,22 @@ try {
     return {
       width: Math.round(box.width),
       height: Math.round(box.height),
+      // The flaw was an ellipsis, so the check is that the visible name fits.
+      clipped: node.scrollWidth > node.clientWidth + 1,
+      title: node.getAttribute("title"),
       pastRight: Math.round((signOutBox?.right ?? 9999) - window.innerWidth),
-      name: node.textContent,
     };
   });
   check(
-    "the signed-in name is visible and sign-out is on screen at 375",
-    Boolean(identity && identity.width > 0 && identity.height > 0 && identity.pastRight <= 0),
+    "the signed-in name is legible and complete at 375",
+    Boolean(
+      identity &&
+        identity.width > 0 &&
+        identity.height > 0 &&
+        identity.pastRight <= 0 &&
+        identity.clipped === false &&
+        identity.title === ADMIN.name,
+    ),
     JSON.stringify(identity),
   );
 
