@@ -50,7 +50,27 @@ export function seed({ dbPath = DB_PATH, migrationsFolder = join(process.cwd(), 
  * capture calls this after it has photographed the empty state.
  */
 export const SHELF_FIXTURES = [
-  { tmdbId: 634649, mediaType: "movie", title: "Spider-Man: No Way Home", year: 2021, posterPath: "/1g0dhYtq4irTY1GPXvft6k4YLjm.jpg" },
+  {
+    tmdbId: 634649,
+    mediaType: "movie",
+    title: "Spider-Man: No Way Home",
+    year: 2021,
+    posterPath: "/1g0dhYtq4irTY1GPXvft6k4YLjm.jpg",
+    // The one title the detail evidence opens, so it carries a detail payload:
+    // the capture then exercises the detail page's own layout without needing a
+    // TMDB key or an upstream call. A real detail visit writes the same fields.
+    tagline: "The multiverse unleashed.",
+    runtimeMinutes: 148,
+    status: "Released",
+    genres: ["Action", "Adventure", "Science Fiction"],
+    cast: [
+      { name: "Tom Holland", character: "Peter Parker" },
+      { name: "Zendaya", character: "MJ" },
+      { name: "Benedict Cumberbatch", character: "Doctor Strange" },
+    ],
+    overview:
+      "Peter Parker's identity is revealed, and the fallout sends him to Doctor Strange for help — which tears the multiverse open.",
+  },
   { tmdbId: 568124, mediaType: "movie", title: "Encanto", year: 2021, posterPath: "/4j0PNHkMr5ax3IA8tjtxcmPU3QT.jpg" },
   { tmdbId: 438631, mediaType: "movie", title: "Dune", year: 2021, posterPath: "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg" },
   { tmdbId: 527774, mediaType: "movie", title: "Raya and the Last Dragon", year: 2021, posterPath: "/lPsD10PP4rgUGiGR4CCXA6iY0QQ.jpg" },
@@ -66,13 +86,53 @@ export const SHELF_FIXTURES = [
   { tmdbId: 512195, mediaType: "movie", title: "Red Notice", year: 2021, posterPath: "/zHxB7uqSrDwynNzj0LPJW1cHoCU.jpg" },
   { tmdbId: 475557, mediaType: "movie", title: "Joker", year: 2019, posterPath: "/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg" },
 ].map((title) => ({
-  ...title,
   overview: "",
   backdropPath: null,
   voteAverage: null,
+  ...title,
 }));
 
-export function seedShelf({ dbPath = DB_PATH, titles = SHELF_FIXTURES, fetchedAt = new Date() } = {}) {
+/**
+ * The two extra browse rows.
+ *
+ * Different titles from the shelf on purpose: three rows sharing one fixture set
+ * would photograph as one list repeated three times, and the row headings would
+ * then be the only thing the evidence proved. These are real TMDB titles with
+ * real poster paths, chosen once from a live `/movie/upcoming` and
+ * `/tv/on_the_air` response — the list is deterministic from here on.
+ */
+export const FILMS_UPCOMING_FIXTURES = [
+  { tmdbId: 1368337, title: "The Odyssey", year: 2026, posterPath: "/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg" },
+  { tmdbId: 1003596, title: "Avengers: Doomsday", year: 2026, posterPath: "/1zqWkLwC1zLBBBtIWzmkmWeMWnT.jpg" },
+  { tmdbId: 1300968, title: "The Hunger Games: Sunrise on the Reaping", year: 2026, posterPath: "/j1MNyNNgNQL6f27cb3m3uKaPKd6.jpg" },
+  { tmdbId: 1567605, title: "Ebenezer", year: 2026, posterPath: "/6H2N59jJW1hZEzn2ZdrMvJw5vNI.jpg" },
+  { tmdbId: 1263337, title: "Heart of the Beast", year: 2026, posterPath: "/6sYemVUn79UPKz1ZsSG6kPU4RVy.jpg" },
+  { tmdbId: 1400837, title: "Other Mommy", year: 2026, posterPath: "/fGRNCssTRrhYZxNzykGGCoMsAVq.jpg" },
+  { tmdbId: 1286656, title: "I Play Rocky", year: 2026, posterPath: "/xE5tY3lppZUyG7WKKThsuYHuAHr.jpg" },
+  { tmdbId: 1185344, title: "The Beast", year: 2026, posterPath: "/ocg5JfJP19fodcv5uQUApkmZMdI.jpg" },
+  { tmdbId: 1084409, title: "A Talent for Murder", year: 2026, posterPath: "/mstDPKNKgSGFvVFVdfzeMNkcyw2.jpg" },
+  { tmdbId: 1423191, title: "Resident Evil", year: 2026, posterPath: "/gAgWJhUSQWCgtKR8170nMkYlBda.jpg" },
+  { tmdbId: 1381071, title: "Godzilla Minus Zero", year: 2026, posterPath: "/hSmIJluOJmTWvJs4d7kHRxjc8s8.jpg" },
+  { tmdbId: 1339713, title: "Obsession", year: 2026, posterPath: "/bRwnj8WEKBCvmfeUNOukJPwB43K.jpg" },
+].map((title) => ({ ...title, mediaType: "movie", overview: "", backdropPath: null, voteAverage: null }));
+
+export const SERIES_ON_AIR_FIXTURES = [
+  { tmdbId: 84773, title: "The Lord of the Rings: The Rings of Power", year: 2022, posterPath: "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg" },
+  { tmdbId: 247718, title: "MobLand", year: 2025, posterPath: "/5Xc7WpWsgflfgEMoBlf9TmWhfbH.jpg" },
+  { tmdbId: 456, title: "The Simpsons", year: 1989, posterPath: "/tf0CUEynk6GfmrlHIQKQ5mfFP5P.jpg" },
+  { tmdbId: 1416, title: "Grey's Anatomy", year: 2005, posterPath: "/gO8Fo47KV1opiutRDdBS5jclTQB.jpg" },
+  { tmdbId: 213375, title: "VisionQuest", year: 2026, posterPath: "/WGyAyBPncfuu8MZhLY9RtfZPM0.jpg" },
+  { tmdbId: 291507, title: "The Body", year: 2026, posterPath: "/195kCuy2RqGaEAZDDpGTx7gBUBZ.jpg" },
+  { tmdbId: 279246, title: "The Remarried Empress", year: 2026, posterPath: "/zn3IXZzGavH3qle3o3g1r32eXDy.jpg" },
+  { tmdbId: 37678, title: "The Voice", year: 2011, posterPath: "/7ah1WExcMkzbq7sARCTmcC23tBr.jpg" },
+  { tmdbId: 59941, title: "The Tonight Show Starring Jimmy Fallon", year: 2014, posterPath: "/1N4o5PmmqhlVDrcdJ2RlCFWbLGX.jpg" },
+  { tmdbId: 33238, title: "Running Man", year: 2010, posterPath: "/2Wmmu1MkqxJ48J7aySET9EKEjXz.jpg" },
+  { tmdbId: 22980, title: "Watch What Happens Live with Andy Cohen", year: 2009, posterPath: "/onSD9UXfJwrMXWhq7UY7hGF2S1h.jpg" },
+  { tmdbId: 254630, title: "12 12 12", year: 2026, posterPath: "/8q6BvFQuKM1Rud4E9NQDaMGy9EL.jpg" },
+].map((title) => ({ ...title, mediaType: "tv", overview: "", backdropPath: null, voteAverage: null }));
+
+/** Writes one row's snapshot and its titles in one transaction. */
+function writeRow({ dbPath, rowId, titles, fetchedAt }) {
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("busy_timeout = 5000");
@@ -85,7 +145,7 @@ export function seedShelf({ dbPath = DB_PATH, titles = SHELF_FIXTURES, fetchedAt
      on conflict (tmdb_id, media_type) do update set payload = excluded.payload, fetched_at = excluded.fetched_at`,
   );
   const upsertShelf = sqlite.prepare(
-    `insert into shelf (id, items, fetched_at) values ('trending-week', ?, ?)
+    `insert into shelf (id, items, fetched_at) values (?, ?, ?)
      on conflict (id) do update set items = excluded.items, fetched_at = excluded.fetched_at`,
   );
 
@@ -94,11 +154,33 @@ export function seedShelf({ dbPath = DB_PATH, titles = SHELF_FIXTURES, fetchedAt
       upsertTitle.run(title.tmdbId, title.mediaType, JSON.stringify(title), seconds);
     }
     const items = JSON.stringify(titles.map(({ tmdbId, mediaType }) => ({ tmdbId, mediaType })));
-    upsertShelf.run(items, seconds);
+    upsertShelf.run(rowId, items, seconds);
   })();
 
   sqlite.close();
-  return { titles: titles.length };
+  return titles.length;
+}
+
+export function seedShelf({ dbPath = DB_PATH, titles = SHELF_FIXTURES, fetchedAt = new Date() } = {}) {
+  const count = writeRow({ dbPath, rowId: "trending-week", titles, fetchedAt });
+  return { titles: count };
+}
+
+/**
+ * Every browse row, for the `/browse` evidence.
+ *
+ * The row ids are the literals `src/server/metadata/tmdb.ts` writes in TS (the
+ * script cannot import it); a mismatch shows up as an empty row in the capture,
+ * which is what the row assertion is for.
+ */
+export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
+  const counts = {
+    "trending-week": writeRow({ dbPath, rowId: "trending-week", titles: SHELF_FIXTURES, fetchedAt }),
+    "films-upcoming": writeRow({ dbPath, rowId: "films-upcoming", titles: FILMS_UPCOMING_FIXTURES, fetchedAt }),
+    "series-on-air": writeRow({ dbPath, rowId: "series-on-air", titles: SERIES_ON_AIR_FIXTURES, fetchedAt }),
+  };
+
+  return { rows: Object.keys(counts).length, titles: Object.values(counts).reduce((total, n) => total + n, 0) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

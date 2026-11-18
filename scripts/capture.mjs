@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { execSync } from "node:child_process";
+import { createServer } from "node:http";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { chromium } from "playwright";
-import { seed, seedShelf } from "./seed.mjs";
+import { seed, seedRows, seedShelf } from "./seed.mjs";
 import {
   ADMIN,
   BASE_URL,
@@ -58,6 +59,34 @@ async function waitForHealth(timeoutMs = 30_000) {
   return false;
 }
 
+/**
+ * Make a full-page screenshot show the design, not the loading state.
+ *
+ * Every poster below the fold is `loading="lazy"`, and a full-page shot taken
+ * from the top never scrolls past them, so the request can be held until the
+ * viewport grows — which lands in the PNG as the w92 blur placeholder. Asking
+ * for them and waiting on `decode()` costs a second and is the difference
+ * between evidence of the layout and evidence of the network.
+ */
+async function settleImages(page) {
+  await page.evaluate(async () => {
+    const images = [...document.images];
+    for (const image of images) {
+      if (image.loading === "lazy") image.loading = "eager";
+    }
+    await Promise.all(
+      images.map((image) =>
+        image.complete
+          ? image.decode().catch(() => {})
+          : new Promise((resolve) => {
+              image.addEventListener("load", resolve, { once: true });
+              image.addEventListener("error", resolve, { once: true });
+            }).then(() => image.decode().catch(() => {})),
+      ),
+    );
+  });
+}
+
 /** The four declared combinations of one screen, produced from one recorded command. */
 async function captureMatrix(page, prefix, label, path = "/") {
   const names = [];
@@ -69,6 +98,7 @@ async function captureMatrix(page, prefix, label, path = "/") {
         document.documentElement.dataset.theme = value;
       }, theme);
       await page.evaluate(() => document.fonts.ready);
+      await settleImages(page);
       await page.waitForTimeout(150);
 
       const overflow = await page.evaluate(() => ({
@@ -144,6 +174,68 @@ async function keyboardPass(page, path, max = 40) {
   return stops;
 }
 
+/**
+ * A local stand-in for TMDB's search endpoint.
+ *
+ * Search and detail are the two lane-1 surfaces that read upstream, and the
+ * verify database has no credential — by design, because the capture's first
+ * assertion is the unconfigured state. A stub lets the same run photograph
+ * results without a real key, with the answer fixed so a screenshot means the
+ * same thing on every run. `TMDB_API_ROOT` (read by the metadata client at
+ * import) points the server here; production never sets it.
+ *
+ * The payload deliberately includes one person and one malformed item: the
+ * capture asserts they never reach the wall.
+ */
+const SEARCH_STUB = {
+  page: 1,
+  total_pages: 2,
+  total_results: 4,
+  results: [
+    {
+      id: 438631,
+      media_type: "movie",
+      title: "Dune",
+      release_date: "2021-09-15",
+      overview: "Spice, sand and a very large worm.",
+      poster_path: "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg",
+      vote_average: 7.8,
+    },
+    {
+      id: 84773,
+      media_type: "tv",
+      name: "The Lord of the Rings: The Rings of Power",
+      first_air_date: "2022-09-01",
+      overview: "Rings, and where they came from.",
+      poster_path: "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg",
+      vote_average: 7.1,
+    },
+    { id: 9001, media_type: "person", name: "A Person" },
+    { id: 9002 },
+  ],
+};
+
+const stub = createServer((request, response) => {
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (url.pathname === "/3/search/multi") {
+    const query = (url.searchParams.get("query") ?? "").trim().toLowerCase();
+    const body =
+      query === "zzzzz"
+        ? { page: 1, total_pages: 0, total_results: 0, results: [] }
+        : SEARCH_STUB;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify(body));
+    return;
+  }
+
+  response.writeHead(404, { "content-type": "application/json" });
+  response.end(JSON.stringify({ status_message: "The resource you requested could not be found." }));
+});
+
+await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+const stubPort = stub.address().port;
+process.env.TMDB_API_ROOT = `http://127.0.0.1:${stubPort}/3`;
+
 const seedResult = seed();
 mkdirSync(EVIDENCE_DIR, { recursive: true });
 process.stdout.write(`seeded ${seedResult.dbPath} (${seedResult.tables} tables, ${seedResult.users} users)\n`);
@@ -197,9 +289,9 @@ try {
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     const url = message.location()?.url ?? "";
-    // The run deliberately requests /setup after setup to prove it 404s; that
-    // one error is the assertion passing, not a defect.
-    if (url.includes("/setup") && message.text().includes("404")) return;
+    // The run deliberately requests /setup after setup, and a browse URL with a
+    // bad segment, to prove both 404. Those two errors are assertions passing.
+    if (message.text().includes("404") && (url.includes("/setup") || url.includes("/browse/"))) return;
     consoleErrors.push(`${message.text()} (${url})`);
   });
 
@@ -424,6 +516,134 @@ try {
 
   const wallShots = await captureMatrix(page, "shelf", "on the poster wall");
 
+  // Lane 1, the browse rows. One fixture set per row so the three headings are
+  // not three photographs of one list; each row is its own cache row, so a row
+  // appearing empty here means the id in `seed.mjs` and the id in `tmdb.ts` have
+  // drifted apart — which is exactly what this assertion is for.
+  const seededRows = seedRows({ dbPath: DB_PATH });
+  check(
+    "the verify browse rows were seeded",
+    seededRows.rows === 3,
+    `${seededRows.rows} rows, ${seededRows.titles} titles`,
+  );
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
+  const browse = await page.evaluate(() => {
+    const sections = [...document.querySelectorAll("main section")].map((section) => {
+      const boxes = [...section.querySelectorAll("li > a > div")].map((box) => {
+        const rect = box.getBoundingClientRect();
+        return rect.height > 0 ? rect.width / rect.height : null;
+      });
+      return {
+        label: section.querySelector("h2")?.textContent?.trim() ?? "",
+        posters: section.querySelectorAll("img[data-poster-image]").length,
+        // Only the poster counts, not the w92 blur behind it: the placeholder
+        // is a different image and a different decision.
+        eager: section.querySelectorAll("img[data-poster-image][loading='eager']").length,
+        boxes: boxes.filter((ratio) => ratio !== null),
+      };
+    });
+    const form = document.querySelector('form[role="search"]');
+    return {
+      sections,
+      boxCount: sections.reduce((total, section) => total + section.boxes.length, 0),
+      boxesHold: sections.every((section) => section.boxes.every((ratio) => Math.abs(ratio - 2 / 3) < 0.01)),
+      hrefs: [...document.querySelectorAll("main ul li a")].map((link) => link.getAttribute("href")),
+      formMethod: form?.getAttribute("method") ?? "",
+      formAction: form?.getAttribute("action") ?? "",
+    };
+  });
+
+  check(
+    "browse shows the three named rows",
+    browse.sections.map((section) => section.label).join("|") ===
+      "Popular this week|Films in cinemas soon|Airing this week",
+    browse.sections.map((section) => section.label).join(" / "),
+  );
+  check(
+    "every browse row renders its titles",
+    browse.sections.length === 3 && browse.sections.every((section) => section.posters >= 12),
+    browse.sections.map((section) => `${section.posters}`).join(" / "),
+  );
+  check(
+    "every browse poster sits in a 2:3 box",
+    browse.boxCount > 0 && browse.boxesHold,
+    `${browse.boxCount} boxes`,
+  );
+  check(
+    "browse cards link to their title pages",
+    browse.hrefs.length >= 36 && browse.hrefs.every((href) => /^\/browse\/(movie|tv)\/\d+$/.test(href ?? "")),
+    `${browse.hrefs.length} links, first ${browse.hrefs[0]}`,
+  );
+  check(
+    "only the first row loads posters eagerly",
+    browse.sections[0]?.eager === 4 &&
+      browse.sections.slice(1).every((section) => section.eager === 0),
+    browse.sections.map((section) => `${section.eager}`).join(" / "),
+  );
+  check(
+    "browse search is a plain GET form",
+    browse.formMethod === "get" && browse.formAction === "/browse",
+    `${browse.formMethod} ${browse.formAction}`,
+  );
+
+  const browseShots = await captureMatrix(page, "browse", "on browse", "/browse");
+
+  // A title page from the seeded detail payload: no credential and no upstream
+  // call, so the layout is what is being photographed.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const titleResponse = await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
+  const title = await page.evaluate(() => {
+    const image = document.querySelector("main img[fetchpriority='high']");
+    const box = image?.parentElement?.getBoundingClientRect();
+    return {
+      h1: document.querySelector("h1")?.textContent?.trim() ?? "",
+      facts: document.querySelector("main p")?.textContent?.trim() ?? "",
+      genres: [...document.querySelectorAll("main ul li")].map((li) => li.textContent?.trim()),
+      poster: box && box.height > 0 ? box.width / box.height : null,
+      back: Boolean(document.querySelector('main a[href="/browse"]')),
+      text: document.body.innerText,
+    };
+  });
+
+  check(
+    "a title page names the title, the year and the length",
+    titleResponse?.status() === 200 &&
+      title.h1 === "Spider-Man: No Way Home" &&
+      title.facts.includes("2021") &&
+      title.facts.includes("2h 28m"),
+    `${title.h1} — ${title.facts}`,
+  );
+  check(
+    "a title page shows genres and cast",
+    title.genres.includes("Science Fiction") && title.text.includes("Tom Holland"),
+    `${title.genres.length} genres`,
+  );
+  check(
+    "a title page's poster holds 2:3",
+    title.poster !== null && Math.abs(title.poster - 2 / 3) < 0.01,
+    title.poster === null ? "no poster" : title.poster.toFixed(3),
+  );
+  check("a title page has a way back to browse", title.back);
+
+  const titleShots = await captureMatrix(page, "title", "on a title page", "/browse/movie/634649");
+
+  // A route segment someone typed is a styled 404, not the framework's page.
+  const badType = await page.goto(`${BASE_URL}/browse/zzz/1`, { waitUntil: "networkidle" });
+  check(
+    "a title URL with an unknown type is a 404 page",
+    badType?.status() === 404 && (await page.locator('h1:has-text("We can’t find that title")').count()) === 1,
+    `status ${badType?.status()}`,
+  );
+
+  const badId = await page.goto(`${BASE_URL}/browse/movie/abc`, { waitUntil: "networkidle" });
+  check(
+    "a title URL with a non-numeric id is a 404 page",
+    badId?.status() === 404,
+    `status ${badId?.status()}`,
+  );
+
   // Settings: the same screen that writes the keys, and a connection test whose
   // answer is a sentence. An unreachable port is used so no real arr is needed.
   await page.setViewportSize({ width: 375, height: 812 });
@@ -561,6 +781,91 @@ try {
   await page.waitForTimeout(150);
   await page.screenshot({ path: join(EVIDENCE_DIR, "settings-saved-900-light.png"), fullPage: true });
 
+  // Lane 1 search. The verify database has no TMDB key — that is the state the
+  // first assertion photographs — so search is exercised by saving a correctly
+  // shaped key here, which is also the only way to prove the search path reads
+  // through the same encrypted setting the rest of the app uses. Saving a key
+  // clears every row snapshot (the app cannot know which key fetched them), so
+  // the rows are re-seeded straight after.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.fill("#tmdb-secret", "0123456789abcdef0123456789abcdef");
+  await page.click('form:has(#tmdb-secret) button[type="submit"]');
+  await page.waitForSelector('form:has(#tmdb-secret) p[role="status"]', { timeout: 20_000 });
+  await page
+    .waitForFunction(() => document.body.innerText.includes("••••cdef"), { timeout: 20_000 })
+    .catch(() => {});
+  seedRows({ dbPath: DB_PATH });
+
+  const searchResponse = await page.goto(`${BASE_URL}/browse?q=dune`, { waitUntil: "networkidle" });
+  const search = await page.evaluate(() => {
+    const form = document.querySelector('form[role="search"]');
+    return {
+      heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
+      posters: document.querySelectorAll("main img[data-poster-image]").length,
+      hrefs: [...document.querySelectorAll("main ul li a")].map((link) => link.getAttribute("href")),
+      pager: [...document.querySelectorAll("main nav a")].map((link) => link.getAttribute("href")),
+      pageLine: [...document.querySelectorAll("main p")]
+        .map((p) => p.textContent?.trim())
+        .find((text) => text?.startsWith("Page ")),
+      formMethod: form?.getAttribute("method") ?? "",
+      formAction: form?.getAttribute("action") ?? "",
+      text: document.body.innerText,
+    };
+  });
+
+  check(
+    "search names the query and renders the stub's titles",
+    searchResponse?.status() === 200 &&
+      search.heading === "Results for “dune”" &&
+      search.posters === 2,
+    `${search.heading} — ${search.posters} posters`,
+  );
+  check(
+    "search drops people and malformed results",
+    !search.text.includes("A Person") && !search.text.includes("9002") && search.posters === 2,
+    search.text.includes("A Person") ? "a person reached the wall" : "filtered",
+  );
+  check(
+    "search results link to their title pages",
+    search.hrefs.length === 2 && search.hrefs.every((href) => /^\/browse\/(movie|tv)\/\d+$/.test(href ?? "")),
+    search.hrefs.join(", "),
+  );
+  check(
+    "search pagination names the next page",
+    search.pageLine === "Page 1 of 2" && search.pager.includes("/browse?q=dune&page=2"),
+    `${search.pageLine}; ${search.pager.join(", ")}`,
+  );
+
+  // Server rendering is the claim option A makes: the same URL answers with the
+  // results in the HTML, so a deep link, a first paint and a back-button restore
+  // cannot disagree.
+  const serverRendered = await page.request.get(`${BASE_URL}/browse?q=dune`);
+  const serverHtml = await serverRendered.text();
+  check(
+    "search results are in the server HTML, not a client fetch",
+    serverRendered.ok() && serverHtml.includes("results-heading") && serverHtml.includes("Dune"),
+    `status ${serverRendered.status()}, ${serverHtml.length} bytes`,
+  );
+
+  const searchShots = await captureMatrix(page, "search", "on search results", "/browse?q=dune");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse?q=zzzzz`, { waitUntil: "networkidle" });
+  const none = await page.evaluate(() => ({
+    line: document.body.innerText.includes("Nothing matches “zzzzz”"),
+    posters: document.querySelectorAll("main img[data-poster-image]").length,
+    clear: Boolean(
+      [...document.querySelectorAll("main a")].find((link) => link.textContent?.includes("Clear the search")),
+    ),
+  }));
+  check(
+    "a search with no results names the query and offers a way back",
+    none.line && none.posters === 0 && none.clear,
+    `line ${none.line}, posters ${none.posters}, clear ${none.clear}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "search-none-375-dark.png"), fullPage: true });
+
   // Identity has to survive at 375, where the header is tightest.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
@@ -635,6 +940,8 @@ try {
   const keyboard = [
     { title: "The shelf (`/`)", stops: await keyboardPass(page, "/") },
     { title: "Settings (`/settings`)", stops: await keyboardPass(page, "/settings") },
+    { title: "Browse results (`/browse?q=dune`)", stops: await keyboardPass(page, "/browse?q=dune") },
+    { title: "A title (`/browse/movie/634649`)", stops: await keyboardPass(page, "/browse/movie/634649") },
   ];
 
   const rings = keyboard.map((section) => ({
@@ -679,7 +986,7 @@ try {
         ),
         "",
       ]),
-      `Every stop on both screens shows a ring: **${
+      `Every stop on every recorded screen shows a ring: **${
         rings.every((ring) => ring.ringed === ring.total) ? "yes" : "no"
       }**.`,
       "",
@@ -718,13 +1025,17 @@ try {
       "",
       ...emptyShots.map((name) => `- \`${name}\` (empty state)`),
       ...wallShots.map((name) => `- \`${name}\` (poster wall)`),
+      ...browseShots.map((name) => `- \`${name}\` (browse rows)`),
+      ...titleShots.map((name) => `- \`${name}\` (a title page)`),
+      ...searchShots.map((name) => `- \`${name}\` (search results, local stub)`),
       ...settingsShots.map((name) => `- \`${name}\` (settings)`),
       ...setupShots.map((name) => `- \`${name}\` (first run)`),
       "- `settings-test-375-dark.png` (a plain-language connection result)",
       "- `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)",
       "- `setup-done-375-dark.png` (the one-time card)",
       "- `search-pending-375-dark.png` (busy)",
-      "- `search-empty-375-dark.png` (no results)",
+      "- `search-empty-375-dark.png` (no results, shelf filter)",
+      "- `search-none-375-dark.png` (no results, catalogue search)",
       "",
       "## Assertions",
       "",
@@ -740,6 +1051,7 @@ try {
 } finally {
   await browser.close();
   server.kill();
+  stub.close();
 }
 
 const failed = results.filter((r) => !r.ok);

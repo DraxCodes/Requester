@@ -1,6 +1,7 @@
 # Spec — Requester: foundation (skeleton)
 
-**Status:** approved 2026-11-18. Tasks 1 and 2 are built, gated and committed; task 3 is next.
+**Status:** approved 2026-11-18. Tasks 1–3 are built, gated and committed; lane 1 is specced and
+awaits its approach decision ([lane-1-browse.md](./lane-1-browse.md) §10).
 **Date:** 2026-11-18
 **Fixed point:** commit `424289b`
 **Council record:** [council.md](./council.md) — decision taken 2026-11-18, Option B with amendments
@@ -337,9 +338,10 @@ is 566px inside an 810px column at 900, and no captured hover state. The live TM
 
 ## 11. Out of scope, next lanes
 
-Lane 1 Browse & discovery · Lane 2 Requests & integrations · Lane 3 Admin (users, connection-test UI,
-settings depth) · Lane 4 Ops & update-availability check. Invite tokens, background refresh and TVDB are
-later decisions, each with its own brief.
+[Lane 1 Browse & discovery](./lane-1-browse.md) — specced 2026-11-18, decision open: how search
+state travels (D1), which discovery rows (D2), detail depth (D3). · Lane 2 Requests & integrations ·
+Lane 3 Admin (users, connection-test UI, settings depth) · Lane 4 Ops & update-availability check.
+Invite tokens, background refresh and TVDB are later decisions, each with its own brief.
 
 ## 12. Approval
 
