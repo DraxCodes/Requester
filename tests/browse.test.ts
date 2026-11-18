@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/server/db";
 import { appSetting, mediaCache, shelf } from "@/server/db/schema";
 import { getBrowseRows, getTitleDetail, searchTitles, type ShelfTitle } from "@/server/metadata";
-import { writeRowSnapshot } from "@/server/metadata/cache";
+import { SHELF_TTL_MS, writeRowSnapshot } from "@/server/metadata/cache";
 import {
   fetchSearch,
   MAX_SEARCH_PAGE,
@@ -14,14 +14,19 @@ import { saveTmdbCredential } from "@/server/settings";
 /**
  * Lane 1's seam, tested through its interface.
  *
- * The pages know `getBrowseRows`, `searchTitles` and `getTitleDetail`, so that is
- * what these tests know too. The one exception is `writeRowSnapshot`: a cache
- * fixture is the only honest way to make a row stale without waiting six hours.
+ * The pages know `getBrowseRows`, `searchTitles` and `getTitleDetail`, so those
+ * are what these tests exercise first. Some deliberate exceptions reach inside:
+ * `writeRowSnapshot`, because a cache fixture is the only honest way to make a
+ * row stale without waiting six hours; `SHELF_TTL_MS`, so a fixture ages against
+ * the real TTL rather than a copy of it that a change would silently leave
+ * behind; and `fetchSearch` / `parseTitleDetail` / `MAX_SEARCH_PAGE` /
+ * `TmdbRequestError`, which test the transport's own contract - header shape,
+ * page clamp, what a malformed payload becomes - because those are decisions the
+ * seam must make and a rendered page cannot show.
  */
 
 const V3_KEY = "0123456789abcdef0123456789abcdef";
 const V4_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmYWtlIn0.c2lnbmF0dXJl";
-const SIX_HOURS = 6 * 60 * 60 * 1000;
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -236,16 +241,25 @@ describe("browse rows", () => {
     expect(fetchMock.mock.calls.length).toBe(calls * 2);
   });
 
-  it("keeps one row fresh while the other is stale", async () => {
+  it("reuses a fresh row and refetches only the stale one", async () => {
     saveTmdbCredential(V3_KEY);
     writeRowSnapshot("trending-week", [cardPayload], new Date());
-    writeRowSnapshot("films-upcoming", [{ ...cardPayload, tmdbId: 1 }], new Date(Date.now() - 7 * 60 * 60 * 1000));
+    // Older than the row TTL, so this one has to go upstream while the other
+    // does not - which is the whole point of per-row snapshots.
+    writeRowSnapshot(
+      "films-upcoming",
+      [{ ...cardPayload, tmdbId: 1 }],
+      new Date(Date.now() - SHELF_TTL_MS - 60_000),
+    );
 
     const fetchMock = routedFetch();
     vi.stubGlobal("fetch", fetchMock);
 
     const rows = await getBrowseRows();
 
+    // Every row is fresh *after* the call: two were served from a snapshot or a
+    // fetch, and the stale one was replaced. What the test is actually about is
+    // the call log below, not these states.
     expect(rowById(rows, "trending-week").state).toBe("fresh");
     expect(rowById(rows, "series-on-air").state).toBe("fresh");
     expect(rowById(rows, "films-upcoming").state).toBe("fresh");
@@ -255,6 +269,26 @@ describe("browse rows", () => {
     const paths = fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname);
     expect(paths.some((path) => path.includes("/trending/all/week"))).toBe(false);
     expect(paths.some((path) => path.includes("/movie/upcoming"))).toBe(true);
+  });
+
+  it("degrades a failing row to its saved snapshot while its siblings render", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeRowSnapshot(
+      "films-upcoming",
+      [{ ...cardPayload, tmdbId: 1, title: "Saved Film" }],
+      new Date(Date.now() - SHELF_TTL_MS - 60_000),
+    );
+
+    vi.stubGlobal("fetch", routedFetch(["/movie/upcoming"]));
+
+    const rows = await getBrowseRows();
+
+    // The promise a stale row makes: it keeps the list it had, says it is old,
+    // and does not take the other two rows with it.
+    expect(rowById(rows, "films-upcoming").state).toBe("stale");
+    expect(rowById(rows, "films-upcoming").titles.map((title) => title.title)).toEqual(["Saved Film"]);
+    expect(rowById(rows, "trending-week").state).toBe("fresh");
+    expect(rowById(rows, "series-on-air").state).toBe("fresh");
   });
 
   it("reports every row as unconfigured when there is no key", async () => {
@@ -287,6 +321,23 @@ describe("title detail", () => {
     expect(url.searchParams.get("append_to_response")).toBe("credits");
   });
 
+  it("sends a v4 token as a header on a detail read too", async () => {
+    saveTmdbCredential(V4_TOKEN);
+
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(detailBody));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+    expect(result.state).toBe("fresh");
+
+    // The credential shape decides the transport, and the detail endpoint is a
+    // different URL from search: both shapes have to reach both, or an install
+    // configured with the other one works on one screen and not the next.
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${V4_TOKEN}`);
+    expect(url.searchParams.get("api_key")).toBeNull();
+  });
+
   it("does not delete a known field when the detail payload omits it", async () => {
     saveTmdbCredential(V3_KEY);
     writeRowSnapshot("trending-week", [cardPayload], new Date());
@@ -313,7 +364,7 @@ describe("title detail", () => {
     writeRowSnapshot(
       "trending-week",
       [{ ...cardPayload, runtimeMinutes: 155, genres: ["Science Fiction"] }],
-      new Date(Date.now() - SIX_HOURS - 60_000),
+      new Date(Date.now() - SHELF_TTL_MS - 60_000),
     );
 
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
@@ -388,5 +439,42 @@ describe("the detail parser", () => {
     const error = new TmdbRequestError(404);
     expect(error.status).toBe(404);
     expect(error.name).toBe("TmdbRequestError");
+  });
+});
+
+/**
+ * Lane 1 added two log lines - one for a failed search, one for a failed detail
+ * read. A v3 key travels in the query string, so a logged request URL would leak
+ * the credential; the query is the user's own text and does not belong in a log
+ * either. `settings.test.ts` proves the shelf's line; these are the new ones.
+ */
+describe("the new log lines", () => {
+  it("never carry the query or the key", async () => {
+    const written: string[] = [];
+    const originalWrite = process.stderr.write;
+    process.stderr.write = ((chunk: unknown) => {
+      written.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+
+    try {
+      saveTmdbCredential(V3_KEY);
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+      const search = await searchTitles({ query: "dune" });
+      expect(search.state).toBe("error");
+
+      const detail = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+      expect(detail.state).toBe("error");
+    } finally {
+      vi.unstubAllGlobals();
+      process.stderr.write = originalWrite;
+    }
+
+    const log = written.join("");
+    expect(log).toContain("TMDB search failed");
+    expect(log).toContain("TMDB title fetch failed");
+    expect(log).not.toContain("dune");
+    expect(log).not.toContain(V3_KEY);
   });
 });
