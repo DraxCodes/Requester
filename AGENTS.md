@@ -152,3 +152,28 @@ returns instead of a 404. See the `council` skill for the seat brief and rounds.
 Cloud is the default: chair and shape run DeepSeek, experience runs GLM 5.3 Flash
 and risk runs Claude Sonnet 5. Local models are an opt-in fallback for privacy,
 offline work, or unlimited throughput — **not a cost saving**.
+
+### Security audit briefs
+
+The security lens always runs, and it is the only role on a frontier model
+(`claude-sonnet-5`). Its cost is dominated by **input**, so the brief — not the model —
+is what keeps it affordable. Measured on 2026-11-18: the task-1 audit was handed a
+343 KB diff plus 77 KB of dependency source, about 105k input tokens; the task-2 audit,
+a 52 KB diff, was about 15k. Same role, same model, seven times the input.
+
+1. **Brief a slice.** Give the commit range, the exact files, and the properties to
+   check. Never "audit the repo", never a directory.
+2. **State claims; do not hand over dependencies.** "`disableSignUp` rejects before any
+   DB write — confirm or refute" is a complete brief. Asking it to *verify a library*
+   invites it through `node_modules`, which is where the task-1 cost went.
+3. **It may widen its own read**, but only after naming the specific question a slice
+   could not answer. A widening with no named question is a defect in the brief.
+4. **Send paths, not bytes.** Screenshots and reports live in `docs/evidence/`; point at
+   them rather than pasting or embedding them.
+5. **One audit per task, at a commit boundary**, not one per commit. Findings are routed,
+   never skipped, and the gate does not lower its bar for cost.
+
+Keep the model. It has earned the seat: on this repo it caught the proxy doc telling
+operators the opposite of what the code does, and the verification harness shipping
+throwaway secrets into the production image — both of which a smaller model plausibly
+misses.
