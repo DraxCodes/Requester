@@ -40,9 +40,31 @@ back when the offer clears 80%.
 
 ## Reasoning effort is per-model
 
-`glm-5.3` accepts `low`, `high` or `max` and **rejects `medium`**. `qwen3.8-flash` accepts
-`medium`. A model id with an unsupported variant fails at call time, not at config time, so
-a config that validates can still be unusable.
+A model id with an unsupported variant fails at call time, not at config time, so a config that
+validates can still be unusable. The seats are set in `opencode.json` →
+`agents.<name>.model`, with the variant after `#`.
+
+| Model | Accepts | Rejects |
+| --- | --- | --- |
+| `deepseek-v4.1-flash-1017` | `none`, `low`, `high`, `xhigh`, `max` | `medium` |
+| `glm-5.3` | `low`, `high`, `max` | `medium` |
+| `qwen3.8-flash` | `medium` (measured when it was the gate) | — |
+
+**The `models` tool's `variants` array is not authoritative.** On 2026-11-18 it advertised
+`["low","medium","high"]` for *every* Surplus model, including the two above that reject
+`medium`. The catalogue endpoint's `supported_parameters` names `reasoning_effort` but does not
+enumerate the accepted values either, so neither source can tell you a variant is valid. Take the
+values from the model family's own error message or documentation, and keep this table current.
+
+The failure looks like this, and it arrives as a provider error rather than a config error:
+
+> reasoning_effort 'medium' is not supported for this model; supported values:
+> ['none', 'low', 'high', 'xhigh', 'max']
+
+The `plan-architect` seat sat on `#medium` from when the file was written until 2026-11-18
+(Surplus request id `01M7R3QRBE59ZD8085EZZN5JPD`); the first plan run on it would have failed
+before a token was spent. When repointing a seat, check the variant against this table, not
+against the `models` tool.
 
 ## Modality is per-model, and it decides the gate seat
 

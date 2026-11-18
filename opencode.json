@@ -108,7 +108,7 @@
       "model": "surplus/deepseek-v4.1-flash-1017#low"
     },
     "plan-architect": {
-      "model": "surplus/deepseek-v4.1-flash-1017#medium",
+      "model": "surplus/deepseek-v4.1-flash-1017#high",
       "permissions": [
         {
           "action": "edit",
