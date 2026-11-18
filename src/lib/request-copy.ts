@@ -95,3 +95,34 @@ export function failureSentence(
 export function integrationFor(mediaType: "movie" | "tv"): IntegrationType {
   return mediaType === "tv" ? "sonarr" : "radarr";
 }
+
+/**
+ * The state as a client component receives it.
+ *
+ * Dates do not cross this boundary as `Date` on purpose: the route answers JSON
+ * and the page passes the same shape, so one serialiser serves both and a
+ * component never has to know which one gave it the value.
+ */
+export type RequestStateView = {
+  status: RequestStatus | "none";
+  checkedAt: string | null;
+  stale: boolean;
+  failure: RequestFailure | null;
+  blocked: "unconfigured" | "unset" | null;
+};
+
+/** Rank of a state, so a refresh can never walk a chip backwards. */
+export function statusRank(status: RequestStatus | "none"): number {
+  switch (status) {
+    case "none":
+      return 0;
+    case "failed":
+      return 0;
+    case "requested":
+      return 1;
+    case "downloading":
+      return 2;
+    case "ready":
+      return 3;
+  }
+}

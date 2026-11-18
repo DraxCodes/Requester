@@ -2,8 +2,10 @@ import { Fragment, cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { posterUrl } from "@/lib/poster";
+import { RequestControl } from "@/components/request/request-control";
 import { getSessionUser } from "@/server/auth/session";
 import { getTitleDetail, type MediaType, type ShelfTitle } from "@/server/metadata";
+import { getRequestState, toView } from "@/server/requests";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +17,11 @@ export const dynamic = "force-dynamic";
  * its box. Everything else is text the person needs to decide — what it is,
  * when, how long, who is in it — and nothing that belongs to lane 2.
  *
- * There is no Request control here yet. Lane 2 owns the action and its status
- * chip; a disabled button or an empty chip would be a promise the app cannot
- * keep, so the action's absence is deliberate rather than a stub.
+ * The Request control sits directly under the facts line, above the tagline and
+ * the overview: the decision it answers ("can I watch this?") is made from the
+ * poster and the facts, and it has to be reachable before a person reads past
+ * them. Everything it knows is resolved from SQLite before the first paint, so
+ * the page never waits on arr.
  */
 /**
  * Every media type, as a record keyed by the type rather than a list of strings.
@@ -146,6 +150,8 @@ export default async function TitlePage({
   const blur = posterUrl(title.posterPath, "w92");
   const facts = factsFor(title);
   const cast = title.cast?.slice(0, 6) ?? [];
+  // SQLite only: the row this person may already have, or why they cannot ask.
+  const requestState = getRequestState(mediaType, tmdbId);
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
@@ -200,6 +206,15 @@ export default async function TitlePage({
               </Fragment>
             ))}
           </p>
+
+          <RequestControl
+            mediaType={mediaType}
+            tmdbId={tmdbId}
+            tvdbId={title.externalIds?.tvdbId ?? null}
+            initial={toView(requestState)}
+            isAdmin={isAdmin}
+            setupHref={null}
+          />
 
           {title.tagline ? (
             <p className="mt-4 max-w-[46ch] text-base italic leading-relaxed text-muted">{title.tagline}</p>

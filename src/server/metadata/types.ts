@@ -40,6 +40,12 @@ export type ShelfTitle = {
   status?: string | null;
   genres?: string[];
   cast?: CastMember[];
+  /**
+   * TMDB's external ids, fetched with the detail payload. Only one field is kept:
+   * Sonarr identifies a series by TVDB id, and the app needs it to pick the right
+   * item out of a `tmdb:` lookup that can return more than one.
+   */
+  externalIds?: { tvdbId: number | null };
 };
 
 export type ShelfState = "fresh" | "stale" | "unconfigured" | "error";

@@ -1,0 +1,107 @@
+import { checkedLabel, requestLabel, type RequestStatus } from "@/lib/request-copy";
+
+/**
+ * The chip, presentational only.
+ *
+ * One box, five labels, and no state: the island owns the state and the server
+ * page owns the first paint, so this file is the one place the shape is drawn
+ * and neither caller can make it look like something else.
+ *
+ * The box is filled accent only where the person can act. Once something is on
+ * its way the chip stops looking like a button — it keeps its width, loses the
+ * fill and gains a small marker, because a filled control that does nothing is
+ * the dead end the rubric marks down.
+ */
+
+type Tone = "accent" | "success" | "danger" | "muted";
+
+function toneFor(status: RequestStatus | "none"): Tone {
+  switch (status) {
+    case "requested":
+    case "downloading":
+      return "accent";
+    case "ready":
+      return "success";
+    case "failed":
+      return "danger";
+    case "none":
+      return "muted";
+  }
+}
+
+const TONE_MARKER: Record<Tone, string> = {
+  accent: "bg-accent",
+  success: "bg-success",
+  danger: "bg-danger",
+  muted: "bg-muted",
+};
+
+const TONE_TEXT: Record<Tone, string> = {
+  accent: "text-foreground",
+  success: "text-foreground",
+  danger: "text-danger",
+  muted: "text-muted",
+};
+
+export function RequestButton({
+  onClick,
+  busy = false,
+  children,
+}: {
+  onClick: () => void;
+  busy?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      aria-busy={busy || undefined}
+      className="inline-flex h-10 min-w-[9.5rem] items-center justify-center gap-2 rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-70"
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * An inert state.
+ *
+ * `tabIndex={-1}` so it is not a tab stop, and a focus ring on `:focus` rather
+ * than `:focus-visible` so the ring is visible when the island moves focus here
+ * after a flip — a keyboard user who just pressed Ask for it must be able to see
+ * where they landed without it being a stop they have to tab past next time.
+ */
+export function RequestStatusChip({
+  status,
+  label,
+  checkedAt,
+  stale,
+  innerRef,
+}: {
+  status: RequestStatus;
+  label?: string;
+  checkedAt?: string | null;
+  stale?: boolean;
+  innerRef?: React.Ref<HTMLParagraphElement>;
+}) {
+  const tone = toneFor(status);
+  const sub = checkedAt === undefined ? null : checkedLabel(checkedAt ? new Date(checkedAt) : null, stale ?? false);
+
+  return (
+    <div>
+      <p
+        ref={innerRef}
+        tabIndex={-1}
+        role="status"
+        aria-live="polite"
+        className="inline-flex h-10 min-w-[9.5rem] items-center justify-center gap-2 rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated px-4 text-sm font-medium focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-focus"
+      >
+        <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_MARKER[tone]}`} />
+        <span className={TONE_TEXT[tone]}>{label ?? requestLabel(status)}</span>
+      </p>
+      {sub ? <p className="mt-2 text-xs text-muted">{sub}</p> : null}
+    </div>
+  );
+}

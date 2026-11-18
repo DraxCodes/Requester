@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/server/db";
 import { appSetting, mediaCache, shelf } from "@/server/db/schema";
 import { getBrowseRows, getTitleDetail, searchTitles, type ShelfTitle } from "@/server/metadata";
-import { SHELF_TTL_MS, writeRowSnapshot } from "@/server/metadata/cache";
+import { SHELF_TTL_MS, writeRowSnapshot, writeTitle } from "@/server/metadata/cache";
 import {
   fetchSearch,
   MAX_SEARCH_PAGE,
@@ -77,6 +77,7 @@ const detailBody = {
       { name: "Rebecca Ferguson", character: "Jessica" },
     ],
   },
+  external_ids: { imdb_id: "tt1160419", tvdb_id: 4242 },
 };
 
 const cardPayload: ShelfTitle = {
@@ -315,10 +316,14 @@ describe("title detail", () => {
       genres: ["Science Fiction", "Adventure"],
     });
     expect(result.title?.cast?.[0]).toEqual({ name: "Timothée Chalamet", character: "Paul" });
+    // The TVDB id is what lets a series request survive a `tmdb:` lookup that
+    // answers with more than one item. Only that id is kept.
+    expect(result.title?.externalIds).toEqual({ tvdbId: 4242 });
+    expect(result.title?.externalIds).not.toHaveProperty("imdbId");
 
     const [url] = fetchMock.mock.calls[0] as [URL];
     expect(new URL(url.toString()).pathname.endsWith("/movie/438631")).toBe(true);
-    expect(url.searchParams.get("append_to_response")).toBe("credits");
+    expect(url.searchParams.get("append_to_response")).toBe("credits,external_ids");
   });
 
   it("sends a v4 token as a header on a detail read too", async () => {
@@ -390,6 +395,41 @@ describe("title detail", () => {
 
     expect(result.state).toBe("fresh");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not refetch a cached title just because it predates external ids", async () => {
+    saveTmdbCredential(V3_KEY);
+    // Enriched before `external_ids` existed: a full detail payload, no ids.
+    writeTitle({ ...cardPayload, runtimeMinutes: 155, genres: ["Science Fiction"] }, new Date());
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+
+    // A missing id is not a missing detail page: refetching every cached title
+    // to gain one would be a TMDB call per person for no visible change.
+    expect(result.state).toBe("fresh");
+    expect(result.title?.externalIds).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps a cached external id when a later payload omits it", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeTitle(
+      { ...cardPayload, runtimeMinutes: 155, genres: ["Science Fiction"], externalIds: { tvdbId: 4242 } },
+      new Date(Date.now() - SHELF_TTL_MS - 60_000),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        jsonResponse({ id: 438631, title: "Dune", runtime: 155, genres: [{ name: "Science Fiction" }] }),
+      ),
+    );
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+
+    expect(result.title?.externalIds).toEqual({ tvdbId: 4242 });
   });
 
   it("calls a 404 with nothing cached a missing title", async () => {

@@ -273,6 +273,11 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
   const credits = item.credits && typeof item.credits === "object" ? (item.credits as Record<string, unknown>) : null;
   const cast = credits && Array.isArray(credits.cast) ? credits.cast : null;
   const genres = Array.isArray(item.genres) ? item.genres : null;
+  // `external_ids` rides the same response, so a Sonarr lookup can be matched on
+  // TVDB id instead of trusting the first result. It is absent on payloads
+  // cached before this existed, which is why the field is optional.
+  const external = item.external_ids && typeof item.external_ids === "object" ? (item.external_ids as Record<string, unknown>) : null;
+  const tvdbId = external ? asNumber(external.tvdb_id) : null;
 
   return withoutUndefined({
     tmdbId,
@@ -305,6 +310,7 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
           .filter((member): member is { name: string; character: string | null } => member !== null)
           .slice(0, 6)
       : undefined,
+    ...(external ? { externalIds: { tvdbId } } : {}),
   });
 }
 
@@ -315,7 +321,7 @@ export async function fetchTitleDetail(
 ): Promise<Partial<ShelfTitle>> {
   const body = await requestJson<unknown>(
     `/${mediaType}/${tmdbId}`,
-    { append_to_response: "credits" },
+    { append_to_response: "credits,external_ids" },
     credential,
     fetchImpl,
   );

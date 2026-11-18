@@ -3,7 +3,7 @@ import { user } from "@/server/db/schema";
 import { getDb } from "@/server/db";
 import type { SessionUser } from "@/server/auth/session";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
-import type { RequestFailure, RequestStatus } from "@/lib/request-copy";
+import type { RequestFailure, RequestStateView, RequestStatus } from "@/lib/request-copy";
 import { integrationFor } from "@/lib/request-copy";
 import {
   addTitle,
@@ -64,6 +64,17 @@ function stateFor(row: RequestRow | null, blocked: "unconfigured" | "unset" | nu
 export function getRequestState(mediaType: MediaType, tmdbId: number): RequestState {
   const row = readRequest(mediaType, tmdbId);
   return stateFor(row, row ? null : setupBlock(mediaType));
+}
+
+/**
+ * Has the app ever seen this title?
+ *
+ * The route's guard: a cached browse row or a request row, and nothing else. It
+ * is deliberately not "does arr know it" — that would be a socket opened on a
+ * number a caller chose.
+ */
+export function hasSeenTitle(mediaType: MediaType, tmdbId: number): boolean {
+  return readCachedTitle(mediaType, tmdbId) !== null || readRequest(mediaType, tmdbId) !== null;
 }
 
 /**
@@ -225,4 +236,21 @@ export function listRequests(): RequestListItem[] {
       createdAt: row.createdAt,
     };
   });
+}
+
+/**
+ * The state as JSON: one serialiser for the route and the page.
+ *
+ * A `Date` in a client prop is a boundary question nobody should have to answer
+ * twice, so the same function serves the POST's response and the server
+ * component's initial paint.
+ */
+export function toView(state: RequestState): RequestStateView {
+  return {
+    status: state.status,
+    checkedAt: state.checkedAt ? state.checkedAt.toISOString() : null,
+    stale: state.stale,
+    failure: state.failure,
+    blocked: state.blocked,
+  };
 }

@@ -1,0 +1,155 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  failureSentence,
+  integrationFor,
+  REQUEST_BUSY_LABEL,
+  requestLabel,
+  statusRank,
+  type RequestStateView,
+  type RequestStatus,
+} from "@/lib/request-copy";
+import type { MediaType } from "@/server/metadata";
+import { RequestButton, RequestStatusChip } from "./request-chip";
+
+/**
+ * The one island on a title page.
+ *
+ * It paints what the server already knows, revalidates once after paint, and
+ * owns exactly one interaction: tap → POST → flip in place. No modal, no toast,
+ * no confirm — the council's thesis is that the chip *is* the product and
+ * everything behind it must be invisible.
+ *
+ * Two rules keep it honest:
+ *
+ * - A refresh can never walk the chip backwards. arr can lose a row (somebody
+ *   deleted it there), but a word that goes *Ready to watch* → *On its way*
+ *   while a person is looking reads as a bug. Only forward moves are applied;
+ *   a person's own tap always wins.
+ * - A tap is the only thing that writes. The mount-time revalidate asks
+ *   `refresh`, and the route refuses to open a socket inside its own TTL, so a
+ *   reload is cheap even when arr is not.
+ */
+
+type Props = {
+  mediaType: MediaType;
+  tmdbId: number;
+  tvdbId: number | null;
+  initial: RequestStateView;
+  isAdmin: boolean;
+  /** Where an admin finishes request setup. Absent until that page exists. */
+  setupHref?: string | null;
+  /** The list sets this false: twenty rows must not make twenty arr calls. */
+  refreshOnMount?: boolean;
+};
+
+export function RequestControl({
+  mediaType,
+  tmdbId,
+  tvdbId,
+  initial,
+  isAdmin,
+  setupHref = null,
+  refreshOnMount = true,
+}: Props) {
+  const [state, setState] = useState<RequestStateView>(initial);
+  const [busy, setBusy] = useState(false);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+
+  async function send(intent: "request" | "refresh"): Promise<RequestStateView | null> {
+    try {
+      const response = await fetch("/api/request", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mediaType, tmdbId, tvdbId, intent }),
+      });
+      if (!response.ok) return null;
+      return (await response.json()) as RequestStateView;
+    } catch {
+      return null;
+    }
+  }
+
+  // One revalidate after paint, and only when the server rendered a word to
+  // revalidate. Never before the first paint: the word is on screen already.
+  useEffect(() => {
+    if (!refreshOnMount || initial.status === "none") return;
+    let cancelled = false;
+
+    void send("refresh").then((next) => {
+      if (cancelled || !next) return;
+      setState((current) => (statusRank(next.status) >= statusRank(current.status) ? next : current));
+    });
+
+    return () => {
+      cancelled = true;
+    };
+    // Mount-only on purpose: re-running on every render would be a poll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function ask() {
+    if (busy) return;
+    setBusy(true);
+
+    const next = await send("request");
+    if (next) {
+      setState(next);
+      // Land the keyboard user on the answer rather than on the document body.
+      // The chip is `tabIndex={-1}`, so it is focusable once and not a new stop.
+      requestAnimationFrame(() => statusRef.current?.focus());
+    }
+    setBusy(false);
+  }
+
+  const type = integrationFor(mediaType);
+  const blockedSentence = state.blocked ? failureSentence(state.blocked, type, { isAdmin }) : null;
+  const failureText = state.failure ? failureSentence(state.failure, type, { isAdmin }) : null;
+
+  // Ask, retry, or nothing left to do.
+  const retry = state.status === "failed" || (state.status === "none" && state.failure !== null);
+  const interactive = !state.blocked && (state.status === "none" || retry);
+
+  // The chip only shows a word arr proved. `failed` reads as still-requested —
+  // the sentence below carries the failure — so the box never claims either a
+  // success nobody confirmed or a non-state the server never sent.
+  const chipStatus: RequestStatus =
+    state.status === "ready" || state.status === "downloading" ? state.status : "requested";
+
+  return (
+    <div className="mt-6">
+      {interactive ? (
+        <RequestButton onClick={ask} busy={busy}>
+          {busy ? REQUEST_BUSY_LABEL : requestLabel(retry && state.status === "none" ? "failed" : state.status)}
+        </RequestButton>
+      ) : state.blocked ? (
+        <p className="text-sm text-muted">Requests aren’t set up yet.</p>
+      ) : (
+        <RequestStatusChip
+          status={chipStatus}
+          checkedAt={state.checkedAt}
+          stale={state.stale}
+          innerRef={statusRef}
+        />
+      )}
+
+      {/* One sentence, in one place: the copy module writes it, both surfaces read it. */}
+      {blockedSentence ? (
+        <p className="mt-2 max-w-[46ch] text-sm leading-relaxed text-muted">
+          {blockedSentence}
+          {state.blocked === "unset" && isAdmin && setupHref ? (
+            <>
+              {" "}
+              <a href={setupHref} className="rounded text-foreground underline underline-offset-4 hover:text-accent">
+                Finish setup
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : failureText ? (
+        <p className="mt-2 max-w-[52ch] text-sm leading-relaxed text-muted">{failureText}</p>
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,84 @@
+import { NextResponse } from "next/server";
+import { getSessionUser } from "@/server/auth/session";
+import type { MediaType } from "@/server/metadata";
+import { createRequest, hasSeenTitle, refreshRequest, toView } from "@/server/requests";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * The only write path in this lane.
+ *
+ * One POST with an `intent`, rather than two handlers: the session check, the
+ * id validation and the TTL bound must not be able to diverge between "ask for
+ * it" and "ask how it is going". `/requests` and the title page's chip both come
+ * through here, so there is exactly one place a request can be created.
+ *
+ * What this route refuses is as important as what it accepts. An unauthenticated
+ * caller gets 401 before the body is parsed. A well-formed id the app has never
+ * seen — no cached title and no row — gets 404 before any socket is opened, which
+ * is what stops an arbitrary integer from spending the admin's arr key.
+ */
+
+type Body = {
+  mediaType: MediaType;
+  tmdbId: number;
+  tvdbId?: number | null;
+  intent: "request" | "refresh";
+};
+
+const MEDIA_TYPES: Record<MediaType, true> = { movie: true, tv: true };
+
+function parseBody(raw: unknown): Body | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+
+  const mediaType = value.mediaType;
+  if (typeof mediaType !== "string" || !Object.hasOwn(MEDIA_TYPES, mediaType)) return null;
+
+  const tmdbId = value.tmdbId;
+  if (typeof tmdbId !== "number" || !Number.isInteger(tmdbId) || tmdbId <= 0 || tmdbId > 99_999_999) return null;
+
+  const intent = value.intent;
+  if (intent !== "request" && intent !== "refresh") return null;
+
+  const tvdbId = value.tvdbId;
+  const cleanTvdbId =
+    typeof tvdbId === "number" && Number.isInteger(tvdbId) && tvdbId > 0 && tvdbId < 99_999_999 ? tvdbId : null;
+
+  return { mediaType: mediaType as MediaType, tmdbId, tvdbId: cleanTvdbId, intent };
+}
+
+export async function POST(request: Request) {
+  const current = await getSessionUser();
+  if (!current) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return NextResponse.json({ error: "That request made no sense." }, { status: 400 });
+  }
+
+  const body = parseBody(raw);
+  if (!body) return NextResponse.json({ error: "That request made no sense." }, { status: 400 });
+
+  // "Have we ever seen this title?" — a cache row from browse, or a request row
+  // from earlier. Nothing else is allowed to reach arr.
+  if (!hasSeenTitle(body.mediaType, body.tmdbId)) {
+    return NextResponse.json({ error: "We don’t know that title." }, { status: 404 });
+  }
+
+  if (body.intent === "refresh") {
+    return NextResponse.json(toView(await refreshRequest(body)), { status: 200 });
+  }
+
+  const state = await createRequest(body, current);
+  // A failure is still a 200: the sentence is the answer, and a 4xx/5xx here
+  // would make the chip's own explanation look like a broken page.
+  return NextResponse.json(toView(state), { status: 200 });
+}
+
+/** Everything else about a title's request is read on the page, not here. */
+export async function GET() {
+  return NextResponse.json({ error: "Use POST." }, { status: 405, headers: { allow: "POST" } });
+}
