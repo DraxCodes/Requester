@@ -1,20 +1,42 @@
-import type { ShelfTitle, TmdbCredential } from "./types";
+import type { MediaType, RowId, ShelfTitle, TmdbCredential } from "./types";
 
 /**
- * The TMDB client. One adapter, one endpoint for task 3: the trending list that
- * fills the shelf. Both credential shapes TMDB issues are supported here —
- * either a v4 JWT in an Authorization header, or a v3 key as a query parameter —
- * and the shape was decided when the key was saved, not guessed per request.
+ * The TMDB client.
+ *
+ * One adapter for every endpoint the app reads: the trending list behind the
+ * shelf, the two discovery rows on `/browse`, catalogue search, and the detail
+ * payload a detail page opens. Both credential shapes TMDB issues are supported
+ * here — either a v4 JWT in an Authorization header, or a v3 key as a query
+ * parameter — and the shape was decided when the key was saved, not guessed per
+ * request.
  *
  * Server-only by construction: nothing in this module is imported by a client
- * component, and the credential never becomes a prop.
+ * component, and the credential never becomes a prop. No caller builds a URL;
+ * the origin is fixed to `https://api.themoviedb.org/3` and every caller value
+ * becomes a `URLSearchParams` entry.
  */
 
-const API_ROOT = "https://api.themoviedb.org/3";
+/**
+ * The origin every read uses. Fixed, with exactly one exception:
+ *
+ * `TMDB_API_ROOT` exists so `npm run capture` can point the app at a local stub
+ * and photograph search and detail without a real key. It is operator
+ * configuration read once at import, not request data, so no user can steer it —
+ * the SSRF model is unchanged, and production never sets it.
+ */
+const API_ROOT = (process.env.TMDB_API_ROOT ?? "https://api.themoviedb.org/3").replace(/\/+$/, "");
 const TRENDING_PATH = "/trending/all/week";
 const LANGUAGE = "en-GB";
 const TIMEOUT_MS = 8000;
-const MAX_TITLES = 24;
+const MAX_TRENDING = 24;
+/** A discovery row shows one screenful, not the shelf's full list. */
+const BROWSE_LIMIT = 12;
+export const SEARCH_PAGE_SIZE = 20;
+/**
+ * TMDB stops paginating at 500. Clamping here rather than trusting the caller
+ * keeps `?page=999999` from becoming an upstream error a user reads as ours.
+ */
+export const MAX_SEARCH_PAGE = 500;
 
 export class TmdbRequestError extends Error {
   readonly status: number;
@@ -38,10 +60,25 @@ function asPath(value: unknown): string | null {
   return typeof value === "string" && value.startsWith("/") ? value : null;
 }
 
-function toTitle(raw: unknown): ShelfTitle | null {
+/**
+ * A list endpoint's item, as the card component needs it.
+ *
+ * `fallbackType` is what an endpoint without `media_type` tells us implicitly:
+ * `/movie/upcoming` returns films, `/tv/on_the_air` returns series, and
+ * `/search/multi` mixes them with people, which we drop.
+ */
+function toTitle(raw: unknown, fallbackType: MediaType | null = null): ShelfTitle | null {
   if (!raw || typeof raw !== "object") return null;
   const item = raw as Record<string, unknown>;
-  const mediaType = item.media_type === "movie" || item.media_type === "tv" ? item.media_type : null;
+  // A row endpoint omits `media_type` and knows what it returns; a search
+  // result that names some other kind ("person") is dropped, not relabelled.
+  const declared = item.media_type;
+  const mediaType =
+    declared === "movie" || declared === "tv"
+      ? declared
+      : declared === undefined || declared === null
+        ? fallbackType
+        : null;
   const tmdbId = asNumber(item.id);
   if (!mediaType || tmdbId === null) return null;
 
@@ -64,21 +101,29 @@ function toTitle(raw: unknown): ShelfTitle | null {
   };
 }
 
-export async function fetchTrending(
+/** A credential kind that travels in a query string never appears in a URL we log. */
+function buildUrl(
+  path: string,
+  params: Record<string, string | number>,
   credential: TmdbCredential,
-  fetchImpl: typeof fetch = fetch,
-): Promise<ShelfTitle[]> {
-  const url = new URL(`${API_ROOT}${TRENDING_PATH}`);
+): URL {
+  const url = new URL(`${API_ROOT}${path}`);
   url.searchParams.set("language", LANGUAGE);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  if (credential.kind === "key") url.searchParams.set("api_key", credential.value);
+  return url;
+}
 
+async function requestJson<T>(
+  path: string,
+  params: Record<string, string | number>,
+  credential: TmdbCredential,
+  fetchImpl: typeof fetch,
+): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
-  if (credential.kind === "bearer") {
-    headers.Authorization = `Bearer ${credential.value}`;
-  } else {
-    url.searchParams.set("api_key", credential.value);
-  }
+  if (credential.kind === "bearer") headers.Authorization = `Bearer ${credential.value}`;
 
-  const response = await fetchImpl(url, {
+  const response = await fetchImpl(buildUrl(path, params, credential), {
     headers,
     redirect: "error",
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -86,11 +131,193 @@ export async function fetchTrending(
   });
 
   if (!response.ok) throw new TmdbRequestError(response.status);
+  return (await response.json()) as T;
+}
 
-  const body = (await response.json()) as { results?: unknown };
+export type RowSpec = {
+  id: RowId;
+  label: string;
+  path: string;
+  /** `null` only for trending, whose items carry their own `media_type`. */
+  mediaType: MediaType | null;
+  params: Record<string, string>;
+  limit: number;
+};
+
+/**
+ * Every list the app renders, and the cache row it lands in.
+ *
+ * The ids are also `shelf.id` values, so this table is the one place a row id is
+ * written; `scripts/seed.mjs` repeats the literals in SQL and the capture's row
+ * count is what catches a mismatch.
+ */
+export const ROW_SPECS: readonly RowSpec[] = [
+  {
+    id: "trending-week",
+    label: "Popular this week",
+    path: TRENDING_PATH,
+    mediaType: null,
+    params: {},
+    limit: MAX_TRENDING,
+  },
+  {
+    id: "films-upcoming",
+    label: "Films in cinemas soon",
+    path: "/movie/upcoming",
+    // TMDB's upcoming list needs a region to mean "soon where I am"; the app's
+    // language is en-GB, so the region follows it rather than defaulting to US.
+    mediaType: "movie",
+    params: { region: "GB" },
+    limit: BROWSE_LIMIT,
+  },
+  {
+    id: "series-on-air",
+    label: "Airing this week",
+    path: "/tv/on_the_air",
+    mediaType: "tv",
+    params: {},
+    limit: BROWSE_LIMIT,
+  },
+];
+
+function rowSpec(id: RowId): RowSpec {
+  const spec = ROW_SPECS.find((candidate) => candidate.id === id);
+  if (!spec) throw new Error(`Unknown metadata row: ${id}`);
+  return spec;
+}
+
+async function fetchList(
+  credential: TmdbCredential,
+  spec: RowSpec,
+  fetchImpl: typeof fetch,
+): Promise<ShelfTitle[]> {
+  const body = await requestJson<{ results?: unknown }>(spec.path, spec.params, credential, fetchImpl);
   const results = Array.isArray(body.results) ? body.results : [];
   return results
-    .map(toTitle)
+    .map((item) => toTitle(item, spec.mediaType))
     .filter((title): title is ShelfTitle => title !== null)
-    .slice(0, MAX_TITLES);
+    .slice(0, spec.limit);
+}
+
+export function fetchTrending(
+  credential: TmdbCredential,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ShelfTitle[]> {
+  return fetchList(credential, rowSpec("trending-week"), fetchImpl);
+}
+
+export function fetchRow(
+  credential: TmdbCredential,
+  id: RowId,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ShelfTitle[]> {
+  return fetchList(credential, rowSpec(id), fetchImpl);
+}
+
+export type SearchResponse = {
+  titles: ShelfTitle[];
+  page: number;
+  totalPages: number;
+};
+
+/**
+ * Catalogue search. `/search/multi` because a family looking for "Dune" does
+ * not know or care whether it is a film or a series; people results are dropped.
+ */
+export async function fetchSearch(
+  credential: TmdbCredential,
+  { query, page }: { query: string; page: number },
+  fetchImpl: typeof fetch = fetch,
+): Promise<SearchResponse> {
+  const safePage = Math.min(Math.max(1, Math.trunc(page)), MAX_SEARCH_PAGE);
+  const body = await requestJson<{ page?: unknown; total_pages?: unknown; results?: unknown }>(
+    "/search/multi",
+    { query, page: safePage, include_adult: "false" },
+    credential,
+    fetchImpl,
+  );
+
+  const results = Array.isArray(body.results) ? body.results : [];
+  const titles = results
+    .map((item) => toTitle(item))
+    .filter((title): title is ShelfTitle => title !== null)
+    .slice(0, SEARCH_PAGE_SIZE);
+
+  const reportedTotal = asNumber(body.total_pages) ?? safePage;
+  return {
+    titles,
+    page: safePage,
+    totalPages: Math.min(Math.max(1, Math.trunc(reportedTotal)), MAX_SEARCH_PAGE),
+  };
+}
+
+/** Fields a detail visit adds, and nothing else: the card fields are already here. */
+function withoutUndefined(value: Record<string, unknown>): Partial<ShelfTitle> {
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<ShelfTitle>;
+}
+
+/**
+ * A detail payload, parsed field by field.
+ *
+ * Every field is optional on the way out: TMDB omits `runtime` for an unreleased
+ * film and `number_of_seasons` for a film, and one missing field must not cost
+ * the whole page. The cache merge makes "absent" mean "keep what we had".
+ */
+export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: number): Partial<ShelfTitle> {
+  if (!raw || typeof raw !== "object") return {};
+  const item = raw as Record<string, unknown>;
+
+  const title =
+    asString(item.title) ?? asString(item.name) ?? asString(item.original_title) ?? asString(item.original_name);
+  const date = asString(item.release_date) ?? asString(item.first_air_date);
+  const credits = item.credits && typeof item.credits === "object" ? (item.credits as Record<string, unknown>) : null;
+  const cast = credits && Array.isArray(credits.cast) ? credits.cast : null;
+  const genres = Array.isArray(item.genres) ? item.genres : null;
+
+  return withoutUndefined({
+    tmdbId,
+    mediaType,
+    ...(title ? { title } : {}),
+    ...(typeof item.overview === "string" ? { overview: item.overview } : {}),
+    ...(asPath(item.poster_path) ? { posterPath: asPath(item.poster_path) } : {}),
+    ...(asPath(item.backdrop_path) ? { backdropPath: asPath(item.backdrop_path) } : {}),
+    ...(date && /^\d{4}/.test(date) ? { year: Number(date.slice(0, 4)) } : {}),
+    ...(asNumber(item.vote_average) !== null ? { voteAverage: asNumber(item.vote_average) } : {}),
+    tagline: asString(item.tagline),
+    runtimeMinutes: mediaType === "movie" ? asNumber(item.runtime) : undefined,
+    seasonCount: mediaType === "tv" ? asNumber(item.number_of_seasons) : undefined,
+    episodeCount: mediaType === "tv" ? asNumber(item.number_of_episodes) : undefined,
+    status: asString(item.status),
+    genres: genres
+      ? genres
+          .map((genre) => (genre && typeof genre === "object" ? asString((genre as Record<string, unknown>).name) : null))
+          .filter((name): name is string => name !== null)
+      : undefined,
+    cast: cast
+      ? cast
+          .map((member) => {
+            if (!member || typeof member !== "object") return null;
+            const record = member as Record<string, unknown>;
+            const name = asString(record.name);
+            if (!name) return null;
+            return { name, character: asString(record.character) };
+          })
+          .filter((member): member is { name: string; character: string | null } => member !== null)
+          .slice(0, 6)
+      : undefined,
+  });
+}
+
+export async function fetchTitleDetail(
+  credential: TmdbCredential,
+  { mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number },
+  fetchImpl: typeof fetch = fetch,
+): Promise<Partial<ShelfTitle>> {
+  const body = await requestJson<unknown>(
+    `/${mediaType}/${tmdbId}`,
+    { append_to_response: "credits" },
+    credential,
+    fetchImpl,
+  );
+  return parseTitleDetail(body, mediaType, tmdbId);
 }

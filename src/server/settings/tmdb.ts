@@ -1,5 +1,5 @@
 import { decryptSecret, encryptSecret, maskSecret } from "@/server/crypto";
-import { clearShelfSnapshot } from "@/server/metadata/cache";
+import { clearRowSnapshots } from "@/server/metadata/cache";
 import type { TmdbCredential, TmdbCredentialKind } from "@/server/metadata/types";
 import { readSetting, writeSetting } from "./store";
 
@@ -112,9 +112,9 @@ export function saveTmdbCredential(raw: string): SaveTmdbResult {
     return { ok: false, error: "Could not save the key. Check the container logs." };
   }
 
-  // A new key means the wall on screen may have been fetched by the old one.
-  // Dropping the snapshot makes the next render fetch with the new credential
-  // instead of showing the old wall until its TTL expires.
-  clearShelfSnapshot();
+  // A new key means every list on screen may have been fetched by the old one.
+  // Dropping the snapshots makes the next render fetch with the new credential
+  // instead of showing the old lists until their TTL expires.
+  clearRowSnapshots();
   return { ok: true };
 }

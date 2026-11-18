@@ -7,6 +7,19 @@
 
 export type MediaType = "movie" | "tv";
 
+export type CastMember = {
+  name: string;
+  character: string | null;
+};
+
+/**
+ * One title, as a list payload or as an enriched detail payload.
+ *
+ * The card fields are always present. Everything below the comment is written
+ * by a detail visit and absent on a list payload: a list is what the grid
+ * needs, a detail page is what one title needs, and merging the second into
+ * the first means the two never disagree about `title` or `posterPath`.
+ */
 export type ShelfTitle = {
   tmdbId: number;
   mediaType: MediaType;
@@ -16,6 +29,17 @@ export type ShelfTitle = {
   backdropPath: string | null;
   year: number | null;
   voteAverage: number | null;
+
+  /** Detail-only fields. Absent until a detail visit stores them. */
+  tagline?: string | null;
+  /** Films only: TMDB `runtime`, minutes. */
+  runtimeMinutes?: number | null;
+  /** Series only: TMDB `number_of_seasons` / `number_of_episodes`. */
+  seasonCount?: number | null;
+  episodeCount?: number | null;
+  status?: string | null;
+  genres?: string[];
+  cast?: CastMember[];
 };
 
 export type ShelfState = "fresh" | "stale" | "unconfigured" | "error";
@@ -24,6 +48,32 @@ export type ShelfResult = {
   titles: ShelfTitle[];
   fetchedAt: Date | null;
   state: ShelfState;
+};
+
+/** The three lists `/browse` shows. `shelf.id` doubles as the cache key. */
+export type RowId = "trending-week" | "films-upcoming" | "series-on-air";
+
+export type BrowseRow = {
+  id: RowId;
+  label: string;
+  titles: ShelfTitle[];
+  state: ShelfState;
+};
+
+export type SearchResult = {
+  query: string;
+  page: number;
+  totalPages: number;
+  titles: ShelfTitle[];
+  /** `idle` is an empty query: nothing was asked, so nothing is wrong. */
+  state: ShelfState | "idle";
+};
+
+export type DetailState = "fresh" | "stale" | "unconfigured" | "notfound" | "error";
+
+export type DetailResult = {
+  title: ShelfTitle | null;
+  state: DetailState;
 };
 
 export type TmdbCredentialKind = "bearer" | "key";

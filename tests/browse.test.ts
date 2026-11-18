@@ -1,0 +1,392 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getDb } from "@/server/db";
+import { appSetting, mediaCache, shelf } from "@/server/db/schema";
+import { getBrowseRows, getTitleDetail, searchTitles, type ShelfTitle } from "@/server/metadata";
+import { writeRowSnapshot } from "@/server/metadata/cache";
+import {
+  fetchSearch,
+  MAX_SEARCH_PAGE,
+  parseTitleDetail,
+  TmdbRequestError,
+} from "@/server/metadata/tmdb";
+import { saveTmdbCredential } from "@/server/settings";
+
+/**
+ * Lane 1's seam, tested through its interface.
+ *
+ * The pages know `getBrowseRows`, `searchTitles` and `getTitleDetail`, so that is
+ * what these tests know too. The one exception is `writeRowSnapshot`: a cache
+ * fixture is the only honest way to make a row stale without waiting six hours.
+ */
+
+const V3_KEY = "0123456789abcdef0123456789abcdef";
+const V4_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmYWtlIn0.c2lnbmF0dXJl";
+const SIX_HOURS = 6 * 60 * 60 * 1000;
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+const listBody = {
+  results: [
+    {
+      id: 438631,
+      media_type: "movie",
+      title: "Dune",
+      release_date: "2021-09-15",
+      overview: "Sand.",
+      poster_path: "/dune.jpg",
+      vote_average: 7.8,
+    },
+    // No title: dropped by every row, whatever fallback type it carries.
+    { id: 5, media_type: "movie" },
+    { id: 2, title: "Identifiable", media_type: "person", name: "Somebody" },
+  ],
+};
+
+const searchBody = {
+  page: 3,
+  total_pages: 12,
+  results: [
+    { id: 438631, media_type: "movie", title: "Dune", release_date: "2021-09-15", poster_path: "/dune.jpg" },
+    { id: 9001, media_type: "person", name: "Somebody" },
+    { id: 84773, media_type: "tv", name: "Rings of Power", first_air_date: "2022-09-01" },
+    { nonsense: true },
+  ],
+};
+
+const detailBody = {
+  id: 438631,
+  title: "Dune",
+  overview: "Sand and worms.",
+  poster_path: "/dune.jpg",
+  release_date: "2021-09-15",
+  vote_average: 7.8,
+  tagline: "Beyond fear, destiny awaits.",
+  runtime: 155,
+  status: "Released",
+  genres: [{ id: 878, name: "Science Fiction" }, { id: 12, name: "Adventure" }],
+  credits: {
+    cast: [
+      { name: "Timothée Chalamet", character: "Paul" },
+      { name: "Rebecca Ferguson", character: "Jessica" },
+    ],
+  },
+};
+
+const cardPayload: ShelfTitle = {
+  tmdbId: 438631,
+  mediaType: "movie",
+  title: "Dune",
+  overview: "Sand.",
+  posterPath: "/dune.jpg",
+  backdropPath: "/dune-bg.jpg",
+  year: 2021,
+  voteAverage: 8.1,
+};
+
+beforeEach(() => {
+  const db = getDb();
+  db.delete(appSetting).run();
+  db.delete(shelf).run();
+  db.delete(mediaCache).run();
+  delete process.env.TMDB_API_KEY;
+  vi.unstubAllGlobals();
+});
+
+describe("search", () => {
+  it("does not call upstream for an empty query", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const idle = await searchTitles({ query: "   " });
+
+    expect(idle.state).toBe("idle");
+    expect(idle.titles).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports an empty query as idle even with no credential", async () => {
+    const idle = await searchTitles({ query: "" });
+    expect(idle.state).toBe("idle");
+  });
+
+  it("keeps only films and series, and clamps the page", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(searchBody));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await searchTitles({ query: "dune", page: 9999 });
+
+    expect(result.state).toBe("fresh");
+    expect(result.titles.map((title) => title.title)).toEqual(["Dune", "Rings of Power"]);
+    expect(result.page).toBe(MAX_SEARCH_PAGE);
+
+    const [url] = fetchMock.mock.calls[0] as [URL];
+    expect(new URL(url.toString()).pathname.endsWith("/search/multi")).toBe(true);
+    expect(url.searchParams.get("query")).toBe("dune");
+    expect(url.searchParams.get("page")).toBe(String(MAX_SEARCH_PAGE));
+    expect(url.searchParams.get("include_adult")).toBe("false");
+  });
+
+  it("asks for a page below the bound unchanged", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(searchBody));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await searchTitles({ query: "dune", page: 3 });
+    expect(result.page).toBe(3);
+
+    const [url] = fetchMock.mock.calls[0] as [URL];
+    expect(url.searchParams.get("page")).toBe("3");
+  });
+
+  it("sends a v4 token as a header and a v3 key as a parameter", async () => {
+    const headerMock = vi.fn().mockResolvedValue(jsonResponse(searchBody));
+    await fetchSearch({ value: V4_TOKEN, kind: "bearer", source: "settings" }, { query: "dune", page: 1 }, headerMock);
+    const [url, init] = headerMock.mock.calls[0] as [URL, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${V4_TOKEN}`);
+    expect(url.searchParams.get("api_key")).toBeNull();
+
+    const keyMock = vi.fn().mockResolvedValue(jsonResponse(searchBody));
+    await fetchSearch({ value: V3_KEY, kind: "key", source: "settings" }, { query: "dune", page: 1 }, keyMock);
+    const [keyUrl] = keyMock.mock.calls[0] as [URL];
+    expect(keyUrl.searchParams.get("api_key")).toBe(V3_KEY);
+  });
+
+  it("answers with an empty, honest result when TMDB fails", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+    const result = await searchTitles({ query: "dune" });
+
+    expect(result.state).toBe("error");
+    expect(result.titles).toEqual([]);
+    expect(result.query).toBe("dune");
+  });
+
+  it("names an unconfigured install instead of pretending it searched", async () => {
+    const result = await searchTitles({ query: "dune" });
+    expect(result.state).toBe("unconfigured");
+    expect(result.titles).toEqual([]);
+  });
+});
+
+function rowById(rows: Awaited<ReturnType<typeof getBrowseRows>>, id: string) {
+  const row = rows.find((candidate) => candidate.id === id);
+  if (!row) throw new Error(`no row ${id}`);
+  return row;
+}
+
+describe("browse rows", () => {
+  /** One fetch mock that answers per endpoint, so rows can fail independently. */
+  function routedFetch(fail: string[] = []) {
+    return vi.fn(async (input: URL) => {
+      const path = new URL(input.toString()).pathname;
+      for (const prefix of fail) {
+        if (path.includes(prefix)) throw new TypeError("fetch failed");
+      }
+      if (path.includes("/trending/all/week")) return jsonResponse(listBody);
+      if (path.includes("/movie/upcoming")) return jsonResponse(listBody);
+      if (path.includes("/tv/on_the_air")) return jsonResponse(listBody);
+      return jsonResponse({}, 404);
+    });
+  }
+
+  it("renders three labelled rows, each with its own titles", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", routedFetch());
+
+    const rows = await getBrowseRows();
+
+    expect(rows.map((row) => row.label)).toEqual([
+      "Popular this week",
+      "Films in cinemas soon",
+      "Airing this week",
+    ]);
+    expect(rows.every((row) => row.state === "fresh" && row.titles.length === 1)).toBe(true);
+  });
+
+  it("lets one dead row fail without taking the others down", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", routedFetch(["/movie/upcoming"]));
+
+    const rows = await getBrowseRows();
+
+    expect(rowById(rows, "trending-week").state).toBe("fresh");
+    expect(rowById(rows, "series-on-air").state).toBe("fresh");
+    expect(rowById(rows, "films-upcoming").state).toBe("error");
+    expect(rowById(rows, "films-upcoming").titles).toEqual([]);
+  });
+
+  it("serves each row from its own snapshot until that row is forced", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = routedFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getBrowseRows();
+    const calls = fetchMock.mock.calls.length;
+    expect(calls).toBe(3);
+
+    await getBrowseRows();
+    expect(fetchMock.mock.calls.length).toBe(calls);
+
+    await getBrowseRows({ force: true });
+    expect(fetchMock.mock.calls.length).toBe(calls * 2);
+  });
+
+  it("keeps one row fresh while the other is stale", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeRowSnapshot("trending-week", [cardPayload], new Date());
+    writeRowSnapshot("films-upcoming", [{ ...cardPayload, tmdbId: 1 }], new Date(Date.now() - 7 * 60 * 60 * 1000));
+
+    const fetchMock = routedFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const rows = await getBrowseRows();
+
+    expect(rowById(rows, "trending-week").state).toBe("fresh");
+    expect(rowById(rows, "series-on-air").state).toBe("fresh");
+    expect(rowById(rows, "films-upcoming").state).toBe("fresh");
+
+    // One upstream call for the stale row and one for the row that had no
+    // snapshot; nothing fetched the fresh row again.
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname);
+    expect(paths.some((path) => path.includes("/trending/all/week"))).toBe(false);
+    expect(paths.some((path) => path.includes("/movie/upcoming"))).toBe(true);
+  });
+
+  it("reports every row as unconfigured when there is no key", async () => {
+    const rows = await getBrowseRows();
+    expect(rows.every((row) => row.state === "unconfigured" && row.titles.length === 0)).toBe(true);
+  });
+});
+
+describe("title detail", () => {
+  it("enriches a card payload and keeps the card's own fields", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeRowSnapshot("trending-week", [cardPayload], new Date());
+
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(detailBody));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+
+    expect(result.state).toBe("fresh");
+    expect(result.title).toMatchObject({
+      title: "Dune",
+      runtimeMinutes: 155,
+      tagline: "Beyond fear, destiny awaits.",
+      genres: ["Science Fiction", "Adventure"],
+    });
+    expect(result.title?.cast?.[0]).toEqual({ name: "Timothée Chalamet", character: "Paul" });
+
+    const [url] = fetchMock.mock.calls[0] as [URL];
+    expect(new URL(url.toString()).pathname.endsWith("/movie/438631")).toBe(true);
+    expect(url.searchParams.get("append_to_response")).toBe("credits");
+  });
+
+  it("does not delete a known field when the detail payload omits it", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeRowSnapshot("trending-week", [cardPayload], new Date());
+
+    // No `overview`, no `poster_path`, no `vote_average` in the answer.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        jsonResponse({ id: 438631, title: "Dune", runtime: 155, genres: [{ name: "Science Fiction" }] }),
+      ),
+    );
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+
+    expect(result.title?.overview).toBe("Sand.");
+    expect(result.title?.posterPath).toBe("/dune.jpg");
+    expect(result.title?.voteAverage).toBeCloseTo(8.1);
+    expect(result.title?.runtimeMinutes).toBe(155);
+  });
+
+  it("shows what it had when a stale preview cannot be refreshed", async () => {
+    saveTmdbCredential(V3_KEY);
+    // A detail payload older than the TTL, so the read tries upstream.
+    writeRowSnapshot(
+      "trending-week",
+      [{ ...cardPayload, runtimeMinutes: 155, genres: ["Science Fiction"] }],
+      new Date(Date.now() - SIX_HOURS - 60_000),
+    );
+
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+
+    expect(result.state).toBe("stale");
+    expect(result.title?.title).toBe("Dune");
+    expect(result.title?.runtimeMinutes).toBe(155);
+  });
+
+  it("does not call upstream for a fresh detail payload", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeRowSnapshot(
+      "trending-week",
+      [{ ...cardPayload, runtimeMinutes: 155, genres: ["Science Fiction"] }],
+      new Date(),
+    );
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+
+    expect(result.state).toBe("fresh");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("calls a 404 with nothing cached a missing title", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 404)));
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 999999999 });
+
+    expect(result.state).toBe("notfound");
+    expect(result.title).toBeNull();
+  });
+
+  it("distinguishes an unconfigured install from a missing title", async () => {
+    const result = await getTitleDetail({ mediaType: "tv", tmdbId: 84773 });
+    expect(result.state).toBe("unconfigured");
+    expect(result.title).toBeNull();
+  });
+});
+
+describe("the detail parser", () => {
+  it("drops a malformed field instead of throwing", () => {
+    const detail = parseTitleDetail(
+      { id: "not a number", runtime: "long", genres: [{}, null], credits: { cast: [{}, { name: "Real" }] } },
+      "movie",
+      1,
+    );
+
+    // An invalid number becomes `null`, not a guess: the merge rule treats null
+    // as "nothing newer to say" and keeps the field the card already had.
+    expect(detail.runtimeMinutes).toBeNull();
+    expect(detail.genres).toEqual([]);
+    expect(detail.title).toBeUndefined();
+    expect(detail.cast).toEqual([{ name: "Real", character: null }]);
+  });
+
+  it("keeps series fields off a film and vice versa", () => {
+    const film = parseTitleDetail({ runtime: 100, number_of_seasons: 3 }, "movie", 1);
+    expect(film.runtimeMinutes).toBe(100);
+    expect(film.seasonCount).toBeUndefined();
+
+    const series = parseTitleDetail({ runtime: 50, number_of_seasons: 3 }, "tv", 2);
+    expect(series.seasonCount).toBe(3);
+    expect(series.runtimeMinutes).toBeUndefined();
+  });
+
+  it("raises a typed error a page can branch on", () => {
+    const error = new TmdbRequestError(404);
+    expect(error.status).toBe(404);
+    expect(error.name).toBe("TmdbRequestError");
+  });
+});

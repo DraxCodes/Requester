@@ -1,30 +1,31 @@
 import { and, eq } from "drizzle-orm";
+import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
+import type { RunResult } from "better-sqlite3";
 import { getDb } from "@/server/db";
 import { mediaCache, shelf } from "@/server/db/schema";
-import type { MediaType, ShelfTitle } from "./types";
+import type * as schema from "@/server/db/schema";
+import type { MediaType, RowId, ShelfTitle } from "./types";
 
 /**
- * The TTL cache behind the shelf.
+ * The TTL cache behind the shelf and the browse rows.
  *
  * Two levels, because they answer different questions:
  *
- * - `shelf` is the ordered list: which titles, in what order, fetched when. Its
- *   age is the freshness signal, so a restart renders the same wall and a TMDB
- *   outage still shows the last good one.
- * - `media_cache` is per-title metadata, keyed by `(tmdbId, mediaType)`. It is a
- *   cache; deleting a row costs a refetch and nothing else.
+ * - `shelf` is a list snapshot: which titles, in what order, fetched when. Its
+ *   id is the row id (`trending-week`, `films-upcoming`, `series-on-air`), so
+ *   one table holds every row and each row goes stale on its own. Its age is
+ *   the freshness signal, so a restart renders the same wall and a TMDB outage
+ *   still shows the last good one.
+ * - `media_cache` is per-title metadata, keyed by `(tmdbId, mediaType)`. It is
+ *   a cache; deleting a row costs a refetch and nothing else. A list payload
+ *   holds the card fields; a detail visit merges the rest into the same row, so
+ *   the two never disagree about a title or a poster.
  *
  * Six hours is short enough that "trending this week" does not sit on last
  * month's list, and long enough that a family browsing all evening makes one
- * upstream call.
+ * upstream call per row.
  */
 
-const SHELF_ID = "trending-week";
-/**
- * The snapshot's fixed id. `scripts/seed.mjs` writes the same literal in SQL
- * (it cannot import this module), so the two must move together — the capture
- * run's "15 posters" assertion is what catches a mismatch.
- */
 export const SHELF_TTL_MS = 6 * 60 * 60 * 1000;
 
 export type ShelfKey = { tmdbId: number; mediaType: MediaType };
@@ -33,6 +34,8 @@ export type ShelfSnapshot = {
   items: ShelfKey[];
   fetchedAt: Date;
 };
+
+export type CachedTitle = { title: ShelfTitle; fetchedAt: Date };
 
 function isMediaType(value: unknown): value is MediaType {
   return value === "movie" || value === "tv";
@@ -55,8 +58,8 @@ function isShelfTitle(value: unknown): value is ShelfTitle {
   );
 }
 
-export function readShelfSnapshot(): ShelfSnapshot | null {
-  const row = getDb().select().from(shelf).where(eq(shelf.id, SHELF_ID)).get();
+export function readRowSnapshot(rowId: RowId): ShelfSnapshot | null {
+  const row = getDb().select().from(shelf).where(eq(shelf.id, rowId)).get();
   if (!row) return null;
 
   try {
@@ -68,7 +71,7 @@ export function readShelfSnapshot(): ShelfSnapshot | null {
   }
 }
 
-/** Titles for the snapshot's keys, in the snapshot's order, skipping misses. */
+/** Titles for a snapshot's keys, in the snapshot's order, skipping misses. */
 export function readCachedTitles(items: readonly ShelfKey[]): ShelfTitle[] {
   const db = getDb();
   return items.flatMap((item) => {
@@ -88,40 +91,117 @@ export function readCachedTitles(items: readonly ShelfKey[]): ShelfTitle[] {
   });
 }
 
+export function readTitle(mediaType: MediaType, tmdbId: number): CachedTitle | null {
+  const row = getDb()
+    .select()
+    .from(mediaCache)
+    .where(and(eq(mediaCache.tmdbId, tmdbId), eq(mediaCache.mediaType, mediaType)))
+    .get();
+  if (!row) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(row.payload);
+    return isShelfTitle(parsed) ? { title: parsed, fetchedAt: row.fetchedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A detail payload is an enrichment, never a replacement.
+ *
+ * A list knows the card fields and nothing else; a detail response knows all of
+ * them but may omit one (`runtime` on an unreleased film). Spreading the second
+ * over the first would let an omitted field delete a known one, so absent means
+ * "keep what we had" and the identity fields always come from the caller.
+ */
+export function mergeTitlePayload(
+  base: ShelfTitle | null,
+  incoming: Partial<ShelfTitle>,
+  identity: ShelfKey,
+): ShelfTitle {
+  const defined = Object.fromEntries(
+    Object.entries(incoming).filter(([, value]) => value !== undefined),
+  ) as Partial<ShelfTitle>;
+
+  return {
+    tmdbId: identity.tmdbId,
+    mediaType: identity.mediaType,
+    title: defined.title ?? base?.title ?? "",
+    overview: defined.overview ?? base?.overview ?? "",
+    posterPath: defined.posterPath ?? base?.posterPath ?? null,
+    backdropPath: defined.backdropPath ?? base?.backdropPath ?? null,
+    year: defined.year ?? base?.year ?? null,
+    voteAverage: defined.voteAverage ?? base?.voteAverage ?? null,
+    ...(base?.tagline !== undefined || defined.tagline !== undefined
+      ? { tagline: defined.tagline ?? base?.tagline }
+      : {}),
+    ...(base?.runtimeMinutes !== undefined || defined.runtimeMinutes !== undefined
+      ? { runtimeMinutes: defined.runtimeMinutes ?? base?.runtimeMinutes }
+      : {}),
+    ...(base?.seasonCount !== undefined || defined.seasonCount !== undefined
+      ? { seasonCount: defined.seasonCount ?? base?.seasonCount }
+      : {}),
+    ...(base?.episodeCount !== undefined || defined.episodeCount !== undefined
+      ? { episodeCount: defined.episodeCount ?? base?.episodeCount }
+      : {}),
+    ...(base?.status !== undefined || defined.status !== undefined
+      ? { status: defined.status ?? base?.status }
+      : {}),
+    ...(base?.genres !== undefined || defined.genres !== undefined
+      ? { genres: defined.genres ?? base?.genres }
+      : {}),
+    ...(base?.cast !== undefined || defined.cast !== undefined
+      ? { cast: defined.cast ?? base?.cast }
+      : {}),
+  };
+}
+
+/** The db handle, or the transaction handle inside one: both accept `insert`. */
+type SqliteWriter = BaseSQLiteDatabase<"sync", RunResult, typeof schema>;
+
+function upsertTitle(tx: SqliteWriter, title: ShelfTitle, fetchedAt: Date): void {
+  tx.insert(mediaCache)
+    .values({
+      tmdbId: title.tmdbId,
+      mediaType: title.mediaType,
+      payload: JSON.stringify(title),
+      fetchedAt,
+    })
+    .onConflictDoUpdate({
+      target: [mediaCache.tmdbId, mediaCache.mediaType],
+      set: { payload: JSON.stringify(title), fetchedAt },
+    })
+    .run();
+}
+
 /** Writes the list and its titles together, so a crash cannot leave half a wall. */
-export function writeShelfSnapshot(titles: readonly ShelfTitle[], fetchedAt: Date): void {
+export function writeRowSnapshot(rowId: RowId, titles: readonly ShelfTitle[], fetchedAt: Date): void {
   const db = getDb();
   db.transaction((tx) => {
-    for (const title of titles) {
-      tx.insert(mediaCache)
-        .values({
-          tmdbId: title.tmdbId,
-          mediaType: title.mediaType,
-          payload: JSON.stringify(title),
-          fetchedAt,
-        })
-        .onConflictDoUpdate({
-          target: [mediaCache.tmdbId, mediaCache.mediaType],
-          set: { payload: JSON.stringify(title), fetchedAt },
-        })
-        .run();
-    }
+    for (const title of titles) upsertTitle(tx, title, fetchedAt);
 
     const items = JSON.stringify(titles.map(({ tmdbId, mediaType }) => ({ tmdbId, mediaType })));
     tx.insert(shelf)
-      .values({ id: SHELF_ID, items, fetchedAt })
+      .values({ id: rowId, items, fetchedAt })
       .onConflictDoUpdate({ target: shelf.id, set: { items, fetchedAt } })
       .run();
   });
 }
 
+/** One title, after a detail visit. The list snapshot is untouched on purpose. */
+export function writeTitle(title: ShelfTitle, fetchedAt: Date): void {
+  upsertTitle(getDb(), title, fetchedAt);
+}
+
 /**
- * Drops the snapshot so the next render refetches. The per-title rows stay:
- * they are a cache, and a refetch simply refreshes the ones it needs.
+ * Drops every list snapshot so the next render refetches. The per-title rows
+ * stay: they are a cache, and a refetch simply refreshes the ones it needs.
  *
- * This lives here, not at the call site, so the snapshot's row id and lifecycle
- * stay inside the module that owns them — a caller should not know `SHELF_ID`.
+ * Every row, not just the shelf's: this is called when the credential changes,
+ * and a list fetched with the old key is as suspect as the shelf was. The row
+ * ids stay inside the module that owns them — a caller should not know one.
  */
-export function clearShelfSnapshot(): void {
-  getDb().delete(shelf).where(eq(shelf.id, SHELF_ID)).run();
+export function clearRowSnapshots(): void {
+  getDb().delete(shelf).run();
 }
