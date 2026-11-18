@@ -58,16 +58,21 @@ below recovers the meaning, so this is a nit, not a blocker.
 
 **Where:** `src/app/setup/setup-form.tsx`
 
-## Carried from task 3's evidence, not scored by this gate
+## Carried from task 3's evidence — both paid on 2026-11-18
 
-- **No live TMDB metadata fetch** has ever run: there is no credential on this machine. The poster
-  bytes are real and come through the proxy, so the image path is proved end to end; the *metadata*
-  path is proved only against a stubbed transport. `TMDB_API_KEY` (or a key saved in Settings) plus
-  one `npm run capture` would close it.
-- **`docker compose up` with a live key** has not been run, so the container's half of task 3's
-  evidence item is unverified.
+- **No live TMDB metadata fetch** had ever run: there was no credential on this machine. The poster
+  bytes were real and came through the proxy, so the image path was proved end to end; the *metadata*
+  path was proved only against a stubbed transport.
+- **`docker compose up` with a live key** had not been run, so the container's half of task 3's
+  evidence item was unverified.
 
-Neither is a UI flaw; both are evidence debt that the next task can pay in one sitting.
+This section originally said "`TMDB_API_KEY` plus one `npm run capture` would close it". That was
+wrong: `capture.mjs` asserts *"/ while unconfigured redirects to /setup"* and photographs the empty
+state before seeding fixtures, so a live credential would break its first assertion. The live proof
+had to be its own run. Both halves are now closed in
+[docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md): a real compose stack on `:3010`,
+setup through the container's own form, the key saved through `/settings`, and 11/11 assertions
+including 20 posters from TMDB trending and 0 fixture titles.
 
 ## Comments
 
@@ -99,8 +104,8 @@ name's `title` and clipping state, and the `/settings` copy counts (1 mention of
 Floor: `npm test` 129/129 · `npm run build` exit 0 · `npm run capture` 54/54 · `tsc --noEmit`
 clean · `base check .` clean (61 files) · `base doctor .` no errors.
 
-**Not run:** a live TMDB metadata fetch and `docker compose up` against a live key. Both still
-need a credential this machine does not have, and both remain the evidence debt recorded above.
+**Not run (paid later the same day — see the comment below):** a live TMDB metadata fetch and
+`docker compose up` against a live key. Both needed a credential this machine did not have then.
 
 **Named, left open — each below the bar, none actionable now:**
 
@@ -110,3 +115,24 @@ need a credential this machine does not have, and both remain the evidence debt 
   width at 375 — intentional measure, but width-dependent.
 - No screenshot captures a hover state; focus, disabled, busy and saved are all proven. Adding
   a hover assertion to the capture is how to close it.
+
+### 2026-11-18 — the task 3 evidence debt is paid
+
+A TMDB v4 read access token was entered through the Settings screen on a real compose stack (the
+`compose.yaml` service on host port 3010 with a throwaway volume, so `:3000` and the host database
+were untouched). The wall then rendered that day's `/trending/all/week`: **20 posters, 20/20 loaded
+through `/api/img`, 19 non-fixture titles**, `shelf` and 20 `media_cache` rows written, the
+credential 361 bytes of ciphertext in `app_setting`, and no plaintext in the database file or its
+WAL. 11/11 assertions, recorded in [docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md)
+with three screenshots.
+
+The same pass paid the metadata half on the live dev instance, so the view on `:3001` now carries a
+real TMDB shelf rather than an empty state.
+
+**Still open, named rather than implied:**
+
+- **The live run has no durable command.** It was a throwaway browser script, not part of
+  `verify.capture`. A `--live` mode that skips the unconfigured assertions when a credential is
+  present is what makes this reproducible instead of observed once.
+- Dark theme only in the live shots; `capture.mjs` remains the light/dark evidence.
+- No connection test against a real Radarr or Sonarr instance.

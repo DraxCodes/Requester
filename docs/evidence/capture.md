@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `2355a92` + uncommitted changes
+- Commit: `c29def8` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets

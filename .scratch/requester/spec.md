@@ -304,9 +304,11 @@ on the shelf, so first run is setup → shelf rather than the `item 16` shape wi
 and the TMDB credential lives in Settings, reached from the empty state's own callout, rather than in the
 setup form the council's thesis described.
 
-**Not run:** a live TMDB metadata fetch (no credential on this machine — the poster bytes are real and do
-come through the proxy) and `docker compose up` against a live key, so the live half of this task's
-evidence remains **unverified**.
+**Not run at first (verified later the same day):** the live half was unverified when this task
+shipped — no TMDB credential existed on the machine, so the poster bytes were real but the metadata
+came from a stubbed transport. **Verified 2026-11-18** on a real compose stack: 20 posters from
+`/trending/all/week` through `/api/img`, the key saved through `/settings` and stored as ciphertext,
+11/11 assertions. See [docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md).
 
 **Follow-up — 2026-11-18, the issue-03 pass.** The four flaws filed in
 [issues/03-gate-followups.md](./issues/03-gate-followups.md) were closed in one pass and the
