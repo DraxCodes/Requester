@@ -36,7 +36,7 @@
       "light",
       "dark"
     ],
-    "notes": "capture self-seeds the disposable database in data/verify, builds, starts the production server on :3100 with verify-only secrets, drives the three-screen first run in headless Chromium, and writes empty-{375,900}-{light,dark}.png plus keyboard.md and capture.md to docs/evidence/. No poster data exists before task 3, so the four shots are the empty state."
+    "notes": "capture self-seeds the disposable database in data/verify, builds, starts the production server on :3100 with verify-only secrets, drives the first run in headless Chromium on the real standalone build, and writes empty-{375,900}-{light,dark}.png, shelf-{375,900}-{light,dark}.png, settings-{375,900}-{light,dark}.png, settings-test-375-dark.png, setup-375-dark.png, search-pending-375-dark.png, keyboard.md (shelf and settings tab order) and capture.md to docs/evidence/."
   },
   "rubrics": {
     "default": "perception"

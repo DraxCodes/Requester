@@ -1,0 +1,242 @@
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getDb, getSqlite } from "@/server/db";
+import { appSetting, integration, mediaCache, shelf } from "@/server/db/schema";
+import { getShelf } from "@/server/metadata";
+import {
+  detectCredentialShape,
+  getTmdbCredentialSummary,
+  listIntegrations,
+  readIntegrationSecret,
+  readTmdbCredential,
+  saveIntegration,
+  saveTmdbCredential,
+  testIntegration,
+} from "@/server/settings";
+
+/**
+ * Evidence items 14 and 15: a key stored through the app leaves ciphertext in
+ * the database, and only a masked last-4 ever crosses the wire.
+ */
+
+const V3_KEY = "0123456789abcdef0123456789abcdef";
+const V4_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmYWtlIn0.c2lnbmF0dXJl";
+const ARR_KEY = "radarr-key-1234567890abcd";
+
+function dbBytes(): string {
+  // Fold the WAL into the main file first, or a recent write is not there yet.
+  getSqlite().pragma("wal_checkpoint(FULL)");
+  return readFileSync(process.env.DATABASE_PATH as string, "utf8");
+}
+
+beforeEach(() => {
+  const db = getDb();
+  db.delete(appSetting).run();
+  db.delete(integration).run();
+  db.delete(shelf).run();
+  db.delete(mediaCache).run();
+  delete process.env.TMDB_API_KEY;
+});
+
+describe("the TMDB credential", () => {
+  it("tells the two shapes apart and rejects everything else", () => {
+    expect(detectCredentialShape(V3_KEY)).toBe("key");
+    expect(detectCredentialShape(V4_TOKEN)).toBe("bearer");
+    expect(detectCredentialShape(V3_KEY.slice(0, 31))).toBeNull();
+    expect(detectCredentialShape("not-a-key")).toBeNull();
+    expect(detectCredentialShape("")).toBeNull();
+  });
+
+  it("stores ciphertext and shows only the last four", () => {
+    expect(saveTmdbCredential(V3_KEY)).toEqual({ ok: true });
+
+    const summary = getTmdbCredentialSummary();
+    expect(summary).toMatchObject({
+      configured: true,
+      kind: "key",
+      masked: "••••cdef",
+      source: "settings",
+    });
+    expect(JSON.stringify(summary)).not.toContain(V3_KEY);
+
+    const stored = getDb().select().from(appSetting).all();
+    const credential = stored.find((row) => row.key === "tmdb.credential");
+    expect(credential?.value.startsWith("v1.")).toBe(true);
+    expect(credential?.value).not.toContain(V3_KEY);
+
+    expect(dbBytes()).not.toContain(V3_KEY);
+    expect(readTmdbCredential()?.value).toBe(V3_KEY);
+  });
+
+  it("accepts the v4 JWT shape", () => {
+    expect(saveTmdbCredential(V4_TOKEN)).toEqual({ ok: true });
+    const summary = getTmdbCredentialSummary();
+    expect(summary.kind).toBe("bearer");
+    expect(summary.masked).toBe(`••••${V4_TOKEN.slice(-4)}`);
+  });
+
+  it("refuses a value that is neither shape", () => {
+    const result = saveTmdbCredential("hello");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("v4 read access token");
+  });
+
+  it("falls back to TMDB_API_KEY when nothing is stored", () => {
+    process.env.TMDB_API_KEY = V3_KEY;
+    expect(getTmdbCredentialSummary()).toMatchObject({ configured: true, source: "environment" });
+
+    // A stored value wins: the UI is the normal home, the environment is a
+    // fallback for a machine with nobody signed in.
+    saveTmdbCredential(V4_TOKEN);
+    expect(getTmdbCredentialSummary()).toMatchObject({ source: "settings", kind: "bearer" });
+  });
+});
+
+describe("integrations", () => {
+  it("stores the API key encrypted and never returns it", () => {
+    const saved = saveIntegration({
+      type: "radarr",
+      label: "Radarr",
+      baseUrl: "http://192.168.1.20:7878/",
+      secret: ARR_KEY,
+    });
+    expect(saved).toEqual({ ok: true });
+
+    const rows = listIntegrations();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      type: "radarr",
+      baseUrl: "http://192.168.1.20:7878",
+      maskedSecret: "••••abcd",
+      readable: true,
+    });
+    expect(JSON.stringify(rows)).not.toContain(ARR_KEY);
+    expect(dbBytes()).not.toContain(ARR_KEY);
+    expect(readIntegrationSecret("radarr")).toBe(ARR_KEY);
+  });
+
+  it("keeps the stored key when the field is submitted blank", () => {
+    saveIntegration({ type: "sonarr", label: "Sonarr", baseUrl: "http://sonarr:8989", secret: ARR_KEY });
+    saveIntegration({ type: "sonarr", label: "Sonarr 4K", baseUrl: "http://sonarr-4k:8989", secret: "" });
+
+    const row = listIntegrations()[0];
+    expect(row?.label).toBe("Sonarr 4K");
+    expect(readIntegrationSecret("sonarr")).toBe(ARR_KEY);
+  });
+
+  it("rejects an address that is not a plain http(s) base URL", () => {
+    for (const baseUrl of [
+      "ftp://192.168.1.20:7878",
+      "http://user:password@192.168.1.20:7878",
+      "http://192.168.1.20:7878/?apikey=x",
+      "not a url",
+    ]) {
+      const result = saveIntegration({ type: "radarr", label: "Radarr", baseUrl, secret: ARR_KEY });
+      expect(result.ok, baseUrl).toBe(false);
+    }
+  });
+
+  it("needs a key the first time", () => {
+    const result = saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr:7878", secret: "" });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("the connection test", () => {
+  const input = { type: "radarr" as const, baseUrl: "http://radarr:7878", secret: ARR_KEY };
+
+  it("says the key works when Radarr answers", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ version: "5.2.6" }), { status: 200 }));
+
+    const result = await testIntegration(input, fetchMock);
+
+    expect(result.ok).toBe(true);
+    expect(result.message).toBe("Radarr answered (v5.2.6). The API key works.");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://radarr:7878/api/v3/system/status");
+    expect((init.headers as Record<string, string>)["X-Api-Key"]).toBe(ARR_KEY);
+    expect(init.redirect).toBe("error");
+    expect(result.message).not.toContain(ARR_KEY);
+  });
+
+  it("distinguishes a rejected key, a wrong port, and an unreachable host", async () => {
+    const rejected = await testIntegration(
+      input,
+      vi.fn().mockResolvedValue(new Response("", { status: 401 })),
+    );
+    expect(rejected.message).toContain("rejected that API key");
+
+    const wrongPort = await testIntegration(
+      input,
+      vi.fn().mockResolvedValue(new Response("", { status: 404 })),
+    );
+    expect(wrongPort.message).toContain("not with a Radarr API");
+
+    const unreachable = await testIntegration(input, vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    expect(unreachable.message).toContain("Couldn't reach");
+    expect(unreachable.message).not.toContain(ARR_KEY);
+  });
+
+  it("asks for a key before it tries", async () => {
+    const fetchMock = vi.fn();
+    const result = await testIntegration(
+      { type: "sonarr", baseUrl: "http://sonarr:8989" },
+      fetchMock,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("Paste the Sonarr API key first");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The second half of evidence item 14: "the key does not appear in any log line".
+ * The DB half is covered above; this captures what the app actually writes to
+ * stderr over a save, a read, a failed connection test and a failed TMDB fetch.
+ * The TMDB path is the one that matters — a v3 key travels in the query string,
+ * so the log must carry the reason and never the URL it was built from.
+ */
+describe("the log lines", () => {
+  it("never carry a key, over a save, a test and a failed fetch", async () => {
+    const written: string[] = [];
+    const originalWrite = process.stderr.write;
+    process.stderr.write = ((chunk: unknown) => {
+      written.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+
+    try {
+      expect(saveTmdbCredential(V3_KEY)).toEqual({ ok: true });
+      expect(
+        saveIntegration({
+          type: "radarr",
+          label: "Radarr",
+          baseUrl: "http://radarr:7878",
+          secret: ARR_KEY,
+        }),
+      ).toEqual({ ok: true });
+
+      getTmdbCredentialSummary();
+      listIntegrations();
+
+      await testIntegration(
+        { type: "radarr", baseUrl: "http://radarr:7878", secret: ARR_KEY },
+        vi.fn().mockRejectedValue(new TypeError("fetch failed")),
+      );
+
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+      const result = await getShelf({ force: true });
+      expect(result.state).toBe("error");
+    } finally {
+      vi.unstubAllGlobals();
+      process.stderr.write = originalWrite;
+    }
+
+    const log = written.join("");
+    expect(log).toContain("TMDB fetch failed");
+    expect(log).not.toContain(V3_KEY);
+    expect(log).not.toContain(ARR_KEY);
+  });
+});

@@ -52,6 +52,12 @@ Deferred by decision, stated so they are not smuggled in:
 | Accounts | Admin creates accounts. No signup route. Roles: `admin`, `user`. | User |
 | First admin | Server-generated setup token on first boot, hash stored, printed once to stdout, required by the form; `/setup` 404s once an admin exists | User |
 | Integrations | Rows in a table (type, label, base URL, encrypted secret, default quality profile, root folder). One Radarr and one Sonarr seeded at setup. | User |
+
+> **Amended in task 3.** "Seeded at setup" is satisfied as *presented*, not as pre-created empty rows:
+> Settings renders a Radarr card and a Sonarr card on the first visit, and the row is written when a key
+> is pasted. A pre-created row with no key would render the same card with no URL, so it would add a
+> second empty state without adding a decision. `quality_profile_id` and `root_folder` are columns present
+> and unwritten, deliberately deferred to lane 2 with the request flow.
 | TMDB | Both credential shapes accepted and detected (v4 JWT Bearer, v3 key param). Server-side only. | User |
 | Images | App-owned `/api/img/[...path]` proxy, TMDB allowlist, HTTP caching, 2:3 boxes with blur placeholder | Council S-risk |
 | Secrets | API keys encrypted at rest (`secret_enc` + `ENCRYPTION_KEY`), masked to last 4 on display, never logged | Council S1 |
@@ -203,8 +209,9 @@ Rules that keep the lanes from colliding:
 | `user`, `session`, `account`, `verification` | Better Auth schema, plus `role` and `display_name` on `user` | Foundation |
 | `bootstrap` | one row holding the setup-token hash and creation time; deleted when the first admin is created | Foundation |
 | `integration` | `id, type ('radarr'\|'sonarr'), label, base_url, secret_enc, quality_profile_id, root_folder, created_at` | Foundation |
-| `app_setting` | key/value for non-secret settings (TMDB credential shape, default region/language) | Foundation |
+| `app_setting` | key/value for settings. Non-secret configuration, plus the TMDB credential as an encrypted `v1.` payload (ADR 0003). | Foundation |
 | `media_cache` | `tmdb_id, media_type, payload_json, fetched_at` | Lane 1 (file stubbed) |
+| `shelf` | `id, items (ordered json), fetched_at` — the snapshot the wall is showing, with its own TTL. Added in task 3; ADR 0003. | Lane 1 |
 | `request` | request state per user per item | Lane 2 (file stubbed) |
 
 No migration framework beyond Drizzle's generated SQL; the DB is created by `drizzle-kit` at image build
@@ -271,6 +278,35 @@ plaintext-secret tests.
 
 **Evidence:** floor items 13–15 and 17 with a cached poster wall; a real `docker compose up` showing a
 poster wall sourced from TMDB through the proxy.
+
+**As built — 2026-11-18 (on top of `f046173`).** Scored **7/10** on `perception`, target 8, verdict
+**STOP**: three scores at 7 in a row, so the loop closed on the stall clause rather than by reaching the
+bar. Items 13–15 and 17 are green — the proxy rejects a non-TMDB path and a traversal path by test, a
+saved key is encrypted at rest and comes back as `••••1234`, and `npm run capture` writes 22 shots
+(375/900 × light/dark for `/setup`, the empty shelf, the wall and `/settings`) plus `keyboard.md` and
+`capture.md`. The first score named six flaws; all six were fixed and re-captured (43/43 assertions). A
+second score named four evidence gaps; those were closed too (49/49, settings now 16 keyboard stops
+covering both integration forms, and the saved-key state captured). The audit's two code findings were
+then fixed as well, leaving **50/50** assertions and 104 tests. What the last score still names is
+filed in [issues/03-gate-followups.md](./issues/03-gate-followups.md), led by poster captions that do not
+share a baseline when a title wraps. The security lens passed all six claims it was given; it routed two
+low findings as code changes (the proxy now requires a session and serves `private`; a saved key is
+re-proved masked in the DOM) and two as accepted risks recorded in ADR 0003.
+
+A two-axis review of the diff then closed three standards breaches without changing behaviour: the
+seat move was split into its own commit, the never-read `tmdb.credential.kind` row was dropped (the shape
+is derived from the value, so it cannot go stale), and `GLOSSARY.md` now states that `app_setting` holds
+the encrypted TMDB credential. It also added the missing `shelf` row to the data-model table above and a
+test for item 14's log-line half.
+
+Two deviations from this spec's wording, both recorded in the ADRs: setup signs the new admin in and lands
+on the shelf, so first run is setup → shelf rather than the `item 16` shape with a combined settings screen;
+and the TMDB credential lives in Settings, reached from the empty state's own callout, rather than in the
+setup form the council's thesis described.
+
+**Not run:** a live TMDB metadata fetch (no credential on this machine — the poster bytes are real and do
+come through the proxy) and `docker compose up` against a live key, so the live half of this task's
+evidence remains **unverified**.
 
 ## 10. Risks and their mitigations
 

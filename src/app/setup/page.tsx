@@ -24,9 +24,11 @@ export default async function SetupPage({
 
   const needsSetup = setupRequired();
 
-  // Once an admin exists this route is gone, with one exception: the render that
-  // immediately follows a successful setup, so the operator sees it worked
-  // rather than a 404 in the middle of their own install.
+  // Once an admin exists this route is gone, with one exception: `?done=1`, kept
+  // for a browser that still holds the URL. The normal first run no longer passes
+  // through it — setup signs the admin in and redirects to the shelf, which is the
+  // proof that it worked. The card stays because a silent 404 mid-install looks
+  // broken, and it is what the spec promises renders once.
   if (!needsSetup) {
     if (params.done !== "1") notFound();
 
@@ -35,13 +37,13 @@ export default async function SetupPage({
         <Card>
           <CardTitle>Setup complete</CardTitle>
           <CardDescription className="mt-2">
-            Your admin account exists and this page is now closed. Sign in to carry on.
+            Your admin account exists and this page is now closed.
           </CardDescription>
           <Link
-            href="/login"
+            href="/"
             className="mt-6 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
           >
-            Go to sign in
+            Open the shelf
           </Link>
         </Card>
       </main>

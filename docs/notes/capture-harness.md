@@ -19,6 +19,10 @@ evidence, and the seam names it as `verify.capture`. Shared constants live in
    before matching; the regex expects exactly 64 hex characters alone on a line. Changing
    the banner format breaks the run, not the app.
 6. **Drives the first run** in headless Chromium and asserts, then writes the evidence.
+7. **Seeds the wall** into the same disposable database after the empty-state shots, using
+   `seedShelf()` from `scripts/seed.mjs`. The fixtures are real TMDB poster paths, so the
+   images still come through the app's proxy over the network; only the list and titles are
+   fixed. No TMDB API key is needed for a capture.
 
 ## The assertions are the point
 
@@ -27,12 +31,30 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - `/` while unconfigured redirects to `/setup`.
 - A wrong token is rejected **and** keeps the typed name, email and password length, and
   never echoes the password back.
-- The correct token completes setup, and `/setup` then returns 404.
-- Sign-in reaches the shelf.
+- The correct token signs the new admin in and lands on the shelf, with no second sign-in
+  screen; `/setup` then returns 404, and `?done=1` still renders the one-time card.
+- `/login` sends an already-signed-in browser to the shelf.
 - No spinner or skeleton in front of the empty state.
-- No horizontal overflow at each declared width and theme.
+- No horizontal overflow at each declared width and theme, on every captured screen —
+  including `/setup`, which used to be a single 375/dark shot.
 - The signed-in name is visible and sign-out is on screen at 375.
+- The wordmark is a link home and Settings carries `aria-current="page"` on its own page.
 - Search reports a busy state while it runs, and the zero-result copy appears after.
+- The wall shows at least 12 posters, every box is 2:3 within 0.01, and CLS stays under
+  0.01 while the images load.
+- The first four posters are eager and the rest lazy, and every full poster loaded through
+  a local `/api/img/` path.
+- The proxy returns an image with `cache-control: private, … immutable`, refuses an anonymous
+  browser context with 404, and rejects a non-TMDB path and a traversal path with 400.
+- A failed Radarr connection test answers with a sentence, not a stack, and does not echo
+  a key.
+- While that test runs, only the clicked button names its work ("Testing…"); the other
+  keeps its own label and both are disabled.
+- A saved key comes back as `••••` plus its last four, the field is cleared, and the
+  plaintext appears nowhere in the page.
+- Every keyboard stop on `/` and on `/settings` shows a focus ring, and the settings pass
+  reaches both `radarr` and `sonarr` contexts.
+- Signing out and back in returns to the shelf.
 
 ## Traps inside the harness
 
@@ -43,13 +65,46 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   An unscoped `button[type="submit"]` signs the session out mid-run.
 - The capture records whether the tree was dirty (`git status --porcelain`) so evidence
   says which commit it describes.
+- **`page.unroute()` while a held request is still pending throws asynchronously.** The
+  harness delays a POST to observe a busy label, then removes the route; the delayed
+  `route.continue()` then rejects with `Route is already handled!`, and because that
+  rejection happens in a handler nobody awaits, **the whole node process dies** — the run
+  prints its passing assertions and then exits 1 with a stack trace. Unroute only after the
+  held request has answered (wait for its result in the DOM), and write
+  `route.continue().catch(() => {})` so a late continue can never kill a run.
+- **Deduplicating keyboard stops by tag and label hides whole forms.** The settings page has
+  two `Name` fields and two `Save` buttons, so a `tag + label` uniqueness check silently
+  dropped every Sonarr stop while the report still read "every stop shows a ring". Mark each
+  visited element (`data-kb-pass`) and stop on the first repeat instead; the record then
+  proves coverage, and a `Context` column from the form's `input[name="type"]` keeps the two
+  integration groups distinguishable.
+- **Saving a key scrolls the page** (Playwright clicks a low button), so the sticky header
+  lands mid-image on the next full-page shot. Scroll to the top before every
+  `page.screenshot({ fullPage: true })`, not just the first.
 
 ## Output
 
-`docs/evidence/`: `setup-375-dark.png`, `empty-{375,900}-{dark,light}.png`,
-`search-pending-375-dark.png`, plus `keyboard.md` (tab order and focus behaviour) and
-`capture.md` (the run log). `docs/evidence/capture.md` is the artefact to cite in a review;
-the images alone are not.
+`docs/evidence/`: `setup-{375,900}-{dark,light}.png` (the install screen),
+`setup-done-375-dark.png` (the one-time card), `empty-{375,900}-{dark,light}.png`,
+`shelf-{375,900}-{dark,light}.png` (the poster wall),
+`settings-{375,900}-{dark,light}.png`, `settings-test-375-dark.png` (the connection
+result), `settings-saved-{375-dark,900-light}.png` (a key saved and masked),
+`search-pending-375-dark.png`, `search-empty-375-dark.png`, plus `keyboard.md` (tab order
+and focus behaviour on `/` and `/settings`) and `capture.md` (the run log).
+`docs/evidence/capture.md` is the artefact to cite in a review; the images alone are not.
+
+## Traps found while adding the wall
+
+- **A full-page screenshot of a scrolled page paints the sticky header mid-image.** The run
+  clicks a button low on `/settings`, then screenshots; the header lands over the Radarr
+  card. Call `window.scrollTo(0, 0)` and wait a frame before `page.screenshot({ fullPage: true })`.
+- **`img[alt]` does not mean "the poster".** The blur layer is an `<img alt="">`, so a
+  selector on the alt attribute counts every poster twice. The full poster carries
+  `data-poster-image`; select that.
+- **The wall's images are real TMDB files even though the list is a fixture.**
+  `seedShelf()` writes the list and titles into the verify database; the browser still
+  fetches the poster bytes through `/api/img`, so a capture with no TMDB key still exercises
+  the proxy, the cache headers and the network latency.
 
 ## Adding a screen to the evidence
 

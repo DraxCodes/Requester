@@ -1,0 +1,23 @@
+/**
+ * Settings seam. Everything a screen may know about a credential lives here and
+ * is already masked; the plaintext stays behind these functions.
+ */
+export {
+  credentialLabel,
+  detectCredentialShape,
+  getTmdbCredentialSummary,
+  readTmdbCredential,
+  saveTmdbCredential,
+  type SaveTmdbResult,
+  type TmdbCredentialSummary,
+} from "./tmdb";
+export {
+  listIntegrations,
+  readIntegrationSecret,
+  saveIntegration,
+  type IntegrationSummary,
+  type IntegrationType,
+  type SaveIntegrationInput,
+  type SaveIntegrationResult,
+} from "./integrations";
+export { testIntegration, type ConnectionResult, type ConnectionTestInput } from "./arr";

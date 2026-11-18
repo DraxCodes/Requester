@@ -49,7 +49,9 @@ matter.
 The plaintext is never stored and never returned to the browser; the UI sees a masked
 value.
 
-**app_setting** — non-secret key/value configuration. Secrets never land here.
+**app_setting** — key/value configuration in the database. One row is a secret: the TMDB
+credential, stored as a `v1.` AES-GCM payload exactly like `secret_enc` (ADR 0003), so it is
+never plaintext here. Everything else in this table is non-secret configuration.
 
 ## Build vocabulary
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { seed } from "../scripts/seed.mjs";
+import { seed, seedShelf } from "../scripts/seed.mjs";
 
 /**
  * `npm run seed` is what every future perception score stands on: if it produces
@@ -28,9 +28,30 @@ describe("verify seed", () => {
     ).map((row) => row.name);
     sqlite.close();
 
-    for (const table of ["user", "session", "account", "bootstrap", "integration", "app_setting"]) {
+    for (const table of ["user", "session", "account", "bootstrap", "integration", "app_setting", "shelf"]) {
       expect(tables).toContain(table);
     }
+  });
+
+  it("seeds a poster wall for the capture without creating users", () => {
+    const directory = mkdtempSync(join(tmpdir(), "requester-seed-"));
+    const dbPath = join(directory, "requester.db");
+
+    seed({ dbPath });
+    const result = seedShelf({ dbPath });
+    expect(result.titles).toBeGreaterThanOrEqual(12);
+
+    const sqlite = new Database(dbPath, { readonly: true });
+    const cached = sqlite.prepare("select count(*) c from media_cache").get() as { c: number };
+    const shelves = sqlite.prepare("select count(*) c from shelf").get() as { c: number };
+    const users = sqlite.prepare("select count(*) c from user").get() as { c: number };
+    const first = sqlite.prepare("select payload from media_cache limit 1").get() as { payload: string };
+    sqlite.close();
+
+    expect(cached.c).toBe(result.titles);
+    expect(shelves.c).toBe(1);
+    expect(users.c).toBe(0);
+    expect(JSON.parse(first.payload)).toMatchObject({ mediaType: "movie" });
   });
 
   it("is idempotent: re-seeding leaves no stale rows", () => {

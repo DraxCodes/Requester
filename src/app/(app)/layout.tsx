@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
+import { SettingsNavLink } from "@/components/app-nav";
 import { setupRequired } from "@/server/auth/bootstrap";
 import { devAutoLoginEnabled } from "@/server/auth/dev-login";
 import { requireUser } from "@/server/auth/session";
@@ -26,10 +28,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="min-h-dvh">
       <header className="sticky top-0 z-10 border-b border-border bg-background/80 backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-          <span className="shrink-0 text-sm font-semibold uppercase tracking-[0.2em] text-foreground sm:tracking-[0.25em]">
+          {/* The wordmark is the way home from every screen, including the ones
+              that have no other exit of their own. */}
+          <Link
+            href="/"
+            className="shrink-0 rounded text-sm font-semibold uppercase tracking-[0.2em] text-foreground sm:tracking-[0.25em]"
+          >
             Requester
-          </span>
+          </Link>
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            {current.role === "admin" ? <SettingsNavLink /> : null}
             {/* Always present, never just at sm+: on a shared phone the reader
                 has to know whose account is open. */}
             <span
