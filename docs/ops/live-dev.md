@@ -60,14 +60,32 @@ production build.
 
 ## Progress pings
 
-`npm run notify` posts a line, and optionally a screenshot, to a Discord webhook:
+`npm run notify` posts a line, and a screenshot, to a Discord webhook:
 
 ```bash
-npm run notify -- "Task 3: poster wall renders real TMDB artwork" docs/evidence/wall-375-dark.png
+npm run notify -- "Task 3: poster wall renders real TMDB artwork" docs/evidence/wall-900-dark.png
+npm run notify -- "Task 3: proxy rejection logged" none
+npm run notify -- "Task 3 started"
 ```
 
+Point it at a **900-wide** render. The 375-wide ones are the mobile requirement check and read as a
+phone column in a chat window; the desktop capture is what shows the layout.
+
+With no image given it attaches the newest `*-900-*.png` in `docs/evidence/` — **newest, not
+current** — so a bare `npm run notify -- "message"` still arrives with a picture, but that picture is
+only as fresh as the last capture. Re-run `npm run capture` before pinging about a visual change, or
+name the file explicitly. The stdout line names what was attached, so a wrong image is visible rather
+than inferred. When capture has written both themes in the same second, dark wins the tie.
+
+Pass **`none`** as the second argument for a text-only ping. A backend change has no screenshot to
+show, and without the opt-out the default would attach whatever render happens to be newest.
+
 The image is the second positional argument, not a flag: `npm run` claims `--image` for itself and
-drops it, which silently turns the attachment into message text.
+drops it, which silently turns the attachment into message text. Any other `--option` is refused with
+the usage line rather than posted, and `--help` prints that line without needing a webhook.
+
+A missing file says so by name — `Image not found: <path>` — and points at `npm run capture`. A path
+with no extension reports the path and the accepted types instead of guessing at the last character.
 
 It needs `DISCORD_WEBHOOK_URL` in `.env` (Discord: Server Settings → Integrations → Webhooks). Treat that
 URL as a password: anyone holding it can post to the channel. With the variable unset the script exits 1
