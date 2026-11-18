@@ -29,11 +29,46 @@ Read the message, not the status code. When a seat's model is unroutable, repoin
 fallback `AGENTS.md` names, say why in the commit, and restore it when the market recovers.
 Probing a candidate is one `subagent` call with a one-token brief.
 
+**Measured 2026-11-18, and it moves within a task.** `deepseek-v4.1-flash-1017` routed the
+quality gate at 07:0x and then failed two fresh `subagent` calls at 07:2x with "Best
+otherwise-eligible estimated discount is 65%", while the session already running on that
+model kept answering normally. Routability is therefore **per new request, not per
+session**: a seat can die between two calls of the same work item, and a green result from
+an earlier call is not evidence the next one will route. Treat the failure as a routing
+decision, not a bug to retry — repoint to the fallback, name it in the artifact, and put it
+back when the offer clears 80%.
+
 ## Reasoning effort is per-model
 
 `glm-5.3` accepts `low`, `high` or `max` and **rejects `medium`**. `qwen3.8-flash` accepts
 `medium`. A model id with an unsupported variant fails at call time, not at config time, so
 a config that validates can still be unusable.
+
+## Modality is per-model, and it decides the gate seat
+
+The catalogue carries `architecture.input_modalities`. Read it before seating a model on a
+task that needs to look at something:
+
+| Model | Input |
+| --- | --- |
+| `deepseek-v4.1-flash-1017` | text, image |
+| `glm-5.3` | text |
+| `claude-sonnet-5` | text |
+| `qwen3.8-flash` | text, image, video |
+| `claude-haiku-4.5` | text, image |
+| `gemini-4-argon` | text, image, audio, video, file |
+
+`quality-gatekeeper` is seated on `deepseek-v4.1-flash-1017#high`, whose input is
+`text,image`, so a `perception` gate opens the `docs/evidence/*.png` files itself. That was
+not always true: while the seat was on `glm-5.3` (text only) opening a PNG failed with
+`InternalError.Algo.InvalidParameter: The current model only supports text modality`, and
+the visual gate was run once on `gemini-4-argon` with the user's approval instead. On
+2026-11-18 the user moved the gate to DeepSeek 4.1 Flash, so that exception is no longer
+needed.
+
+If a seat cannot take images, never score a visual artifact from a description of the
+screenshots without labelling the score text-only in the scorecard. The `models` tool does
+not report modalities; read the catalogue endpoint at the top of this note.
 
 ## Subagents and providers
 

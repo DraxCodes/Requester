@@ -118,7 +118,7 @@
       ]
     },
     "quality-gatekeeper": {
-      "model": "surplus/glm-5.3#high",
+      "model": "surplus/deepseek-v4.1-flash-1017#high",
       "permissions": [
         {
           "action": "edit",

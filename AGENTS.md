@@ -197,10 +197,10 @@ so asking it "what is available" gives seven answers where the catalogue holds
 
 | Model | in/M | out/M | Routable | Seat |
 | --- | --- | --- | --- | --- |
-| `deepseek-v4.1-flash-1017` | 0.036 | 0.50 | yes | chair, shape |
-| `glm-5.3-flash` | 0.040 | 0.078 | yes | council experience; spare |
+| `deepseek-v4.1-flash-1017` | 0.036 | 0.50 | yes at 07:0x, **no** at 07:2x (best offer 65%) — input **text + image** | **chair, shape, experience gate** — `task-orchestrator`, `plan-architect`, `quality-gatekeeper` |
+| `glm-5.3-flash` | 0.040 | 0.078 | yes | spare |
 | `qwen3.8-flash` | 0.150 | 0.47 | **no** — best offer 73.8% on 2026-11-18 | audit fallback; gate when routable |
-| `glm-5.3` | 0.070 | 1.40 | yes — effort `low`/`high`/`max` only | **security audit**; **quality gate** (fallback, in use) |
+| `glm-5.3` | 0.070 | 1.40 | yes — effort `low`/`high`/`max` only | **security audit** (`security-auditor`, council Risk) |
 | `gemini-4-argon` | 2.00 | 10.0 | yes | escalation when a finding is contested |
 | `claude-sonnet-5` | 2.00 | 10.0 | yes | on request only |
 | `claude-haiku-5.5` | 0.100 | 0.50 | **no** — best offer 65% | — |
@@ -225,6 +225,18 @@ The seats moved on 2026-11-18 on **measured catch rate**, not price alone:
   blind spot in one appears in both, which is exactly what two seats are meant to
   prevent. Treat a gate score from this period as one opinion, not two, and put the
   gate back on `qwen3.8-flash` when its market clears 80%.
+- **Gate → `deepseek-v4.1-flash-1017`, by user decision on 2026-11-18.** It closes
+  the reason the gate had been borrowing another seat: the catalogue lists its
+  input modality as `text,image`, so a `perception` gate can open the
+  `docs/evidence/*.png` files itself instead of scoring a description of them, or
+  needing the `gemini-4-argon` exception for a single run. At `#high` a
+  105k-token gate costs about $0.0038, half the `glm-5.3` seat it replaces.
+  The cost is independence of a different kind: gate, chair and shape are now one
+  lineage, so the gate's opinion is checked against the **audit** (still
+  `glm-5.3`) rather than against the seat that wrote the code. Keep the two apart
+  when a finding is contested. Probe before relying on it: it routed the gate at
+  07:0x the same day and failed two review calls at 07:2x (best offer 65%), so
+  routability can move between calls — `docs/notes/surplus-seats.md` has the detail.
 - **Sonnet 5 stays declared, unseated.** Measured at $2.39 over a day and a half
   against $0.57 for five days on DeepSeek 4.1 Flash, with no catch the cheap seat
   failed to reproduce. Reach for it when a finding is contested, not by default.
@@ -239,9 +251,9 @@ commit, and put it back when the market recovers. Probing a candidate is one
 
 ### Optional local models
 
-Cloud is the default: chair and shape run DeepSeek, experience runs GLM 5.3 Flash,
-gate runs Qwen 3.8 Flash, audit runs GLM 5.3. Local models are an opt-in fallback
-for privacy, offline work, or unlimited throughput — **not a cost saving**.
+Cloud is the default: chair, shape and the experience gate all run DeepSeek 4.1
+Flash, audit runs GLM 5.3. Local models are an opt-in fallback for privacy, offline
+work, or unlimited throughput — **not a cost saving**.
 
 ### Security audit briefs
 
