@@ -72,6 +72,33 @@
             "context": 250000,
             "output": 32000
           }
+        },
+        "glm-5.3": {
+          "name": "GLM 5.3 (Surplus)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
+        },
+        "deepseek-v4-pro": {
+          "name": "DeepSeek V4 Pro (Surplus) - listed but unroutable at min80 on 2026-11-18; kept so seating it is an edit, not a guess",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
+        },
+        "gemini-4-argon": {
+          "name": "Gemini 4 Argon (Surplus)",
+          "tool_call": true,
+          "reasoning": true,
+          "limit": {
+            "context": 250000,
+            "output": 32000
+          }
         }
       }
     }
@@ -91,7 +118,7 @@
       ]
     },
     "quality-gatekeeper": {
-      "model": "surplus/glm-5.3-flash#medium",
+      "model": "surplus/qwen3.8-flash#medium",
       "permissions": [
         {
           "action": "edit",
@@ -101,7 +128,7 @@
       ]
     },
     "security-auditor": {
-      "model": "surplus/claude-sonnet-5#medium",
+      "model": "surplus/glm-5.3#high",
       "permissions": [
         {
           "action": "edit",

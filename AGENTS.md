@@ -119,47 +119,76 @@ Small atomic commits with a clear scope; never commit secrets or personal data; 
 - Security lens: the `security-auditor` subagent, on every change.
 <!-- workflow-base:end -->
 
-### Council seat models
+### Seat models
 
-The council reuses the four agents as read-only lenses. Seats route to Surplus
-models behind the provider's minimum 80% discount floor: a model whose sellers
-do not clear 80% fails with a 404 before a token is spent.
+The four agents are read-only lenses. Seats route to Surplus models behind the
+provider's minimum 80% discount floor — and **listed in the catalogue is not the
+same as routable**. A model whose sellers do not clear 80% fails before a token
+is spent, with "No marketplace sellers currently meet the minimum 80% estimated
+discount"; that stops a commit just as effectively as a 404.
 
-| Model | Routable at `min80` | Seat |
-| --- | --- | --- |
-| `deepseek-v4.1-flash-1017` | yes | chair, shape |
-| `glm-5.3-flash` | yes | experience (default) |
-| `qwen3.8-flash` | yes | swap; third on every brief |
-| `claude-haiku-4.5` | yes | probe only; ranked last |
-| `claude-sonnet-4.6` | yes | escalation only |
-| `claude-sonnet-5` | yes | risk (default) |
-| `claude-opus-4.8` | **not listed** | on request only; unavailable on 2026-11-17 |
-| `claude-sonnet-4.5` | **no** | — |
-| `claude-haiku-5.5` | **no** | — |
-| `claude-sonnet-5.5` | **no** | — |
+Read the catalogue from the API, not the local tool:
 
-The project implements this mix in `opencode.json`: chair and shape on DeepSeek,
-experience on GLM 5.3 Flash, risk on Claude Sonnet 5.
+```bash
+# 508 models with per-token pricing (list prices, per million after ×1e6)
+curl -H "Authorization: Bearer $SURPLUS_API_KEY" \
+  https://api.surplusintelligence.ai/min80/v1/models
+```
 
-The market moves. This table was checked against the Surplus catalog on
-2026-11-17; `deepseek-v4.1-flash-1017`, `glm-5.3-flash`, `qwen3.8-flash`,
-`claude-haiku-4.5`, `claude-sonnet-4.6` and `claude-sonnet-5` were still listed.
-Before swapping a seat, make one one-token call to the model and confirm it
-returns instead of a 404. See the `council` skill for the seat brief and rounds.
+The `models` tool only reports what this machine already declares or advertises,
+so asking it "what is available" gives seven answers where the catalogue holds
+508. Prices below were read on 2026-11-18.
+
+| Model | in/M | out/M | Routable | Seat |
+| --- | --- | --- | --- | --- |
+| `deepseek-v4.1-flash-1017` | 0.036 | 0.50 | yes | chair, shape |
+| `glm-5.3-flash` | 0.040 | 0.078 | yes | council experience; spare |
+| `qwen3.8-flash` | 0.150 | 0.47 | yes | **quality gate**; audit fallback |
+| `glm-5.3` | 0.070 | 1.40 | yes — effort `low`/`high`/`max` only | **security audit**; gate fallback |
+| `gemini-4-argon` | 2.00 | 10.0 | yes | escalation when a finding is contested |
+| `claude-sonnet-5` | 2.00 | 10.0 | yes | on request only |
+| `claude-haiku-5.5` | 0.100 | 0.50 | **no** — best offer 65% | — |
+| `deepseek-v4-pro` | 0.900 | 1.50 | **no** — best offer 72% | — |
+| `claude-opus-4.8` | 5.00 | 25.0 | not declared here | on request only |
+
+The seats moved on 2026-11-18 on **measured catch rate**, not price alone:
+
+- **Audit → `glm-5.3`.** Given the same slice the Sonnet 5 audit had passed, it
+  found a medium that audit missed — with `DATABASE_PATH` unset, `env.ts` falls
+  back to `./data/requester.db`, the host file compose mounts as the container's
+  real database, so the dev auto sign-in could mint a public admin password
+  there — plus a `/login` redirect loop Sonnet also missed. A 105k-token audit
+  costs $0.0100 here against $0.0410 on Sonnet 5.
+- **Gate → `qwen3.8-flash`.** The cheapest model whose findings were worth acting
+  on: on the notify change it found six real defects, including a regression that
+  change introduced, and re-ran the build to correct a claim the brief had got
+  wrong. $0.0026 per 105k-token audit.
+- **Sonnet 5 stays declared, unseated.** Measured at $2.39 over a day and a half
+  against $0.57 for five days on DeepSeek 4.1 Flash, with no catch the cheap seat
+  failed to reproduce. Reach for it when a finding is contested, not by default.
+- **`claude-haiku-4.5` is not a gate candidate.** It scored 7/10 beside a REVERT
+  verdict and mis-traced the code under review, at $1/$5 — 2.5× the input price of
+  the seat that replaced Sonnet.
+
+`opencode.json` has no fallback key, so a fallback is a written rule: when a
+seat's model is unroutable, repoint it to the fallback named above, say why in the
+commit, and put it back when the market recovers. Probing a candidate is one
+`subagent` call with a one-token brief.
 
 ### Optional local models
 
-Cloud is the default: chair and shape run DeepSeek, experience runs GLM 5.3 Flash
-and risk runs Claude Sonnet 5. Local models are an opt-in fallback for privacy,
-offline work, or unlimited throughput — **not a cost saving**.
+Cloud is the default: chair and shape run DeepSeek, experience runs GLM 5.3 Flash,
+gate runs Qwen 3.8 Flash, audit runs GLM 5.3. Local models are an opt-in fallback
+for privacy, offline work, or unlimited throughput — **not a cost saving**.
 
 ### Security audit briefs
 
-The security lens always runs, and it is the only role on a frontier model
-(`claude-sonnet-5`). Its cost is dominated by **input**, so the brief — not the model —
-is what keeps it affordable. Measured on 2026-11-18: the task-1 audit was handed a
-343 KB diff plus 77 KB of dependency source, about 105k input tokens; the task-2 audit,
-a 52 KB diff, was about 15k. Same role, same model, seven times the input.
+The security lens always runs, and it is deliberately a **cheap, read-heavy**
+model rather than a frontier one — it now sits on `glm-5.3` at $0.07/M input. Its
+cost is still dominated by **input**, so the brief — not the model — is what keeps
+it affordable. Measured on 2026-11-18: the task-1 audit was handed a 343 KB diff
+plus 77 KB of dependency source, about 105k input tokens; the task-2 audit, a
+52 KB diff, was about 15k. Same role, seven times the input.
 
 1. **Brief a slice.** Give the commit range, the exact files, and the properties to
    check. Never "audit the repo", never a directory.
@@ -172,8 +201,12 @@ a 52 KB diff, was about 15k. Same role, same model, seven times the input.
    them rather than pasting or embedding them.
 5. **One audit per task, at a commit boundary**, not one per commit. Findings are routed,
    never skipped, and the gate does not lower its bar for cost.
+6. **Ask for findings, not confirmation.** On the dev auto sign-in the neutral brief
+   ("treat this as an authentication bypass and decide whether it is contained")
+   produced a medium the previous audit's confirmation checklist had ruled out by
+   assuming the example env file was in use.
 
-Keep the model. It has earned the seat: on this repo it caught the proxy doc telling
-operators the opposite of what the code does, and the verification harness shipping
-throwaway secrets into the production image — both of which a smaller model plausibly
-misses.
+The larger model is still worth keeping in reserve: on this repo Sonnet 5 caught the
+proxy doc telling operators the opposite of what the code does, and the verification
+harness shipping throwaway secrets into the production image. Nothing about moving the
+default seat denies that — it prices it.
