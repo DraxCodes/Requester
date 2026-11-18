@@ -1,6 +1,6 @@
 # Spec — Requester: foundation (skeleton)
 
-**Status:** approved 2026-11-18. Task 1 is built and gated; task 2 is next.
+**Status:** approved 2026-11-18. Tasks 1 and 2 are built, gated and committed; task 3 is next.
 **Date:** 2026-11-18
 **Fixed point:** commit `424289b`
 **Council record:** [council.md](./council.md) — decision taken 2026-11-18, Option B with amendments
@@ -95,9 +95,9 @@ Every line is a command or an observation, not an intention.
 4. `docker inspect` shows a non-root `User`, a read-only rootfs, and the `/data` mount.
 5. `/data` exists and is writable by the runtime UID; the DB file is created on first boot with no
    `SQLITE_CANTOPEN` in the logs.
-6. A container restart preserves the database and the session cookie still authenticates. **Not yet
-   proven** — the database survives restarts (verified across several `docker compose down`/`up` cycles),
-   but no run has re-presented an old cookie after a restart.
+6. A container restart preserves the database and the session cookie still authenticates. **Proven** —
+   `docker compose restart`, then the same cookie re-presented to `GET /` returned 200. See
+   `docs/evidence/restart.md`.
 
 **Auth**
 
@@ -135,6 +135,9 @@ Every line is a command or an observation, not an intention.
 19. `docs/ops/` contains copy-pasteable proxy blocks for nginx, Nginx Proxy Manager and Caddy, each setting
     `X-Forwarded-Proto` and `Host`.
 20. The backup timer produces a gzipped dump, and the documented restore line restores a deleted row.
+    **Proven with a caveat** — dump and restore both work, but on Docker Desktop the app must be
+    stopped for the dump (SQLite `CANTOPEN`, not `BUSY`). The while-running form is **unverified** on
+    this machine. See `docs/evidence/backup-restore.md`.
 
 ## 6. Experience thesis
 
@@ -249,6 +252,12 @@ token decisions.
 
 **Evidence:** floor items 16–18; four captures committed to `docs/evidence/` and referenced from the
 artifact; `verify.seed` and `verify.capture` non-empty and working.
+
+**As built — 2026-11-18 (commit `e6fbb51`).** Scored **8/10** on `perception`, SHIP. `npm run capture`
+runs 18 assertions from a disposable database against the real standalone server and writes all four
+combinations plus `keyboard.md`. Items 16–18 verified; items 6 and 20 also closed here. Design decisions
+in [0002-design-tokens.md](../../docs/adr/0002-design-tokens.md). Two edges the gate named for the next
+run: no rendered error-state capture, and no keyboard record from `/setup` or `/login`.
 
 ### Task 3 — Trusted data: TMDB, the image proxy, encrypted integrations
 

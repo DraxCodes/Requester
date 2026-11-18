@@ -1,9 +1,23 @@
 # 02 — Design pass: shell, empty state, seed and capture
 
 **Type:** task
-**Status:** open
+**Status:** resolved 2026-11-18 — `e6fbb51`, scored **8/10** on `perception`, SHIP
 **Origin:** task 1 gate (`quality-gatekeeper`, `perception` rubric, baseline **7/10**)
 **Spec:** `../spec.md` task 2
+
+## Outcome
+
+All four flaws closed, verified by `npm run capture` (18/18 assertions, one recorded command) rather than
+by assertion. The empty state, the busy and zero-result states, the 375 header and the verify matrix are
+all captured in `docs/evidence/` and committed.
+
+Two edges the gate named on the way to a 9, carried into task 3:
+
+- `(app)/error.tsx` exists but has **no rendered capture** in either theme or width.
+- `keyboard.md` covers the shelf only; the setup and sign-in screens — the "three screens,
+  keyboard-navigable" claim in spec §5 item 16 — have no recorded tab order.
+
+Neither is on the empty-state main path, which is why they cost a point rather than a revert.
 
 ## Why this exists
 
