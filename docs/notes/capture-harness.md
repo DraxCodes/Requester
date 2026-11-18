@@ -7,8 +7,8 @@ evidence, and the seam names it as `verify.capture`. Shared constants live in
 ## What one run does, in order
 
 1. **Seeds** a disposable database at `data/verify/requester.db` (`scripts/seed.mjs`).
-2. **Builds**, unless `--no-build` is passed. This is why a dev server must be stopped
-   first — it shares `.next/` (`docs/notes/next-16.md`).
+2. **Builds**, unless `--no-build` is passed. This no longer requires stopping a dev server: on
+   `next 16.4.6` dev writes `.next/dev/` and the build writes `.next/` (`docs/notes/next-16.md`).
 3. **Copies** `.next/static` and `public/` into `.next/standalone/`. A standalone build
    does not include them, so skipping this serves a page with no CSS.
 4. **Starts** `node .next/standalone/server.js` on `:3100`, bound to `127.0.0.1`, with

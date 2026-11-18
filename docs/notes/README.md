@@ -11,7 +11,7 @@ before debugging. Do not duplicate the spec (`.scratch/requester/spec.md`), the 
 
 | Note | Covers |
 | --- | --- |
-| [next-16.md](next-16.md) | Standalone output, `serverExternalPackages`, `agentRules: false`, dev origins, the shared `.next/` |
+| [next-16.md](next-16.md) | Standalone output, `serverExternalPackages`, `agentRules: false`, dev origins, `.next/dev/` vs `.next/` |
 | [tailwind-4.md](tailwind-4.md) | CSS-first config, `@theme inline`, the `data-theme` variant, why there is no `tailwind.config.js` |
 | [sqlite-drizzle.md](sqlite-drizzle.md) | One connection per process, the four pragmas, migrations, `DATABASE_PATH` defaults |
 | [auth-better-auth.md](auth-better-auth.md) | Lazy construction, `disableSignUp`, cookies from `BASE_URL`, what the guards assume |

@@ -33,12 +33,32 @@ own handle for the same reason.
 
 - `npm run db:generate` — drizzle-kit writes SQL into `drizzle/` from
   `src/server/db/schema/index.ts`. Generating is not applying.
-- `npm run db:migrate` — `scripts/migrate.mjs`, run at container start.
+- `npm run db:migrate` — `scripts/migrate.mjs`, run at container start
+  (`scripts/entrypoint.mjs`) and at `npm run dev:live` start (`scripts/dev-live.mjs`).
 - Tests do not shell out: `tests/setup.ts` creates a temp file and calls drizzle's
   `migrate()` against the same `drizzle/` folder before any app module loads.
 
 A schema change therefore needs the generated SQL committed, or a fresh test file and a
 fresh container both fail on a table that exists only in your working copy.
+
+## The dev database is never rebuilt, so it goes stale
+
+`data/dev/requester.db` is created on the first dev run and kept forever, so adding a migration does
+**not** touch it. Before that was handled, the home page threw `SqliteError: no such table: shelf` and
+answered 500 to every request while `/api/health` returned 200 — `select 1` proved the file opened and
+nothing about the schema.
+
+Two pieces of code now keep it current. `scripts/dev-live.mjs` applies migrations before starting the
+server, and uses `@next/env` so the migration sees the same `DATABASE_PATH` Next will open. The health
+probe compares the applied rows in `__drizzle_migrations` with `EXPECTED_MIGRATION_COUNT`
+(`src/server/db/migrations.ts`) and answers 503 when the database is behind.
+
+The operator-facing rules — the refusal message, the startup log line, the manual steps — are in
+`docs/ops/live-dev.md` § "Schema changes", so they are not repeated here.
+
+`EXPECTED_MIGRATION_COUNT` is a literal because the standalone image does not ship `drizzle/meta/`.
+`tests/migrations.test.ts` compares it with `drizzle/meta/_journal.json`, so adding a migration without
+bumping it fails the suite. Bump it in the same commit.
 
 ## `DATABASE_PATH` defaults differ by environment — deliberately
 

@@ -1,0 +1,139 @@
+import { describe, expect, it, vi } from "vitest";
+import { devDatabaseIsIsolated } from "../src/server/auth/dev-login";
+import { devDatabaseIsIsolated as devLiveDatabaseIsIsolated, startLive } from "../scripts/dev-live.mjs";
+
+/**
+ * `scripts/dev-live.mjs` applies migrations before starting the dev server, so
+ * its path guard is the thing standing between a mistyped `DATABASE_PATH` and a
+ * migration run against the production file. The rule lives twice — once in the
+ * app (where it gates auto sign-in) and once in the script (which cannot import
+ * TypeScript) — so this table is what catches the two drifting apart. It pins
+ * the shapes that are possible today; a new one belongs below.
+ */
+describe("dev-live database guard", () => {
+  const cases: Array<string | undefined> = [
+    "./data/dev/requester.db",
+    "data/dev/requester.db",
+    "./tmp/other-dev.db",
+    "./data/requester.db",
+    "data/requester.db",
+    "./data/../data/requester.db",
+    "/data/requester.db",
+    "data/REQUES~1.DB",
+    "  ",
+    undefined,
+  ];
+
+  it.each(cases)("agrees with the app's rule for %s", (path) => {
+    const env = { DATABASE_PATH: path };
+    expect(devLiveDatabaseIsIsolated(env)).toBe(devDatabaseIsIsolated(env));
+  });
+
+  /**
+   * The parity table above only proves the two rules match. A change that
+   * weakens both identically would pass it, so the refusal is asserted on its
+   * own terms too.
+   */
+  it.each(["./data/requester.db", "data/requester.db", "./data/../data/requester.db", "/data/requester.db"])(
+    "refuses the production database: %s",
+    (path) => {
+      expect(devLiveDatabaseIsIsolated({ DATABASE_PATH: path })).toBe(false);
+    },
+  );
+
+  it("refuses when the path is unset, rather than defaulting to the production file", () => {
+    expect(devLiveDatabaseIsIsolated({})).toBe(false);
+  });
+
+  it("accepts a dev database", () => {
+    expect(devLiveDatabaseIsIsolated({ DATABASE_PATH: "./data/dev/requester.db" })).toBe(true);
+  });
+});
+
+/**
+ * The order of start-up is the fix. A server that listens before the migration
+ * has run serves the old schema, which is the failure this file exists to
+ * prevent — so the ordering is asserted, not just the guard.
+ */
+describe("startLive", () => {
+  const fakeServer = () => ({ kill: vi.fn(), on: vi.fn() });
+  const DEV_ENV = { DATABASE_PATH: "./data/dev/requester.db" };
+  const stderrWrite = (spy: ReturnType<typeof vi.spyOn>) =>
+    (spy.mock.calls as unknown[][]).map((call) => String(call[0])).join("");
+
+  it("migrates before the server starts listening", async () => {
+    const order: string[] = [];
+    const exit = vi.fn();
+
+    await startLive({
+      env: DEV_ENV,
+      runMigration: async () => {
+        order.push("migrate");
+      },
+      spawnServer: () => {
+        order.push("serve");
+        return fakeServer();
+      },
+      exit,
+    });
+
+    expect(order).toEqual(["migrate", "serve"]);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("does not start a server when the migration fails, and exits 1", async () => {
+    const spawnServer = vi.fn();
+    const exit = vi.fn();
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await startLive({
+      env: DEV_ENV,
+      runMigration: async () => {
+        throw new Error("boom");
+      },
+      spawnServer,
+      exit,
+    });
+    stderr.mockRestore();
+
+    expect(spawnServer).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("neither migrates nor serves when the database path is not isolated", async () => {
+    const runMigration = vi.fn();
+    const spawnServer = vi.fn();
+    const exit = vi.fn();
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await startLive({ env: { DATABASE_PATH: "./data/requester.db" }, runMigration, spawnServer, exit });
+
+    const written = stderrWrite(stderr);
+    stderr.mockRestore();
+
+    expect(runMigration).not.toHaveBeenCalled();
+    expect(spawnServer).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(written).toContain("Refusing to start the live dev view");
+  });
+
+  it("passes the server's exit code on, so a crash is not reported as success", async () => {
+    const exit = vi.fn();
+    let onExit: ((code?: number) => void) | undefined;
+
+    await startLive({
+      env: DEV_ENV,
+      runMigration: async () => {},
+      spawnServer: () => ({
+        kill: vi.fn(),
+        on: (event: string, callback: (code?: number) => void) => {
+          if (event === "exit") onExit = callback;
+        },
+      }),
+      exit,
+    });
+    onExit?.(3);
+
+    expect(exit).toHaveBeenCalledWith(3);
+  });
+});

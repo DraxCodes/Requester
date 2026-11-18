@@ -24,6 +24,7 @@
  * container, so `.env.example` says not to.
  */
 
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
 export const DEV_AUTO_LOGIN = "DEV_AUTO_LOGIN";
@@ -34,6 +35,27 @@ export const DEV_AUTO_LOGIN = "DEV_AUTO_LOGIN";
  * rule that only covers one deployment shape invites the other.
  */
 const PRODUCTION_DATABASE_PATHS = [resolve("data/requester.db"), resolve("/data/requester.db")];
+
+/**
+ * A comparable form of a configured path: symlinks followed and 8.3 short names
+ * expanded where the file exists, case-folded either way.
+ *
+ * `resolve()` alone is lexical, so `data/REQUES~1.DB` on Windows reached the
+ * production file while comparing as a different string. `realpathSync` closes
+ * that and the symlink shape. It throws for a path that does not exist yet — the
+ * first dev run — and then the lexical form is all there is.
+ *
+ * This is a guard against an accident, not a sandbox: a hard link to the
+ * production file is a different path with the same inode, and anyone who can
+ * set `DATABASE_PATH` owns both files anyway.
+ */
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path).toLowerCase();
+  } catch {
+    return resolve(path).toLowerCase();
+  }
+}
 
 export const DEV_ACCOUNT = {
   name: "Dev Watcher",
@@ -63,8 +85,8 @@ export function devDatabaseIsIsolated(env: DevEnv = process.env): boolean {
   const configured = env.DATABASE_PATH?.trim();
   if (!configured) return false;
 
-  const resolved = resolve(configured).toLowerCase();
-  return !PRODUCTION_DATABASE_PATHS.some((production) => production.toLowerCase() === resolved);
+  const resolved = canonicalPath(configured);
+  return !PRODUCTION_DATABASE_PATHS.some((production) => canonicalPath(production) === resolved);
 }
 
 export function devAutoLoginEnabled(env: DevEnv = process.env): boolean {

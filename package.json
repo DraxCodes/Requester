@@ -5,7 +5,7 @@
   "description": "Self-hosted movie and TV request app for Radarr and Sonarr",
   "scripts": {
     "dev": "next dev",
-    "dev:live": "next dev -p 3001 -H 0.0.0.0",
+    "dev:live": "node scripts/dev-live.mjs",
     "notify": "node --env-file-if-exists=.env scripts/notify.mjs",
     "build": "next build",
     "start": "next start",

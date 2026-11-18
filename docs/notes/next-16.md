@@ -45,12 +45,16 @@ Two details that cost time:
 
 The operator-facing version of this is `docs/ops/live-dev.md`.
 
-## `.next/` is shared between `next dev` and `npm run build`
+## `.next/dev/` keeps dev output out of the build's way
 
-They are not isolated. Running a build while the dev server is up corrupts the dev server's
-manifests, and a capture that builds will kill a running dev session's state. Stop the dev
-server before any build or `npm run capture`; the live view on `:3001` is a background
-process that has to be killed explicitly.
+`next dev` and `next build` no longer share the files that matter. On `next 16.4.6` with Turbopack, dev
+writes its manifests and server chunks under `.next/dev/`, and the build writes the rest of `.next/`, so a
+build does not corrupt a running dev server. Measured: a full `npm run build` and `npm run capture` with
+the dev server up, then an edit to a heading was still picked up without a restart.
+
+Earlier notes warned the two would fight, and that was true of the Turbopack builds that shared one
+directory. The warning is now the wrong rule to follow: stopping the dev server before every build is
+what made the live view useless during a task. `docs/ops/live-dev.md` says how the two run together.
 
 ## `loadEnv()` is never called at module scope
 

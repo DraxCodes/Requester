@@ -5,7 +5,7 @@ rebuilt, which takes a minute or two and is useless as a way to watch work happe
 second, separate process:
 
 ```bash
-npm run dev:live      # next dev on 0.0.0.0:3001, hot reload
+npm run dev:live      # migrate data/dev/requester.db, then next dev on 0.0.0.0:3001
 ```
 
 Edits then appear in the browser in about a second, keeping scroll position and state, instead of
@@ -46,8 +46,24 @@ All four matter:
 - **Origin.** That hostname must also be in `TRUSTED_ORIGINS` in `.env`, or the dev sign-in POST is
   refused with `403 INVALID_ORIGIN` while the form claims the password is wrong. See
   `docs/ops/proxy.md`.
-- **Build output.** `next dev` and `next build` write to `.next/` and will fight. Do not run the capture
-  harness while the dev server is up; stop one before starting the other.
+- **Build output.** Next 16 keeps `next dev`'s output in `.next/dev/` and the build's in `.next/`, so
+  they no longer fight: `npm run capture` can run with the live view up. Measured on `next 16.4.6` — a
+  full build and capture with the dev server running, then an edit was still picked up. The detail is in
+  `docs/notes/next-16.md`.
+
+## Schema changes
+
+`npm run dev:live` applies migrations **before** it starts. A task that adds one needs no manual step:
+restart the dev server, it migrates `data/dev/requester.db` first, and the startup log says
+`migrations applied to ./data/dev/requester.db`. The script refuses to start if `DATABASE_PATH` is unset
+or names the production file, because the alternative is migrating `data/requester.db` while the
+container holds it open.
+
+That is not politeness. The dev database outlives the schema — it is created once and never rebuilt — so
+without the migration, the moment a task reads a new table the home page answers 500 with
+`no such table: shelf` while `/api/health` still reports 200. That is precisely how the live view was down
+for the whole of task 3. The health probe now counts applied migrations, so a schema that is behind
+reports 503 `database schema is not current` instead of healthy.
 
 ## First run
 

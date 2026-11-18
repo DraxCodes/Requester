@@ -7,7 +7,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * generic body and prove the detail still goes somewhere an operator can read.
  */
 
-const state = vi.hoisted(() => ({ failure: false }));
+const state = vi.hoisted(() => ({ failure: false, expected: 2, emptySchema: false }));
+
+/**
+ * A getter, not a value: the route reads the constant inside `GET`, so a test
+ * can raise the bar per case without re-importing the module.
+ */
+vi.mock("@/server/db/migrations", () => ({
+  get EXPECTED_MIGRATION_COUNT() {
+    return state.expected;
+  },
+}));
 
 vi.mock("@/server/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/db")>();
@@ -17,6 +27,9 @@ vi.mock("@/server/db", async (importOriginal) => {
       if (state.failure) {
         throw new Error("SQLITE_CANTOPEN: unable to open database file /data/requester.db");
       }
+      // A database that opened but has no migrations table: the query for
+      // `__drizzle_migrations` in `sqlite_master` finds nothing.
+      if (state.emptySchema) return { all: () => [] } as unknown as ReturnType<typeof actual.getDb>;
       return actual.getDb();
     },
   };
@@ -28,6 +41,8 @@ let stderr: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   state.failure = false;
+  state.expected = 2;
+  state.emptySchema = false;
   stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 });
 
@@ -68,5 +83,59 @@ describe("health probe", () => {
     const written = calls.map((call) => String(call[0])).join("");
     expect(written).toContain("health check failed");
     expect(written).toContain("SQLITE_CANTOPEN");
+  });
+
+  /**
+   * `select 1` answered 200 for the whole of task 3 while every page served a
+   * 500, because the schema was a migration behind. These pin the check that
+   * closes that gap.
+   */
+  it("reports not-ready when the schema is a migration behind", async () => {
+    state.expected = 99;
+
+    const response = GET();
+    const body = (await response.json()) as { ok: boolean; error: string };
+
+    expect(response.status).toBe(503);
+    expect(body.ok).toBe(false);
+    expect(body.error).toBe("database schema is not current");
+  });
+
+  it("names the applied count in the log, so the operator knows what to run", () => {
+    state.expected = 99;
+
+    GET();
+
+    const calls = stderr.mock.calls as unknown[][];
+    const written = calls.map((call) => String(call[0])).join("");
+    expect(written).toContain("2 of 99 migrations applied");
+    expect(written).toContain("npm run db:migrate");
+  });
+
+  it("stays ready when more migrations are applied than this build expects", async () => {
+    // The rollback shape: an older image against a newer database.
+    state.expected = 1;
+
+    const response = GET();
+
+    expect(response.status).toBe(200);
+  });
+
+  /**
+   * A file that opens but has never been migrated is the most-behind database
+   * there is, and it must not be reported as unreachable — that sends the
+   * operator looking at volumes and permissions instead of `db:migrate`.
+   */
+  it("reports a schema that was never migrated as behind, not unreachable", async () => {
+    state.emptySchema = true;
+
+    const response = GET();
+    const body = (await response.json()) as { ok: boolean; error: string };
+
+    expect(response.status).toBe(503);
+    expect(body.error).toBe("database schema is not current");
+
+    const written = (stderr.mock.calls as unknown[][]).map((call) => String(call[0])).join("");
+    expect(written).toContain("0 of 2 migrations applied");
   });
 });
