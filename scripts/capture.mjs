@@ -386,18 +386,29 @@ try {
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
-  const browseUnconfigured = await page.evaluate(() => ({
-    heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
-    says: document.body.innerText.includes("TMDB fills these lists."),
-    settings: [...document.querySelectorAll("main a")].some(
-      (link) => link.getAttribute("href") === "/settings",
-    ),
-    posters: document.querySelectorAll("main img[data-poster-image]").length,
-  }));
+  const browseUnconfigured = await page.evaluate(() => {
+    const text = document.body.innerText;
+    return {
+      heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
+      // The page line explains what the lists are for; the panel names the
+      // cause. Repeating one sentence in both places is what the gate caught.
+      explains: text.includes("TMDB fills these lists."),
+      cause: text.includes("TMDB isn’t connected."),
+      repeats: text.split("TMDB fills these lists.").length - 1,
+      settings: [...document.querySelectorAll("main a")].some(
+        (link) => link.getAttribute("href") === "/settings",
+      ),
+      posters: document.querySelectorAll("main img[data-poster-image]").length,
+    };
+  });
   check(
-    "browse with no credential says what is missing and who can fix it",
-    browseUnconfigured.says && browseUnconfigured.settings && browseUnconfigured.posters === 0,
-    `${browseUnconfigured.heading} — says ${browseUnconfigured.says}, settings ${browseUnconfigured.settings}`,
+    "browse with no credential names the cause once and who can fix it",
+    browseUnconfigured.cause &&
+      browseUnconfigured.explains &&
+      browseUnconfigured.repeats === 1 &&
+      browseUnconfigured.settings &&
+      browseUnconfigured.posters === 0,
+    `${browseUnconfigured.heading} — cause ${browseUnconfigured.cause}, repeats ${browseUnconfigured.repeats}, settings ${browseUnconfigured.settings}`,
   );
   await page.screenshot({ path: join(EVIDENCE_DIR, "browse-unconfigured-375-dark.png"), fullPage: true });
 
@@ -1026,6 +1037,7 @@ try {
   const keyboard = [
     { title: "The shelf (`/`)", stops: await keyboardPass(page, "/") },
     { title: "Settings (`/settings`)", stops: await keyboardPass(page, "/settings") },
+    { title: "Browse rows (`/browse`)", stops: await keyboardPass(page, "/browse", 60) },
     { title: "Browse results (`/browse?q=dune`)", stops: await keyboardPass(page, "/browse?q=dune") },
     { title: "A title (`/browse/movie/634649`)", stops: await keyboardPass(page, "/browse/movie/634649") },
   ];

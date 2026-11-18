@@ -45,12 +45,8 @@ export default async function BrowsePage({
   // screen while the rows are gone told the user the page had not changed - the
   // gate named that as the first flaw holding the lane at 7.
   const resultPageLine =
-    search && search.state === "fresh"
-      ? search.totalPages > 1
-        ? `Page ${search.page} of ${search.totalPages}`
-        : search.titles.length > 0
-          ? "One page of results"
-          : null
+    search && search.state === "fresh" && search.totalPages > 1
+      ? `Page ${search.page} of ${search.totalPages}`
       : null;
 
   return (
@@ -74,7 +70,7 @@ export default async function BrowsePage({
               href="/browse"
               className="rounded text-sm font-medium text-muted underline underline-offset-4 hover:text-foreground"
             >
-              ← Browse the lists
+              <span aria-hidden="true">←</span> Browse the lists
             </Link>
           ) : null}
         </div>
@@ -121,7 +117,10 @@ export default async function BrowsePage({
 
       {unconfigured ? (
         <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
-          <p className="text-sm text-foreground">TMDB fills these lists.</p>
+          {/* The subtitle above already says what these lists are for. The
+              panel's job is the cause, and it is the same cause the search and
+              title panels name, in the same words. */}
+          <p className="text-sm text-foreground">TMDB isn’t connected.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {isAdmin
               ? "A key in Settings is all it takes."

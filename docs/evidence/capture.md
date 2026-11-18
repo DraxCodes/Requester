@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `010df2e` + uncommitted changes
+- Commit: `36b694e` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -67,7 +67,7 @@
 | PASS | no horizontal overflow on the empty shelf at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the empty shelf at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the empty shelf at 900 light | 900 <= 900 |
-| PASS | browse with no credential says what is missing and who can fix it | Find something to watch — says true, settings true |
+| PASS | browse with no credential names the cause once and who can fix it | Find something to watch — cause true, repeats 1, settings true |
 | PASS | the verify shelf was seeded | 15 titles |
 | PASS | the wall shows at least 12 posters | 15 |
 | PASS | every poster sits in a 2:3 box | 15 boxes |
@@ -123,7 +123,7 @@
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading instead of the browse one | Results for “dune” |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 22973 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 23074 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
@@ -136,6 +136,7 @@
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 21/21 |
 | PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 16/16 |
+| PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 44/44 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 4/4 |
 | PASS | the settings tab order reaches both integrations | 16 stops, page / form / radarr / sonarr |
