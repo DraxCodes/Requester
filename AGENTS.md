@@ -1,7 +1,7 @@
 <!-- workflow-base:begin -->
 ## Workflow base
 
-This project uses the vendored workflow base **drax-ai-workflow** v0.4.2. The seam is
+This project uses the vendored workflow base **drax-ai-workflow** v0.5.0. The seam is
 `.opencode/workflow.json`; validate it with `node .opencode/tools/base.mjs doctor .`. If the
 seam is missing, these workflows are dormant: say so and stop.
 
@@ -102,6 +102,23 @@ interchangeable:
 5. **Say what a big review will cost before running it.** If a task would read more than a
    few hundred files or a multi-megabyte diff, state that in one line and ask.
 
+### Audit briefs
+
+The security lens runs on every change, and its cost is **input**, so the brief decides
+what it costs:
+
+1. **Brief a slice** — the commit range and the exact files, never a directory.
+2. **State claims; do not hand over dependencies.** "X rejects before any DB write —
+   confirm or refute" is a complete brief. Asking it to verify a library sends it through
+   `node_modules`, which is where the expensive runs go.
+3. **Ask for findings, not confirmation.** A neutral brief — "treat this as an
+   authentication bypass and decide whether it is contained" — catches what a checklist
+   rules out by assumption.
+4. **It may widen its own read**, but only after naming the question the slice could not
+   answer.
+5. **One audit per task, at a commit boundary**, not one per commit. Findings are routed,
+   never skipped.
+
 ### Session hygiene
 
 One session per task; `/compact` when switching topics; prefer targeted reads; delegate
@@ -116,7 +133,7 @@ Small atomic commits with a clear scope; never commit secrets or personal data; 
 
 - Seam, precedence, update/eject, issue tracker, domain docs: the `workflow-base` skill.
 - Rubric: the `hillclimb` skill.
-- Security lens: the `security-auditor` subagent, on every change.
+- Security lens and the shape of its brief: the `security-auditor` subagent, on every change.
 <!-- workflow-base:end -->
 
 ### Seat models
@@ -183,30 +200,15 @@ for privacy, offline work, or unlimited throughput — **not a cost saving**.
 
 ### Security audit briefs
 
-The security lens always runs, and it is deliberately a **cheap, read-heavy**
-model rather than a frontier one — it now sits on `glm-5.3` at $0.07/M input. Its
-cost is still dominated by **input**, so the brief — not the model — is what keeps
-it affordable. Measured on 2026-11-18: the task-1 audit was handed a 343 KB diff
-plus 77 KB of dependency source, about 105k input tokens; the task-2 audit, a
-52 KB diff, was about 15k. Same role, seven times the input.
+The rules are in the managed block above, under "Audit briefs". What is specific to this
+repo is the measurement behind them: the task-1 audit was handed a 343 KB diff plus 77 KB
+of dependency source, about 105k input tokens; the task-2 audit, a 52 KB diff, was about
+15k — same role, seven times the input. Screenshots and reports live in `docs/evidence/`,
+so briefs send paths rather than bytes.
 
-1. **Brief a slice.** Give the commit range, the exact files, and the properties to
-   check. Never "audit the repo", never a directory.
-2. **State claims; do not hand over dependencies.** "`disableSignUp` rejects before any
-   DB write — confirm or refute" is a complete brief. Asking it to *verify a library*
-   invites it through `node_modules`, which is where the task-1 cost went.
-3. **It may widen its own read**, but only after naming the specific question a slice
-   could not answer. A widening with no named question is a defect in the brief.
-4. **Send paths, not bytes.** Screenshots and reports live in `docs/evidence/`; point at
-   them rather than pasting or embedding them.
-5. **One audit per task, at a commit boundary**, not one per commit. Findings are routed,
-   never skipped, and the gate does not lower its bar for cost.
-6. **Ask for findings, not confirmation.** On the dev auto sign-in the neutral brief
-   ("treat this as an authentication bypass and decide whether it is contained")
-   produced a medium the previous audit's confirmation checklist had ruled out by
-   assuming the example env file was in use.
-
-The larger model is still worth keeping in reserve: on this repo Sonnet 5 caught the
-proxy doc telling operators the opposite of what the code does, and the verification
-harness shipping throwaway secrets into the production image. Nothing about moving the
-default seat denies that — it prices it.
+The lens sits on a cheap, read-heavy model (`glm-5.3`, $0.07/M input) rather than a
+frontier one because the brief, not the model, is what the bill is made of. The larger
+model is still worth keeping in reserve: on this repo Sonnet 5 caught the proxy doc
+telling operators the opposite of what the code does, and the verification harness
+shipping throwaway secrets into the production image. Nothing about moving the default
+seat denies that — it prices it.

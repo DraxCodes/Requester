@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "base": "drax-ai-workflow",
-  "version": "0.4.2",
-  "commit": "ef66e9e",
-  "installedAt": "2026-11-17T23:33:08.448Z",
+  "version": "0.5.0",
+  "commit": "f470aac",
+  "installedAt": "2026-11-18T04:12:33.438Z",
   "files": {
     ".opencode/agents/plan-architect.md": "sha256:93e2db8627c5ac13e3ec29043e7d186f271e81e599c037a43c47d9488a20d1bb",
     ".opencode/agents/quality-gatekeeper.md": "sha256:dfd6109aac01af2ce694286b2dd60ef98b6481536926f3d011b68459cc4bba3c",
-    ".opencode/agents/security-auditor.md": "sha256:558ebc5862dbeb89b7ffda0f9eca63cafb189aa700b12f6d1eb210ff53b6e75c",
+    ".opencode/agents/security-auditor.md": "sha256:83775e52ff27a3e6dea38b0f98bb06b7e7991bb6834b883f18d0a5d30c3095f7",
     ".opencode/agents/task-orchestrator.md": "sha256:ab5c2ae27a97c2b015c14d5d86dd940a88abc65fcadd42b960fe13a04458113a",
     ".opencode/commands/council.md": "sha256:18d27af310bc0c06cb2c5817b78fd6726aeb876c54c56f286eafaa91032347a2",
     ".opencode/commands/grill-me.md": "sha256:23c6bf703b7e8a52bd0713a28086475804e295af580ae3e93919959e28a0a7ed",
@@ -20,7 +20,7 @@
     ".opencode/packs/engineering/pack.json": "sha256:b49ea888bfea4e0f6f474fe3f60afe4bd89d31a60b20f091fdb781a66b9d8f3f",
     ".opencode/packs/engineering/README.md": "sha256:8ed62312dceb1305e3a09fd096ada3c23009791791846f5f18e187e7f83c2528",
     ".opencode/skills/context-engineering/SKILL.md": "sha256:5ee2929d3aded01587aa24fc9907693c8820f87f807ea0c52a263af718b62d0b",
-    ".opencode/skills/council/SKILL.md": "sha256:19c49c30df8d84a9d009a3bba36e695d617f40f2df616547f4d936fd2a655fa5",
+    ".opencode/skills/council/SKILL.md": "sha256:62d9705bdb5139af0e60f4c420246b7f625fad60f4a2d0a3cfe81149f2b05161",
     ".opencode/skills/find-skills/SKILL.md": "sha256:1e25911003b2483fcb9b3cd083251133edde9168bf9cc396c65d759b02ad9b7f",
     ".opencode/skills/grilling/SKILL.md": "sha256:0bea269b768b36133c119373d829beedbdfd89a8d970033c1bb7b573db25d904",
     ".opencode/skills/handoff/SKILL.md": "sha256:7e039e6838c7854147c5036fbeed88e50f5f925585fd5b5abd7a6f2bce64ad4b",
@@ -50,7 +50,7 @@
     ".github/agents/quality-gatekeeper.agent.md": "sha256:169d300f9e9bea8127e906c398c1c4c7adc836fc2374c18ee21afebf010960f9",
     ".github/agents/security-auditor.agent.md": "sha256:4b5bed1ceecef18bcc46b4ff09dd4944c0e916da160dc57400d05fbede6f3acc",
     ".github/skills/context-engineering/SKILL.md": "sha256:c3dcf40e5ee67bab125c6532612fd02eb5a6868bb0543fad524bb491c7ab7009",
-    ".github/skills/council/SKILL.md": "sha256:84d257235d33030a97765a35ef3278e006989e346d727744313740ff73111f91",
+    ".github/skills/council/SKILL.md": "sha256:b5015db29ad9ce1305e030a84ef871181457eabc1b0fe9ee0a5ec670c6eb9f9f",
     ".github/skills/find-skills/SKILL.md": "sha256:3e36140ca4bc2df18e86499db6ab0e293ec9797519898ee4f60e5ab885eaeee8",
     ".github/skills/grill-me/SKILL.md": "sha256:2a5af6030ee137453ef4b814844a0ab2b3b9e6ed7024ec2f266c17d9c987be63",
     ".github/skills/grilling/SKILL.md": "sha256:bb6db7ae2eb73979ca4670dfb1dfbaf5f51720433a48ce97d5e5ed3582dd10a4",
@@ -67,7 +67,7 @@
     ".github/skills/workflow-base/references/seam.md": "sha256:298cfc83006ee779f98023e071bb80bb577e884c2286fa0943e20356ac88b7f0",
     ".github/skills/workflow-base/SKILL.md": "sha256:5509872d61b9617aa079adb320e4a8f65afb2b0fdbcd44b7b404bbf609a01dee"
   },
-  "agentsBlockHash": "sha256:7d36ad77b28e2c30d0958757c920fb04699e100d7c6ce877f1a3b40f74238e53",
+  "agentsBlockHash": "sha256:f89bc3554f94aaec810275dd00a88f338309cbc2a49d971c4417c48a9daba889",
   "packs": [
     "engineering"
   ]

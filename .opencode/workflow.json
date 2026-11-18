@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "base": {
     "name": "drax-ai-workflow",
-    "version": "0.4.2"
+    "version": "0.5.0"
   },
   "project": "requester",
   "workflows": [
