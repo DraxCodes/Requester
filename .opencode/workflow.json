@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "base": {
     "name": "drax-ai-workflow",
-    "version": "0.5.1"
+    "version": "0.5.2"
   },
   "project": "requester",
   "workflows": [
@@ -44,7 +44,8 @@
   "docs": {
     "issues": ".scratch",
     "glossary": "GLOSSARY.md",
-    "adr": "docs/adr"
+    "adr": "docs/adr",
+    "notes": "docs/notes"
   },
   "neverCommit": [
     ".env",
