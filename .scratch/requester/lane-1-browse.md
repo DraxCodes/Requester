@@ -231,6 +231,8 @@ scorecard is the only iterate/stop signal; a green floor does not earn a ship.
 | Unbounded cache growth from search | D4: do not persist search responses |
 | TMDB 404 on a title that vanished | Detail page renders a plain "we can't find this title" card, 404 status, no upstream retry loop |
 | Row ids drift from `scripts/seed.mjs` | The same rule the shelf already uses: the literal lives in both places and the capture count is what catches a mismatch |
+| Any signed-in user can bypass the row TTL with `?refresh=1` | **Accepted, and not new:** the shelf shipped `/?refresh=1` in task 3 and the exposure is identical — three TMDB calls per request, no write, no data exposure. The audit raised it as low. If a key ever runs out of quota, rate-limit or admin-gate *both* triggers together rather than only the new one. |
+| Uncached search calls TMDB on every render | **Accepted by D4.** Bounded by the page clamp and the query length, and it is what "search" means here; a cache keyed by query is the unbounded table D4 refused. |
 
 ## 9. Commit plan (as built)
 
