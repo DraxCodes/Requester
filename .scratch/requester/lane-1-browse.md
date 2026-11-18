@@ -210,10 +210,12 @@ writer in `scripts/seed.mjs` grows a second payload kind.
 - The shelf's existing 54 assertions still pass unchanged (the link wrapper must not move a
   baseline or a box).
 
-**Live TMDB (paid, because the credential now exists):** extend `scripts/live-tmdb.mjs` with a
-browse pass against the real API — one search, one detail open, three rows — recorded in
-`docs/evidence/` with a run log, the way task 3's live debt was paid. The stubbed transport still
-owns the deterministic assertions; this proves the URLs and parsing against the real service.
+**Live TMDB (paid, because the credential now exists):** `scripts/live-tmdb.mjs` gained a browse
+pass — the three rows, one search, and the title page the first result opens — run against a
+disposable compose stack on `:3010`. **Ran 2026-11-18: 24/24** (12 shelf + 12 lane 1), recorded in
+[docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md) with the run log and the screenshots.
+The stubbed transport still owns the deterministic assertions; this proves the URLs and parsing
+against the real service. What it cannot prove is a second theme — the live pass is dark only.
 
 **Gate:** `perception`, target 8, scored on the captures above plus a keyboard read-through. The
 scorecard is the only iterate/stop signal; a green floor does not earn a ship.

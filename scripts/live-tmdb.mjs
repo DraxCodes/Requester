@@ -180,6 +180,147 @@ await page.screenshot({ path: join(outDir, "shelf-live-375-dark.png"), fullPage:
 await page.setViewportSize({ width: 900, height: 1000 });
 await page.screenshot({ path: join(outDir, "shelf-live-900-dark.png"), fullPage: true });
 
+/**
+ * Lazy posters below the fold are never requested from a viewport that does not
+ * scroll, so a screenshot from the top would photograph the w92 blur
+ * placeholder. Ask for them and wait for decode: the claim is about the layout,
+ * not about which request happened to win the networkidle race.
+ */
+async function settleImages() {
+  await page.evaluate(async () => {
+    const images = [...document.images];
+    for (const image of images) if (image.loading === "lazy") image.loading = "eager";
+    await Promise.all(images.map((image) => image.decode().catch(() => {})));
+  });
+}
+
+// Browse, at 375: three real rows, fetched from TMDB on a database that has
+// never seen a fixture.
+await page.setViewportSize({ width: 375, height: 812 });
+await page.goto(`${base}/browse`, { waitUntil: "networkidle" });
+await settleImages();
+run.browse = await page.evaluate(() => ({
+  sections: [...document.querySelectorAll("main section")].map((section) => ({
+    label: section.querySelector("h2")?.textContent?.trim() ?? "",
+    posters: section.querySelectorAll("[data-poster-image]").length,
+  })),
+  aspects: Array.from(document.querySelectorAll("main section [data-poster-image]")).map((img) => {
+    const box = img.parentElement.getBoundingClientRect();
+    return Number((box.width / box.height).toFixed(3));
+  }),
+  empty: document.body.innerText.includes("TMDB isn’t connected"),
+}));
+
+check(
+  "browse names three rows",
+  run.browse.sections.map((section) => section.label).join("|") ===
+    "Popular this week|Films in cinemas soon|Airing this week",
+  run.browse.sections.map((section) => section.label).join(" / "),
+);
+check(
+  "every live row brought its own titles",
+  run.browse.sections.length === 3 && run.browse.sections.every((section) => section.posters >= 8),
+  run.browse.sections.map((section) => `${section.posters}`).join(" / "),
+);
+check(
+  "every live browse poster sits in a 2:3 box",
+  run.browse.aspects.length >= 24 && run.browse.aspects.every((aspect) => Math.abs(aspect - 2 / 3) < 0.01),
+  `${run.browse.aspects.length} boxes`,
+);
+check("a live browse page is not the unconfigured state", run.browse.empty === false);
+
+await page.screenshot({ path: join(outDir, "browse-live-375-dark.png"), fullPage: true });
+await page.setViewportSize({ width: 900, height: 1000 });
+await page.screenshot({ path: join(outDir, "browse-live-900-dark.png"), fullPage: true });
+
+// Search: a real query against the real catalogue, answered by the server.
+await page.setViewportSize({ width: 375, height: 812 });
+await page.goto(`${base}/browse?q=dune`, { waitUntil: "networkidle" });
+await page.waitForSelector("#results-heading", { timeout: 30000 });
+await settleImages();
+run.search = await page.evaluate(() => ({
+  heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
+  pageLine: document.querySelector("#results-heading + p")?.textContent?.trim() ?? "",
+  links: [...document.querySelectorAll("main section ul li a")].map((a) => a.getAttribute("href")),
+  titles: [...document.querySelectorAll("main section ul li h2")].map((h2) => h2.textContent?.trim() ?? ""),
+  aspects: Array.from(document.querySelectorAll("main section [data-poster-image]")).map((img) => {
+    const box = img.parentElement.getBoundingClientRect();
+    return Number((box.width / box.height).toFixed(3));
+  }),
+}));
+
+check("a live search names the query it ran", run.search.heading === "Results for “dune”", run.search.heading);
+check(
+  "a live search returned titles and a page count",
+  run.search.titles.length > 0 && /^Page \d+ of \d+$/.test(run.search.pageLine),
+  `${run.search.titles.length} titles, ${run.search.pageLine}`,
+);
+check(
+  "every live search result links to a title page",
+  run.search.links.length === run.search.titles.length &&
+    run.search.links.every((href) => /^\/browse\/(movie|tv)\/\d+$/.test(href ?? "")),
+  run.search.links[0] ?? "no links",
+);
+check(
+  "every live search poster sits in a 2:3 box",
+  run.search.aspects.length === run.search.titles.length &&
+    run.search.aspects.every((aspect) => Math.abs(aspect - 2 / 3) < 0.01),
+  `${run.search.aspects.length} boxes`,
+);
+
+await page.screenshot({ path: join(outDir, "search-live-375-dark.png"), fullPage: true });
+
+// The detail page, opened the way a person opens it: by clicking a result.
+const firstTitle = run.search.titles[0];
+await page.locator("main section ul li a").first().click();
+await page.waitForSelector("main article h1", { timeout: 30000 });
+await page.waitForFunction(
+  () => {
+    const image = document.querySelector("main article img:not([aria-hidden])");
+    return image ? image.complete && image.naturalWidth > 0 : false;
+  },
+  undefined,
+  { timeout: 30000 },
+);
+run.detail = await page.evaluate(() => {
+  const image = document.querySelector("main article img:not([aria-hidden])");
+  const box = image?.parentElement?.getBoundingClientRect();
+  const facts = document.querySelector("main article h1 + p")?.textContent?.trim() ?? "";
+  return {
+    url: location.pathname,
+    h1: document.querySelector("main article h1")?.textContent?.trim() ?? "",
+    facts,
+    genres: [...document.querySelectorAll("main article ul li")].map((li) => li.textContent?.trim() ?? ""),
+    overview: [...document.querySelectorAll("main article p")].map((p) => p.textContent?.trim() ?? "").sort((a, b) => b.length - a.length)[0] ?? "",
+    aspect: box && box.height > 0 ? Number((box.width / box.height).toFixed(3)) : null,
+  };
+});
+
+check(
+  "the clicked result opened that title's own page",
+  run.detail.h1 === firstTitle && /^\/browse\/(movie|tv)\/\d+$/.test(run.detail.url),
+  `${run.detail.h1} — ${run.detail.url}`,
+);
+check(
+  "a live title page names a kind and a year",
+  /\b(19|20)\d{2}\b/.test(run.detail.facts) && /Film|Series/.test(run.detail.facts),
+  run.detail.facts,
+);
+check(
+  "a live title page carried TMDB's genres and an overview",
+  run.detail.genres.length > 0 && run.detail.overview.length > 40,
+  `${run.detail.genres.length} genres, ${run.detail.overview.length} chars of overview`,
+);
+check(
+  "a live title page's poster holds 2:3",
+  run.detail.aspect !== null && Math.abs(run.detail.aspect - 2 / 3) < 0.01,
+  run.detail.aspect === null ? "no poster" : String(run.detail.aspect),
+);
+
+await page.screenshot({ path: join(outDir, "title-live-375-dark.png"), fullPage: true });
+await page.setViewportSize({ width: 900, height: 1000 });
+await page.screenshot({ path: join(outDir, "title-live-900-dark.png"), fullPage: true });
+
 run.finishedAt = new Date().toISOString();
 run.passed = run.checks.filter((c) => c.ok).length;
 run.total = run.checks.length;

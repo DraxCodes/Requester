@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-11-18T19:50:44.082Z",
+  "startedAt": "2026-11-18T20:51:54.355Z",
   "base": "http://localhost:3010",
   "checks": [
     {
@@ -61,6 +61,66 @@
       "name": "none of the titles come from the capture fixtures",
       "ok": true,
       "detail": "20 titles, 0 fixtures"
+    },
+    {
+      "name": "browse names three rows",
+      "ok": true,
+      "detail": "Popular this week / Films in cinemas soon / Airing this week"
+    },
+    {
+      "name": "every live row brought its own titles",
+      "ok": true,
+      "detail": "20 / 12 / 12"
+    },
+    {
+      "name": "every live browse poster sits in a 2:3 box",
+      "ok": true,
+      "detail": "44 boxes"
+    },
+    {
+      "name": "a live browse page is not the unconfigured state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "a live search names the query it ran",
+      "ok": true,
+      "detail": "Results for “dune”"
+    },
+    {
+      "name": "a live search returned titles and a page count",
+      "ok": true,
+      "detail": "12 titles, Page 1 of 66"
+    },
+    {
+      "name": "every live search result links to a title page",
+      "ok": true,
+      "detail": "/browse/movie/438631"
+    },
+    {
+      "name": "every live search poster sits in a 2:3 box",
+      "ok": true,
+      "detail": "12 boxes"
+    },
+    {
+      "name": "the clicked result opened that title's own page",
+      "ok": true,
+      "detail": "Dune — /browse/movie/438631"
+    },
+    {
+      "name": "a live title page names a kind and a year",
+      "ok": true,
+      "detail": "2021·Film·2h 35m·Released·7.8/10"
+    },
+    {
+      "name": "a live title page carried TMDB's genres and an overview",
+      "ok": true,
+      "detail": "2 genres, 447 chars of overview"
+    },
+    {
+      "name": "a live title page's poster holds 2:3",
+      "ok": true,
+      "detail": "0.667"
     }
   ],
   "wall": [
@@ -227,8 +287,128 @@
     "MobLand",
     "Jimmy Kimmel Live!"
   ],
-  "finishedAt": "2026-11-18T19:50:47.488Z",
-  "passed": 12,
-  "total": 12,
+  "browse": {
+    "sections": [
+      {
+        "label": "Popular this week",
+        "posters": 20
+      },
+      {
+        "label": "Films in cinemas soon",
+        "posters": 12
+      },
+      {
+        "label": "Airing this week",
+        "posters": 12
+      }
+    ],
+    "aspects": [
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667
+    ],
+    "empty": false
+  },
+  "search": {
+    "heading": "Results for “dune”",
+    "pageLine": "Page 1 of 66",
+    "links": [
+      "/browse/movie/438631",
+      "/browse/tv/90228",
+      "/browse/movie/693134",
+      "/browse/movie/1170608",
+      "/browse/movie/841",
+      "/browse/movie/915935",
+      "/browse/movie/697620",
+      "/browse/tv/86046",
+      "/browse/tv/19566",
+      "/browse/movie/627150",
+      "/browse/movie/271683",
+      "/browse/movie/881460"
+    ],
+    "titles": [
+      "Dune",
+      "Dune: Prophecy",
+      "Dune: Part Two",
+      "Dune: Part Three",
+      "Dune",
+      "Anatomy of a Fall",
+      "Dune",
+      "Le temps d'une paix",
+      "Frank Herbert's Dune",
+      "Dune",
+      "The Dune",
+      "Planet Dune"
+    ],
+    "aspects": [
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667,
+      0.667
+    ]
+  },
+  "detail": {
+    "url": "/browse/movie/438631",
+    "h1": "Dune",
+    "facts": "2021·Film·2h 35m·Released·7.8/10",
+    "genres": [
+      "Science Fiction",
+      "Adventure"
+    ],
+    "overview": "Paul Atreides, a brilliant and gifted young man born into a great destiny beyond his understanding, must travel to the most dangerous planet in the universe to ensure the future of his family and his people. As malevolent forces explode into conflict over the planet's exclusive supply of the most precious resource in existence - a commodity capable of unlocking humanity's greatest potential - only those who can conquer their fear will survive.",
+    "aspect": 0.667
+  },
+  "finishedAt": "2026-11-18T20:52:01.487Z",
+  "passed": 24,
+  "total": 24,
   "ok": true
 }
