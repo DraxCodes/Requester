@@ -16,7 +16,9 @@ export function PosterRow({ row, priority = false }: { row: BrowseRow; priority?
     row.titles.length === 0
       ? row.state === "unconfigured"
         ? "Connect TMDB in Settings to fill this row."
-        : "TMDB didn’t answer. Try again in a moment."
+        : // The page below the rows already carries the one retry control. A
+          // second "try again" in prose beside it asked the same question twice.
+          "TMDB didn’t answer just now."
       : row.state === "stale"
         ? "Saved earlier — TMDB didn’t answer just now."
         : null;

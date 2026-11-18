@@ -131,6 +131,26 @@ function EmptyShelfNotice({
 }) {
   if (state === "unconfigured" && !isAdmin) return null;
 
+  // A shelf that reached TMDB and found nothing is not a failure, and the copy
+  // must not borrow the failure voice: "couldn't reach TMDB" under a working key
+  // sends an admin to check a key that is fine.
+  if (state === "fresh") {
+    return (
+      <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
+        <p className="text-sm text-foreground">The shelf is empty.</p>
+        <p className="mt-1 text-sm leading-relaxed text-muted">
+          TMDB had nothing to show this week. The catalogue is still there.
+        </p>
+        <Link
+          href="/browse"
+          className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+        >
+          Browse the catalogue
+        </Link>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
       {state === "unconfigured" ? (
@@ -145,7 +165,7 @@ function EmptyShelfNotice({
           </p>
           <Link
             href="/settings"
-            className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+            className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
           >
             Open settings
           </Link>
@@ -161,9 +181,20 @@ function EmptyShelfNotice({
           <div className="mt-4 flex flex-wrap gap-3">
             <Link
               href="/?refresh=1"
-              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
               Try again
+            </Link>
+            {/* One dead endpoint is not a dead catalogue: the three rows and
+                the search travel different URLs, so browse can still answer
+                while the shelf's list does not. Without this, the only routes
+                out of a shelf failure were Settings and a retry of the same
+                call. */}
+            <Link
+              href="/browse"
+              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
+            >
+              Browse the catalogue
             </Link>
             {isAdmin ? (
               <Link
