@@ -1,0 +1,29 @@
+name: requester
+
+services:
+  requester:
+    build:
+      context: .
+    image: requester:local
+    container_name: requester
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/requester.db
+      BASE_URL: ${BASE_URL:-http://localhost:3000}
+      APP_VERSION: ${APP_VERSION:-local}
+    volumes:
+      - ./data:/data
+    # The application never needs to write anywhere but /data and two temp paths.
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /app/.next/cache:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

@@ -45,3 +45,12 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# User defined
+.userinput/
+
+# Requester runtime state
+data/
+backups/
+docs/evidence/
+next-env.d.ts
