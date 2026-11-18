@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -6,6 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * SQLITE_CANTOPEN message carries the on-disk database path. These tests pin the
  * generic body and prove the detail still goes somewhere an operator can read.
  */
+
+/** What the test database has actually applied: the journal, not a literal. */
+const APPLIED = (
+  JSON.parse(readFileSync(join(process.cwd(), "drizzle", "meta", "_journal.json"), "utf8")) as {
+    entries: unknown[];
+  }
+).entries.length;
 
 const state = vi.hoisted(() => ({ failure: false, expected: 2, emptySchema: false }));
 
@@ -108,7 +117,7 @@ describe("health probe", () => {
 
     const calls = stderr.mock.calls as unknown[][];
     const written = calls.map((call) => String(call[0])).join("");
-    expect(written).toContain("2 of 99 migrations applied");
+    expect(written).toContain(`${APPLIED} of 99 migrations applied`);
     expect(written).toContain("npm run db:migrate");
   });
 

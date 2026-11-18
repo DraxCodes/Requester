@@ -1,0 +1,76 @@
+import type { MediaType } from "@/server/metadata";
+import type { RequestStatus } from "@/lib/request-copy";
+import { integrationFor } from "@/lib/request-copy";
+import type { ArrDeps, ArrFailure } from "./client";
+import type { ArrDefaults } from "./defaults";
+import { resolveDefaults, listChoices, saveStoredDefaults, storedDefaults } from "./defaults";
+import { addMovie, lookupMovie, movieQueued, readMovie, type AddResult, type LookupResult } from "./radarr";
+import { addSeries, lookupSeries, readSeries, seriesQueued } from "./sonarr";
+import { deriveStatus, STATUS_TTL_MS } from "./status";
+
+/**
+ * The arr seam: the rest of the app learns four verbs and never which app is
+ * being asked, what a lookup term looks like, or what "already added" is called.
+ */
+
+export type { ArrDeps, ArrFailure } from "./client";
+export type { ArrDefaults, ArrChoices } from "./defaults";
+export type { AddResult, LookupResult, TitleSnapshot } from "./radarr";
+export { STATUS_TTL_MS } from "./status";
+export { setupBlock } from "./configured";
+export { listChoices, resolveDefaults, saveStoredDefaults, storedDefaults };
+
+export function lookupTitle(
+  { mediaType, tmdbId, tvdbId }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null },
+  deps: ArrDeps = {},
+): Promise<LookupResult> {
+  return mediaType === "tv" ? lookupSeries({ tmdbId, tvdbId }, deps) : lookupMovie({ tmdbId }, deps);
+}
+
+export function addTitle(
+  {
+    mediaType,
+    tmdbId,
+    tvdbId,
+    draft,
+    defaults,
+  }: {
+    mediaType: MediaType;
+    tmdbId: number;
+    tvdbId?: number | null;
+    draft: Record<string, unknown>;
+    defaults: ArrDefaults;
+  },
+  deps: ArrDeps = {},
+): Promise<AddResult> {
+  return mediaType === "tv"
+    ? addSeries({ tmdbId, tvdbId, draft, defaults, deps })
+    : addMovie({ tmdbId, draft, defaults, deps });
+}
+
+/**
+ * Read the title and the queue together, then say one word.
+ *
+ * Two reads because they are two facts — a title can have a file *and* sit in a
+ * queue behind an upgrade — and because only the queue can honestly say
+ * "downloading". A failed read is a failure; a failed queue read is not, because
+ * the title's own record already answered the question that matters most.
+ */
+export async function readTitleStatus(
+  { mediaType, arrId }: { mediaType: MediaType; arrId: number },
+  deps: ArrDeps = {},
+): Promise<{ ok: true; status: RequestStatus } | { ok: false; failure: ArrFailure }> {
+  const [title, queue] = await Promise.all([
+    mediaType === "tv" ? readSeries(arrId, deps) : readMovie(arrId, deps),
+    mediaType === "tv" ? seriesQueued(arrId, deps) : movieQueued(arrId, deps),
+  ]);
+
+  if (!title.ok) return { ok: false, failure: title.failure };
+  const queued = queue.ok ? queue.queued : false;
+  return { ok: true, status: deriveStatus(title.snapshot, queued) };
+}
+
+/** Which app answers for a media type, as a value the copy module already knows. */
+export function arrTypeFor(mediaType: MediaType) {
+  return integrationFor(mediaType);
+}

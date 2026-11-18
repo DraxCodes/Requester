@@ -1,0 +1,175 @@
+import {
+  arrRequest,
+  asArray,
+  asRecord,
+  isAlreadyAdded,
+  numberField,
+  type ArrDeps,
+  type ArrFailure,
+} from "./client";
+import type { ArrDefaults } from "./defaults";
+import type { AddResult, LookupResult, TitleSnapshot } from "./radarr";
+
+/**
+ * Sonarr, and the one thing it does differently.
+ *
+ * A series is identified by TVDB id in Sonarr's own model, and TMDB ids are what
+ * this app holds. The brief assumed Sonarr could not look a series up by TMDB id
+ * and that the app would need an external-ids call first. Measured on 3.0.10:
+ * `term=tmdb:1399` answers with the right series, so no extra upstream is needed.
+ *
+ * It is not unambiguous, though. `tmdb:82856` returned The Mandalorian first and
+ * an unrelated show second, so when the caller has a tvdbId it is used to pick the
+ * item, and a lineup with no match is refused rather than guessed.
+ */
+
+function seriesDraft(entry: Record<string, unknown>): Record<string, unknown> | null {
+  if (typeof entry.title !== "string" || !entry.title) return null;
+  if (numberField(entry, "tvdbId") === null) return null;
+  return entry;
+}
+
+async function findInLibrary(tvdbId: number, deps: ArrDeps): Promise<{ ok: boolean; arrId: number | null; failure?: ArrFailure }> {
+  const reply = await arrRequest<unknown>("sonarr", `/series?tvdbId=${tvdbId}`, {}, deps);
+  if (!reply.ok) return { ok: false, arrId: null, failure: reply.failure };
+  for (const row of asArray(reply.body) ?? []) {
+    const record = asRecord(row);
+    const id = record ? numberField(record, "id") : null;
+    if (id !== null && id > 0) return { ok: true, arrId: id };
+  }
+  return { ok: true, arrId: null };
+}
+
+export async function lookupSeries(
+  { tmdbId, tvdbId }: { tmdbId: number; tvdbId?: number | null },
+  deps: ArrDeps = {},
+): Promise<LookupResult> {
+  const term = `tmdb:${tmdbId}`;
+  const reply = await arrRequest<unknown>("sonarr", `/series/lookup?term=${encodeURIComponent(term)}`, {}, deps);
+  if (!reply.ok) return { ok: false, failure: reply.failure };
+
+  const rows = (asArray(reply.body) ?? []).flatMap((row) => {
+    const record = asRecord(row);
+    const draft = record ? seriesDraft(record) : null;
+    return draft ? [draft] : [];
+  });
+
+  if (rows.length === 0) return { ok: true, lookup: { kind: "absent" } };
+
+  // Exact when we can be: the cached detail payload carries TMDB's external ids.
+  const chosen = tvdbId ? rows.find((row) => numberField(row, "tvdbId") === tvdbId) : rows[0];
+  if (!chosen) return { ok: false, failure: "notfound" };
+
+  const id = numberField(chosen, "id");
+  if (id !== null && id > 0) return { ok: true, lookup: { kind: "inLibrary", arrId: id } };
+
+  const chosenTvdbId = numberField(chosen, "tvdbId");
+  if (chosenTvdbId !== null) {
+    const library = await findInLibrary(chosenTvdbId, deps);
+    if (!library.ok) return { ok: false, failure: library.failure ?? "unreachable" };
+    if (library.arrId !== null) return { ok: true, lookup: { kind: "inLibrary", arrId: library.arrId } };
+  }
+
+  return { ok: true, lookup: { kind: "new", draft: chosen } };
+}
+
+/**
+ * The POST body.
+ *
+ * The lookup resource already carries the season list with Sonarr's own
+ * monitoring flags, so spreading it keeps whatever the instance considers
+ * monitored. `searchForMissingEpisodes` is what makes the request a request; the
+ * probe ran with it false to leave the user's library untouched, and a product
+ * request that searches nothing is a row and no download.
+ *
+ * `languageProfileId` is sent only when the instance still has language profiles:
+ * Sonarr v4 dropped the concept, and sending a field it no longer knows is a 400.
+ */
+export function seriesAddBody(draft: Record<string, unknown>, defaults: ArrDefaults): Record<string, unknown> {
+  return {
+    ...draft,
+    qualityProfileId: defaults.qualityProfileId,
+    rootFolderPath: defaults.rootFolder,
+    ...(defaults.languageProfileId === null ? {} : { languageProfileId: defaults.languageProfileId }),
+    seasonFolder: true,
+    monitored: true,
+    addOptions: {
+      ignoreEpisodesWithFiles: true,
+      ignoreEpisodesWithoutFiles: false,
+      searchForMissingEpisodes: true,
+    },
+  };
+}
+
+export async function addSeries({
+  tmdbId,
+  tvdbId,
+  draft,
+  defaults,
+  deps = {},
+}: {
+  tmdbId: number;
+  tvdbId?: number | null;
+  draft: Record<string, unknown>;
+  defaults: ArrDefaults;
+  deps?: ArrDeps;
+}): Promise<AddResult> {
+  const reply = await arrRequest<unknown>("sonarr", "/series", { method: "POST", body: seriesAddBody(draft, defaults) }, deps);
+
+  if (reply.ok) {
+    const record = asRecord(reply.body);
+    const arrId = record ? numberField(record, "id") : null;
+    if (arrId === null) return { ok: false, failure: "rejected" };
+    return { ok: true, arrId, already: false };
+  }
+
+  if (isAlreadyAdded(reply.body)) {
+    const resolvedTvdbId = numberField(draft, "tvdbId") ?? tvdbId ?? null;
+    const library = resolvedTvdbId === null ? null : await findInLibrary(resolvedTvdbId, deps);
+    if (library?.ok && library.arrId !== null) return { ok: true, arrId: library.arrId, already: true };
+  }
+
+  // A series that is already there and cannot be re-found is still not a failure
+  // the person can act on; the lookup below will find it on the next refresh.
+  void tmdbId;
+  return { ok: false, failure: reply.failure };
+}
+
+/**
+ * A series is "ready" only when every episode it knows about has a file.
+ *
+ * `statistics` is null on some reads (measured: present on the POST response,
+ * null on a `?tvdbId=` list read), so a missing block is "no files yet", never a
+ * crash and never "ready".
+ */
+export async function readSeries(arrId: number, deps: ArrDeps = {}): Promise<
+  { ok: true; snapshot: TitleSnapshot } | { ok: false; failure: ArrFailure }
+> {
+  const reply = await arrRequest<unknown>("sonarr", `/series/${arrId}`, {}, deps);
+  if (!reply.ok) return { ok: false, failure: reply.failure };
+  const record = asRecord(reply.body);
+  if (!record) return { ok: false, failure: "rejected" };
+
+  const statistics = asRecord(record.statistics);
+  const episodesWithFiles = statistics ? numberField(statistics, "episodeFileCount") ?? 0 : 0;
+  const totalEpisodes = statistics ? numberField(statistics, "totalEpisodeCount") ?? 0 : 0;
+  const complete = totalEpisodes > 0 && episodesWithFiles >= totalEpisodes;
+
+  return { ok: true, snapshot: { inLibrary: true, hasFile: complete } };
+}
+
+export async function seriesQueued(
+  arrId: number,
+  deps: ArrDeps = {},
+): Promise<{ ok: true; queued: boolean } | { ok: false; failure: ArrFailure }> {
+  const reply = await arrRequest<unknown>(
+    "sonarr",
+    `/queue?page=1&pageSize=10&includeSeries=true&seriesIds=${arrId}`,
+    {},
+    deps,
+  );
+  if (!reply.ok) return { ok: false, failure: reply.failure };
+  const record = asRecord(reply.body);
+  const total = record ? numberField(record, "totalRecords") : null;
+  return { ok: true, queued: (total ?? 0) > 0 };
+}

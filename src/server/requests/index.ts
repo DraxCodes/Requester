@@ -1,0 +1,228 @@
+import { eq } from "drizzle-orm";
+import { user } from "@/server/db/schema";
+import { getDb } from "@/server/db";
+import type { SessionUser } from "@/server/auth/session";
+import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
+import type { RequestFailure, RequestStatus } from "@/lib/request-copy";
+import { integrationFor } from "@/lib/request-copy";
+import {
+  addTitle,
+  lookupTitle,
+  readTitleStatus,
+  resolveDefaults,
+  setupBlock,
+  STATUS_TTL_MS,
+  type ArrDeps,
+} from "@/server/arr";
+import { listRequestRows, readRequest, recordRequest, recordStatus, type RequestRow } from "./store";
+
+/**
+ * The requests seam.
+ *
+ * `getRequestState` and `listRequests` never open a socket — a page render must
+ * not wait on arr, which is the whole reason the row exists. `createRequest` is
+ * the only path that writes, and it is reachable only through the one route.
+ */
+
+export type RequestState = {
+  /** `none` is the absence of a row: nothing has been asked for this title. */
+  status: RequestStatus | "none";
+  checkedAt: Date | null;
+  /** The last read of arr failed. The word is the last one arr proved. */
+  stale: boolean;
+  /** Why the last attempt failed, as an id the copy module turns into a sentence. */
+  failure: RequestFailure | null;
+  /** Why a request cannot be honoured right now — decided from SQLite, never a socket. */
+  blocked: "unconfigured" | "unset" | null;
+};
+
+export type RequestListItem = RequestState & {
+  id: string;
+  mediaType: MediaType;
+  tmdbId: number;
+  title: string | null;
+  year: number | null;
+  posterPath: string | null;
+  requestedBy: string | null;
+  createdAt: Date;
+};
+
+function stateFor(row: RequestRow | null, blocked: "unconfigured" | "unset" | null): RequestState {
+  if (!row) {
+    return { status: "none", checkedAt: null, stale: false, failure: null, blocked };
+  }
+  return {
+    status: row.status,
+    checkedAt: row.statusCheckedAt,
+    stale: row.statusStale,
+    failure: (row.lastError as RequestFailure | null) ?? null,
+    blocked: null,
+  };
+}
+
+/** SQLite only. Safe to call while a server component renders. */
+export function getRequestState(mediaType: MediaType, tmdbId: number): RequestState {
+  const row = readRequest(mediaType, tmdbId);
+  return stateFor(row, row ? null : setupBlock(mediaType));
+}
+
+/**
+ * Ask arr again, unless the last answer is younger than the TTL.
+ *
+ * The TTL lives here, on the server, and not on the client: a browser that loops
+ * this endpoint hits SQLite and gets the same word, and arr is asked at most once
+ * per minute per title no matter how many people or tabs are looking. The attempt
+ * time is stamped on failure too, which is what stops a dead arr being retried on
+ * every render.
+ */
+export async function refreshRequest(
+  { mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number },
+  deps: ArrDeps = {},
+): Promise<RequestState> {
+  const row = readRequest(mediaType, tmdbId);
+  if (!row) return stateFor(null, setupBlock(mediaType));
+
+  const last = row.statusCheckedAt?.getTime() ?? 0;
+  const now = deps.now?.() ?? Date.now();
+  if (row.arrId === null || now - last < STATUS_TTL_MS) {
+    return stateFor(row, null);
+  }
+
+  const result = await readTitleStatus({ mediaType, arrId: row.arrId }, deps);
+  if (result.ok) {
+    recordStatus({ id: row.id, status: result.status, checkedAt: new Date(now), stale: false, lastError: null });
+  } else {
+    recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: result.failure });
+  }
+
+  return stateFor(readRequest(mediaType, tmdbId), null);
+}
+
+/**
+ * Turn a tap into a row, or into a sentence saying why not.
+ *
+ * Order matters and each step is a fact: can this app honour a request at all
+ * (SQLite), does the library already have it (a query), does arr know the title
+ * (a lookup), and did the add land (a 201, or a duplicate 400 read as "already").
+ * The row is written only after a definite answer, so a crash cannot strand a
+ * request in a state nobody can resolve.
+ */
+export async function createRequest(
+  { mediaType, tmdbId, tvdbId }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null },
+  actor: SessionUser | null,
+  deps: ArrDeps = {},
+): Promise<RequestState> {
+  const blocked = setupBlock(mediaType);
+  if (blocked) return stateFor(readRequest(mediaType, tmdbId), blocked);
+
+  const type = integrationFor(mediaType);
+  const defaults = await resolveDefaults(type, deps);
+  if (!defaults) return stateFor(readRequest(mediaType, tmdbId), "unset");
+
+  const lookup = await lookupTitle({ mediaType, tmdbId, tvdbId }, deps);
+  if (!lookup.ok) return failRequest({ mediaType, tmdbId, actor, failure: lookup.failure, deps });
+
+  if (lookup.lookup.kind === "absent") {
+    return failRequest({ mediaType, tmdbId, actor, failure: "notfound", deps });
+  }
+
+  if (lookup.lookup.kind === "inLibrary") {
+    // Already there. Adopt it and read its state now, so a film someone owns
+    // before asking reads "Ready to watch" rather than a promise to fetch it.
+    recordRequest({
+      mediaType,
+      tmdbId,
+      arrId: lookup.lookup.arrId,
+      status: "requested",
+      requestedBy: actor?.id ?? null,
+      checkedAt: null,
+    });
+    return refreshRequest({ mediaType, tmdbId }, deps);
+  }
+
+  const added = await addTitle(
+    { mediaType, tmdbId, tvdbId, draft: lookup.lookup.draft, defaults },
+    deps,
+  );
+
+  if (!added.ok) return failRequest({ mediaType, tmdbId, actor, failure: added.failure, deps });
+
+  recordRequest({
+    mediaType,
+    tmdbId,
+    arrId: added.arrId,
+    status: "requested",
+    requestedBy: actor?.id ?? null,
+    checkedAt: new Date(deps.now?.() ?? Date.now()),
+  });
+
+  return stateFor(readRequest(mediaType, tmdbId), null);
+}
+
+/**
+ * Record a failure without inventing a row that claims progress.
+ *
+ * If there is no row yet there is nothing to own: the person reads the sentence
+ * on the title page and can try again. If a row exists its `arrId` and word are
+ * left alone — a failed *refresh* is not evidence that a request stopped.
+ */
+function failRequest({
+  mediaType,
+  tmdbId,
+  actor,
+  failure,
+  deps,
+}: {
+  mediaType: MediaType;
+  tmdbId: number;
+  actor: SessionUser | null;
+  failure: RequestFailure;
+  deps: ArrDeps;
+}): RequestState {
+  const existing = readRequest(mediaType, tmdbId);
+  const now = new Date(deps.now?.() ?? Date.now());
+
+  if (existing) {
+    recordStatus({
+      id: existing.id,
+      ...(existing.arrId === null ? { status: "failed" as const } : {}),
+      checkedAt: now,
+      stale: true,
+      lastError: failure,
+    });
+    void actor;
+    return stateFor(readRequest(mediaType, tmdbId), null);
+  }
+
+  return { status: "none", checkedAt: null, stale: true, failure, blocked: null };
+}
+
+/**
+ * Every request, newest first, resolved from SQLite alone.
+ *
+ * The title comes from lane 1's cache by `(tmdbId, mediaType)`; a title that was
+ * never cached renders the same initial-letter box the title page uses. The list
+ * deliberately does not refresh any row: twenty rows would be twenty arr calls,
+ * and the chip on a title page is where freshness is worth a socket.
+ */
+export function listRequests(): RequestListItem[] {
+  const db = getDb();
+  return listRequestRows().map((row) => {
+    const cached: ShelfTitle | null = readCachedTitle(row.mediaType, row.tmdbId);
+    const requestedBy = row.requestedBy
+      ? (db.select().from(user).where(eq(user.id, row.requestedBy)).get()?.name ?? null)
+      : null;
+
+    return {
+      ...stateFor(row, null),
+      id: row.id,
+      mediaType: row.mediaType,
+      tmdbId: row.tmdbId,
+      title: cached?.title ?? null,
+      year: cached?.year ?? null,
+      posterPath: cached?.posterPath ?? null,
+      requestedBy: requestedBy ? (requestedBy.trim().split(/\s+/)[0] ?? null) : null,
+      createdAt: row.createdAt,
+    };
+  });
+}

@@ -1,0 +1,506 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { getDb } from "@/server/db";
+import { integration, mediaCache, request, user } from "@/server/db/schema";
+import { saveIntegration } from "@/server/settings";
+import { saveStoredDefaults } from "@/server/arr";
+import { createRequest, getRequestState, listRequests, refreshRequest } from "@/server/requests";
+import { STATUS_TTL_MS } from "@/server/arr";
+
+/**
+ * Lane 2's evidence, at the seam where it can be deterministic.
+ *
+ * Every test injects a `fetch`, so no port is opened and each branch is
+ * reachable on purpose — including the ones the live probe found by accident
+ * (an empty lookup is a 200 with `[]`, a duplicate add is a 400 whose body is an
+ * array of validators, and `id: 0` is how "not in the library" is spelled).
+ */
+
+const ARR_KEY = "radarr-key-1234567890abcd";
+const SONARR_KEY = "sonarr-key-1234567890abcd";
+const BOTH_BASES = { radarr: "http://radarr.test:7878", sonarr: "http://sonarr.test:8989" };
+
+type Reply = { status: number; body: unknown };
+type Handler = (url: URL, init: RequestInit) => Reply;
+type Routes = Record<string, Handler>;
+
+/** `METHOD /api/v3/path` → a reply. An unhandled path is a 404, which arr never sends by accident. */
+function stub(routes: Routes) {
+  const calls: string[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === "string" ? input : String(input));
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${url.pathname}${url.search}`);
+    const handler = routes[`${method} ${url.pathname}`];
+    if (!handler) return new Response(JSON.stringify({ message: "not found" }), { status: 404 });
+    const reply = handler(url, init);
+    return new Response(JSON.stringify(reply.body), {
+      status: reply.status,
+      headers: { "content-type": "application/json" },
+    });
+  }) as typeof fetch;
+  return { fetchImpl, calls };
+}
+
+const unreachable = (async () => {
+  throw new TypeError("fetch failed");
+}) as typeof fetch;
+
+function configureRadarr() {
+  saveIntegration({ type: "radarr", label: "Radarr", baseUrl: BOTH_BASES.radarr, secret: ARR_KEY });
+  saveStoredDefaults("radarr", { qualityProfileId: 7, rootFolder: "/storage/Movies" });
+}
+
+function configureSonarr() {
+  saveIntegration({ type: "sonarr", label: "Sonarr", baseUrl: BOTH_BASES.sonarr, secret: SONARR_KEY });
+  saveStoredDefaults("sonarr", { qualityProfileId: 4, rootFolder: "/storage/TvShows" });
+}
+
+function cacheTitle(tmdbId: number, mediaType: "movie" | "tv", title: string) {
+  getDb()
+    .insert(mediaCache)
+    .values({
+      tmdbId,
+      mediaType,
+      payload: JSON.stringify({
+        tmdbId,
+        mediaType,
+        title,
+        overview: "",
+        posterPath: "/poster.jpg",
+        backdropPath: null,
+        year: 1999,
+        voteAverage: 8.1,
+      }),
+      fetchedAt: new Date(),
+    })
+    .run();
+}
+
+const MOVIE_DRAFT = {
+  id: 0,
+  tmdbId: 603,
+  title: "The Matrix",
+  year: 1999,
+  titleSlug: "the-matrix-603",
+  images: [],
+  genres: [],
+};
+
+const SERIES_LOOKUP_ENTRY = {
+  id: 0,
+  title: "Game of Thrones",
+  tvdbId: 121361,
+  year: 2011,
+  seasons: [
+    { seasonNumber: 0, monitored: false },
+    { seasonNumber: 1, monitored: true },
+  ],
+};
+
+beforeEach(() => {
+  const db = getDb();
+  db.delete(request).run();
+  db.delete(integration).run();
+  db.delete(mediaCache).run();
+  db.delete(user).run();
+});
+
+describe("a title the library already has", () => {
+  it("adopts the library id and never posts", async () => {
+    configureRadarr();
+    const { fetchImpl, calls } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 1330, tmdbId: 603, hasFile: false }] }),
+      "GET /api/v3/movie/1330": () => ({ status: 200, body: { id: 1330, hasFile: false } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    const state = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+    expect(state.status).toBe("requested");
+    expect(getDb().select().from(request).all()).toHaveLength(1);
+    expect(getDb().select().from(request).get()?.arrId).toBe(1330);
+  });
+
+  it("reads a film with a file as ready the moment it is adopted", async () => {
+    configureRadarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 12, tmdbId: 603, hasFile: true }] }),
+      "GET /api/v3/movie/12": () => ({ status: 200, body: { id: 12, hasFile: true } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    const state = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+    expect(state.status).toBe("ready");
+  });
+});
+
+describe("a title the library does not have", () => {
+  it("looks it up, adds it, and asks arr to search", async () => {
+    configureRadarr();
+    let posted: Record<string, unknown> | null = null;
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": (_url, init) => {
+        posted = JSON.parse(String(init.body));
+        return { status: 201, body: { ...MOVIE_DRAFT, id: 1331 } };
+      },
+    });
+
+    const state = await createRequest({ mediaType: "movie", tmdbId: 603 }, { id: "u1", name: "Alexandra Whitmore", email: "a@b.test", role: "admin" }, { fetchImpl });
+
+    expect(state.status).toBe("requested");
+    expect(posted).not.toBeNull();
+    expect(posted).toMatchObject({
+      tmdbId: 603,
+      qualityProfileId: 7,
+      rootFolderPath: "/storage/Movies",
+      monitored: true,
+      addOptions: { searchForMovie: true, monitor: "movieOnly" },
+    });
+    const row = getDb().select().from(request).get();
+    expect(row?.arrId).toBe(1331);
+    expect(row?.requestedBy).toBe("u1");
+  });
+
+  it("reads a duplicate 400 as success and adopts the existing id", async () => {
+    configureRadarr();
+    let libraryReads = 0;
+    const { fetchImpl, calls } = stub({
+      "GET /api/v3/movie": () => {
+        libraryReads += 1;
+        // Absent on the first look (which is what made the app post), present
+        // afterwards — exactly the shape of a race between two taps.
+        return { status: 200, body: libraryReads === 1 ? [] : [{ id: 1331, tmdbId: 603, hasFile: false }] };
+      },
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({
+        status: 400,
+        body: [{ propertyName: "TmdbId", errorMessage: "This movie has already been added", errorCode: "MovieExistsValidator" }],
+      }),
+      "GET /api/v3/movie/1331": () => ({ status: 200, body: { id: 1331, hasFile: false } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    const state = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+
+    expect(calls.filter((call) => call.startsWith("POST"))).toHaveLength(1);
+    expect(state.failure).toBeNull();
+    expect(state.status).toBe("requested");
+    expect(getDb().select().from(request).get()?.arrId).toBe(1331);
+    expect(getDb().select().from(request).all()).toHaveLength(1);
+  });
+
+  it("says the title is unknown rather than inventing a request", async () => {
+    configureRadarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [] }),
+    });
+
+    const state = await createRequest({ mediaType: "movie", tmdbId: 999999 }, null, { fetchImpl });
+
+    expect(state).toMatchObject({ status: "none", failure: "notfound" });
+    expect(getDb().select().from(request).all()).toHaveLength(0);
+  });
+
+  it("reuses a failed row on retry, ending with one row and one arr record", async () => {
+    configureRadarr();
+    let attempt = 0;
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => {
+        attempt += 1;
+        return attempt === 1
+          ? { status: 500, body: { message: "boom" } }
+          : { status: 201, body: { ...MOVIE_DRAFT, id: 1332 } };
+      },
+      "GET /api/v3/movie/1332": () => ({ status: 200, body: { id: 1332, hasFile: false } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    const first = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+    expect(first.failure).not.toBeNull();
+
+    const second = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+    expect(second.failure).toBeNull();
+    expect(getDb().select().from(request).all()).toHaveLength(1);
+    expect(getDb().select().from(request).get()?.arrId).toBe(1332);
+  });
+});
+
+describe("the three words", () => {
+  it("says On its way when arr has no file and no queue row", async () => {
+    configureRadarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 5 } }),
+    });
+
+    const state = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+    expect(state.status).toBe("requested");
+  });
+
+  it("says Downloading only when the queue proves it", async () => {
+    configureRadarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 6 } }),
+      "GET /api/v3/movie/6": () => ({ status: 200, body: { id: 6, hasFile: false } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 1, records: [{ movieId: 6, status: "downloading" }] } }),
+    });
+
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+    const state = await refreshRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 });
+    expect(state.status).toBe("downloading");
+  });
+
+  it("lets a file outrank a queue row that has not drained", async () => {
+    configureRadarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 7 } }),
+      "GET /api/v3/movie/7": () => ({ status: 200, body: { id: 7, hasFile: true } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 1 } }),
+    });
+
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+    const state = await refreshRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 });
+    expect(state.status).toBe("ready");
+  });
+
+  it("keeps a half-downloaded series at On its way, never ready", async () => {
+    configureSonarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/series/lookup": () => ({ status: 200, body: [SERIES_LOOKUP_ENTRY] }),
+      "GET /api/v3/series": () => ({ status: 200, body: [] }),
+      "GET /api/v3/languageprofile": () => ({ status: 200, body: [{ id: 1, name: "English" }] }),
+      "POST /api/v3/series": () => ({ status: 201, body: { ...SERIES_LOOKUP_ENTRY, id: 175 } }),
+      "GET /api/v3/series/175": () => ({
+        status: 200,
+        body: { id: 175, statistics: { episodeFileCount: 1, totalEpisodeCount: 73 } },
+      }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    await createRequest({ mediaType: "tv", tmdbId: 1399, tvdbId: 121361 }, null, { fetchImpl });
+    const state = await refreshRequest({ mediaType: "tv", tmdbId: 1399 }, { fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 });
+    expect(state.status).toBe("requested");
+  });
+
+  it("calls a series ready only when every episode has a file", async () => {
+    configureSonarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/series/lookup": () => ({ status: 200, body: [SERIES_LOOKUP_ENTRY] }),
+      "GET /api/v3/series": () => ({ status: 200, body: [] }),
+      "GET /api/v3/languageprofile": () => ({ status: 200, body: [{ id: 1, name: "English" }] }),
+      "POST /api/v3/series": () => ({ status: 201, body: { ...SERIES_LOOKUP_ENTRY, id: 175 } }),
+      "GET /api/v3/series/175": () => ({
+        status: 200,
+        body: { id: 175, statistics: { episodeFileCount: 73, totalEpisodeCount: 73 } },
+      }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    await createRequest({ mediaType: "tv", tmdbId: 1399, tvdbId: 121361 }, null, { fetchImpl });
+    const state = await refreshRequest({ mediaType: "tv", tmdbId: 1399 }, { fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 });
+    expect(state.status).toBe("ready");
+  });
+});
+
+describe("the Sonarr ambiguity", () => {
+  const WRONG_FIRST = [
+    { id: 0, title: "The Mandalorian", tvdbId: 361753, seasons: [] },
+    { id: 0, title: "Ninja Nonsense", tvdbId: 82856, seasons: [] },
+  ];
+
+  it("picks the item whose tvdbId matches, not the first one", async () => {
+    configureSonarr();
+    let posted: Record<string, unknown> | null = null;
+    const { fetchImpl } = stub({
+      "GET /api/v3/series/lookup": () => ({ status: 200, body: WRONG_FIRST }),
+      // The Mandalorian's true id is the second entry's tvdbId, so this asserts
+      // the match rather than the order.
+      "GET /api/v3/series": () => ({ status: 200, body: [] }),
+      "GET /api/v3/languageprofile": () => ({ status: 200, body: [] }),
+      "POST /api/v3/series": (_url, init) => {
+        posted = JSON.parse(String(init.body));
+        return { status: 201, body: { ...WRONG_FIRST[1], id: 900 } };
+      },
+    });
+
+    await createRequest({ mediaType: "tv", tmdbId: 82856, tvdbId: 82856 }, null, { fetchImpl });
+    expect(posted).toMatchObject({ title: "Ninja Nonsense", tvdbId: 82856 });
+  });
+
+  it("falls back to the first result when the cache has no external ids", async () => {
+    configureSonarr();
+    let posted: Record<string, unknown> | null = null;
+    const { fetchImpl } = stub({
+      "GET /api/v3/series/lookup": () => ({ status: 200, body: WRONG_FIRST }),
+      "GET /api/v3/series": () => ({ status: 200, body: [] }),
+      "GET /api/v3/languageprofile": () => ({ status: 200, body: [] }),
+      "POST /api/v3/series": (_url, init) => {
+        posted = JSON.parse(String(init.body));
+        return { status: 201, body: { ...WRONG_FIRST[0], id: 901 } };
+      },
+    });
+
+    await createRequest({ mediaType: "tv", tmdbId: 82856, tvdbId: null }, null, { fetchImpl });
+    expect(posted).toMatchObject({ title: "The Mandalorian" });
+  });
+
+  it("refuses rather than guesses when a tvdbId is known and nothing matches it", async () => {
+    configureSonarr();
+    const { fetchImpl, calls } = stub({
+      "GET /api/v3/series/lookup": () => ({
+        status: 200,
+        body: [{ id: 0, title: "Something Else", tvdbId: 42, seasons: [] }],
+      }),
+    });
+
+    const state = await createRequest({ mediaType: "tv", tmdbId: 82856, tvdbId: 82856 }, null, { fetchImpl });
+    expect(state.failure).toBe("notfound");
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+  });
+});
+
+describe("the TTL and a dead arr", () => {
+  it("answers a fresh word without opening a socket", async () => {
+    configureRadarr();
+    const first = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 8 } }),
+    });
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const second = stub({});
+    const state = await refreshRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: second.fetchImpl });
+    expect(second.calls).toHaveLength(0);
+    expect(state.status).toBe("requested");
+  });
+
+  it("keeps the stored word when arr cannot be reached, and stamps the attempt", async () => {
+    configureRadarr();
+    const first = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 9 } }),
+    });
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const later = Date.now() + STATUS_TTL_MS + 1;
+    const state = await refreshRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: unreachable, now: () => later });
+
+    expect(state.status).toBe("requested");
+    expect(state.stale).toBe(true);
+    expect(state.failure).toBe("unreachable");
+    // SQLite timestamps land on the second (the column stores whole seconds), so
+    // the attempt is asserted to the second rather than to the millisecond.
+    expect(Math.floor((state.checkedAt?.getTime() ?? 0) / 1000)).toBe(Math.floor(later / 1000));
+  });
+
+  it("does not retry a dead arr within the TTL", async () => {
+    configureRadarr();
+    const first = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 10 } }),
+    });
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const later = Date.now() + STATUS_TTL_MS + 1;
+    await refreshRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: unreachable, now: () => later });
+
+    const second = stub({});
+    await refreshRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: second.fetchImpl, now: () => later + 1_000 });
+    expect(second.calls).toHaveLength(0);
+  });
+});
+
+describe("setup is a designed state", () => {
+  it("says unconfigured when no integration row exists", () => {
+    const state = getRequestState("movie", 603);
+    expect(state).toMatchObject({ status: "none", blocked: "unconfigured" });
+  });
+
+  it("says unset when the row exists but no profile was chosen", () => {
+    saveIntegration({ type: "radarr", label: "Radarr", baseUrl: BOTH_BASES.radarr, secret: ARR_KEY });
+    expect(getRequestState("movie", 603).blocked).toBe("unset");
+  });
+
+  it("opens no socket when it is blocked", async () => {
+    const { fetchImpl, calls } = stub({});
+    const state = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl });
+    expect(state.blocked).toBe("unconfigured");
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("the list", () => {
+  it("resolves a name and a cached title from SQLite, with no arr call", async () => {
+    const now = new Date();
+    getDb()
+      .insert(user)
+      .values({ id: "u1", name: "Alexandra Whitmore", email: "a@b.test", createdAt: now, updatedAt: now })
+      .run();
+    cacheTitle(603, "movie", "The Matrix");
+    getDb()
+      .insert(request)
+      .values({
+        id: "r1",
+        mediaType: "movie",
+        tmdbId: 603,
+        arrId: 1331,
+        status: "downloading",
+        statusCheckedAt: now,
+        statusStale: false,
+        lastError: null,
+        requestedBy: "u1",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const { fetchImpl, calls } = stub({});
+    const items = listRequests();
+
+    expect(calls).toHaveLength(0);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      mediaType: "movie",
+      tmdbId: 603,
+      status: "downloading",
+      title: "The Matrix",
+      year: 1999,
+      posterPath: "/poster.jpg",
+      requestedBy: "Alexandra",
+    });
+    void fetchImpl;
+  });
+
+  it("renders a row whose title was never cached, without inventing one", () => {
+    const now = new Date();
+    getDb()
+      .insert(request)
+      .values({
+        id: "r2",
+        mediaType: "tv",
+        tmdbId: 1399,
+        arrId: 175,
+        status: "requested",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const items = listRequests();
+    expect(items[0]).toMatchObject({ title: null, posterPath: null, requestedBy: null });
+  });
+});

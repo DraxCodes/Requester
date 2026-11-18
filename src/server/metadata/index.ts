@@ -161,6 +161,17 @@ export async function searchTitles({
   }
 }
 
+/**
+ * One cached title, card fields only, or null.
+ *
+ * Lane 2's list resolves a row's title and poster from here rather than reading
+ * `media_cache` itself: the payload shape belongs to this seam, and a second
+ * reader of that JSON would be a second place to break it.
+ */
+export function readCachedTitle(mediaType: MediaType, tmdbId: number): ShelfTitle | null {
+  return readTitle(mediaType, tmdbId)?.title ?? null;
+}
+
 function hasDetailPayload(title: ShelfTitle): boolean {
   return (
     title.genres !== undefined ||

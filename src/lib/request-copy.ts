@@ -1,0 +1,97 @@
+import { integrationLabel, type IntegrationType } from "@/lib/integration";
+
+/**
+ * Every word this lane says to a person, in one place.
+ *
+ * Two surfaces show the same request — the chip on a title page and the row on
+ * `/requests` — and the council's shape seat named the cost of letting each
+ * write its own sentence: the same failure would be described two ways and
+ * drift. This module is the only writer, and it lives in `lib` so a client
+ * component can import it without pulling `getDb` into the browser bundle.
+ *
+ * The voice is the spec's: plain second person, present tense, no "successfully",
+ * no "oops", no "API", no status code on a surface a person reads.
+ */
+
+export type RequestStatus = "requested" | "downloading" | "ready" | "failed";
+
+/** Why a request could not be honoured, or why the last refresh failed. */
+export type RequestFailure =
+  | "unconfigured"
+  | "unset"
+  | "unreachable"
+  | "refused"
+  | "rejected"
+  | "notfound";
+
+/** The chip's five labels. `none` is the absence of a row: nothing asked yet. */
+export function requestLabel(status: RequestStatus | "none"): string {
+  switch (status) {
+    case "none":
+      return "Ask for it";
+    case "requested":
+      return "On its way";
+    case "downloading":
+      return "Downloading";
+    case "ready":
+      return "Ready to watch";
+    case "failed":
+      return "Try again";
+  }
+}
+
+/** In place, same width: the busy word is never a spinner somewhere else. */
+export const REQUEST_BUSY_LABEL = "Asking…";
+
+/** The one line under an inert chip that says how fresh its word is. */
+export function checkedLabel(checkedAt: Date | null, stale: boolean, now: number = Date.now()): string | null {
+  if (!checkedAt) return null;
+  if (stale) return "Showing what we knew earlier — the server didn’t answer just now.";
+  const minutes = Math.floor((now - checkedAt.getTime()) / 60_000);
+  if (minutes < 1) return null;
+  if (minutes < 60) return `Checked ${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `Checked ${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  return `Checked ${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+/**
+ * One sentence per failure, naming the app the person's admin configured.
+ *
+ * The two "ask your admin" cases are deliberately different lengths: the admin
+ * reads an instruction, everyone else reads a request. Neither blames the person
+ * who tapped.
+ */
+export function failureSentence(
+  failure: RequestFailure | null,
+  type: IntegrationType,
+  { isAdmin }: { isAdmin: boolean },
+): string | null {
+  if (!failure) return null;
+  const name = integrationLabel(type);
+
+  switch (failure) {
+    case "unconfigured":
+      return isAdmin
+        ? `Add ${name} in Settings, then try again.`
+        : `${name} isn’t connected. Ask your admin to add it in Settings.`;
+    case "unset":
+      return isAdmin
+        ? `Choose a quality profile and folder on Requests, then try again.`
+        : "Requests need one setup step. Ask your admin to finish request setup.";
+    case "unreachable":
+      return `Couldn’t reach ${name}. Is it running and on the same network?`;
+    case "refused":
+      return `${name} rejected the API key. Copy it again from ${name} → Settings → General.`;
+    case "notfound":
+      return `${name} couldn’t find that title. Try again later, or search for it in ${name} itself.`;
+    case "rejected":
+      return `${name} wouldn’t accept that request. Check its own queue for details.`;
+  }
+}
+
+/** Which arr answers for a media type. One line, because two would drift. */
+export function integrationFor(mediaType: "movie" | "tv"): IntegrationType {
+  return mediaType === "tv" ? "sonarr" : "radarr";
+}
