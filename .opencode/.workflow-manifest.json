@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "base": "drax-ai-workflow",
-  "version": "0.5.2",
-  "commit": "bcc9295",
-  "installedAt": "2026-11-18T04:31:16.234Z",
+  "version": "0.5.3",
+  "commit": "f1459b3",
+  "installedAt": "2026-11-18T23:44:12.886Z",
   "files": {
     ".opencode/agents/plan-architect.md": "sha256:93e2db8627c5ac13e3ec29043e7d186f271e81e599c037a43c47d9488a20d1bb",
     ".opencode/agents/quality-gatekeeper.md": "sha256:dfd6109aac01af2ce694286b2dd60ef98b6481536926f3d011b68459cc4bba3c",
@@ -20,7 +20,7 @@
     ".opencode/packs/engineering/pack.json": "sha256:b49ea888bfea4e0f6f474fe3f60afe4bd89d31a60b20f091fdb781a66b9d8f3f",
     ".opencode/packs/engineering/README.md": "sha256:8ed62312dceb1305e3a09fd096ada3c23009791791846f5f18e187e7f83c2528",
     ".opencode/skills/context-engineering/SKILL.md": "sha256:5ee2929d3aded01587aa24fc9907693c8820f87f807ea0c52a263af718b62d0b",
-    ".opencode/skills/council/SKILL.md": "sha256:62d9705bdb5139af0e60f4c420246b7f625fad60f4a2d0a3cfe81149f2b05161",
+    ".opencode/skills/council/SKILL.md": "sha256:c4f99f9fd47f26f5b5a354c7e068c9c772a0769938c8f6eb2bb3b31a329656a8",
     ".opencode/skills/find-skills/SKILL.md": "sha256:1e25911003b2483fcb9b3cd083251133edde9168bf9cc396c65d759b02ad9b7f",
     ".opencode/skills/grilling/SKILL.md": "sha256:0bea269b768b36133c119373d829beedbdfd89a8d970033c1bb7b573db25d904",
     ".opencode/skills/handoff/SKILL.md": "sha256:7e039e6838c7854147c5036fbeed88e50f5f925585fd5b5abd7a6f2bce64ad4b",
@@ -50,7 +50,7 @@
     ".github/agents/quality-gatekeeper.agent.md": "sha256:169d300f9e9bea8127e906c398c1c4c7adc836fc2374c18ee21afebf010960f9",
     ".github/agents/security-auditor.agent.md": "sha256:4b5bed1ceecef18bcc46b4ff09dd4944c0e916da160dc57400d05fbede6f3acc",
     ".github/skills/context-engineering/SKILL.md": "sha256:c3dcf40e5ee67bab125c6532612fd02eb5a6868bb0543fad524bb491c7ab7009",
-    ".github/skills/council/SKILL.md": "sha256:b5015db29ad9ce1305e030a84ef871181457eabc1b0fe9ee0a5ec670c6eb9f9f",
+    ".github/skills/council/SKILL.md": "sha256:d06f79dac26139781bc35e9bdf8d1d80f97659512098aacaa69d9c212e043578",
     ".github/skills/find-skills/SKILL.md": "sha256:3e36140ca4bc2df18e86499db6ab0e293ec9797519898ee4f60e5ab885eaeee8",
     ".github/skills/grill-me/SKILL.md": "sha256:2a5af6030ee137453ef4b814844a0ab2b3b9e6ed7024ec2f266c17d9c987be63",
     ".github/skills/grilling/SKILL.md": "sha256:bb6db7ae2eb73979ca4670dfb1dfbaf5f51720433a48ce97d5e5ed3582dd10a4",
@@ -67,7 +67,7 @@
     ".github/skills/workflow-base/references/seam.md": "sha256:bdb71babb84a0f2f140d7bfaa52a5d3d85df0c46ba2b1fa5ff07386d6711943d",
     ".github/skills/workflow-base/SKILL.md": "sha256:5509872d61b9617aa079adb320e4a8f65afb2b0fdbcd44b7b404bbf609a01dee"
   },
-  "agentsBlockHash": "sha256:8baf0684e861bffa4a9eea7f9c9d3176c5ae89f2929a9b0c7b4bc59fb0cd89a6",
+  "agentsBlockHash": "sha256:a75b23f841d53312b724152bce1f8c40ce47a064b06c3ac4d39e66c2b0c904a4",
   "packs": [
     "engineering"
   ]
