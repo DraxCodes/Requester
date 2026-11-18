@@ -72,7 +72,7 @@ state before seeding fixtures, so a live credential would break its first assert
 had to be its own run. Both halves are now closed in
 [docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md): a real compose stack on `:3010`,
 setup through the container's own form, the key saved through `/settings`, and 11/11 assertions
-including 20 posters from TMDB trending and 0 fixture titles.
+including 20 posters from TMDB trending, 19 of them confirmed non-fixture titles.
 
 ## Comments
 
@@ -120,19 +120,18 @@ clean · `base check .` clean (61 files) · `base doctor .` no errors.
 
 A TMDB v4 read access token was entered through the Settings screen on a real compose stack (the
 `compose.yaml` service on host port 3010 with a throwaway volume, so `:3000` and the host database
-were untouched). The wall then rendered that day's `/trending/all/week`: **20 posters, 20/20 loaded
-through `/api/img`, 19 non-fixture titles**, `shelf` and 20 `media_cache` rows written, the
-credential 361 bytes of ciphertext in `app_setting`, and no plaintext in the database file or its
-WAL. 11/11 assertions, recorded in [docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md)
-with three screenshots.
+were untouched during the run). The wall then rendered that day's `/trending/all/week`:
+**20 posters, 20/20 loaded through `/api/img`, 0 of them from `SHELF_FIXTURES`**, `shelf` and 20
+`media_cache` rows written, the credential 361 bytes of ciphertext in `app_setting`, and no
+plaintext in the database file, its WAL or the container log. 12/12 assertions from
+[scripts/live-tmdb.mjs](../../scripts/live-tmdb.mjs), with the run log, three screenshots and the
+container posture all recorded in [docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md).
 
-The same pass paid the metadata half on the live dev instance, so the view on `:3001` now carries a
-real TMDB shelf rather than an empty state.
+Separately, and not part of that evidence set: the live dev view on `:3001` was given the same
+credential through the same Settings form, so it now carries a real TMDB shelf rather than an empty
+state. That observation has no committed screenshot behind it.
 
-**Still open, named rather than implied:**
-
-- **The live run has no durable command.** It was a throwaway browser script, not part of
-  `verify.capture`. A `--live` mode that skips the unconfigured assertions when a credential is
-  present is what makes this reproducible instead of observed once.
-- Dark theme only in the live shots; `capture.mjs` remains the light/dark evidence.
-- No connection test against a real Radarr or Sonarr instance.
+**Still open, named rather than implied:** the live run has no `verify.capture` integration (it runs by
+hand through `scripts/live-tmdb.mjs`), its shots are dark-theme only, and no connection test has run
+against a real Radarr or Sonarr. The detail lives in
+[live-tmdb.md](../../docs/evidence/live-tmdb.md) → "Not covered"; this issue does not restate it.

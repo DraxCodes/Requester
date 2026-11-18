@@ -307,8 +307,9 @@ setup form the council's thesis described.
 **Not run at first (verified later the same day):** the live half was unverified when this task
 shipped — no TMDB credential existed on the machine, so the poster bytes were real but the metadata
 came from a stubbed transport. **Verified 2026-11-18** on a real compose stack: 20 posters from
-`/trending/all/week` through `/api/img`, the key saved through `/settings` and stored as ciphertext,
-11/11 assertions. See [docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md).
+`/trending/all/week`, every one through `/api/img` and none from the capture fixtures, the key saved
+through `/settings` and stored as ciphertext, 12/12 assertions with the run log committed. See
+[docs/evidence/live-tmdb.md](../../docs/evidence/live-tmdb.md).
 
 **Follow-up — 2026-11-18, the issue-03 pass.** The four flaws filed in
 [issues/03-gate-followups.md](./issues/03-gate-followups.md) were closed in one pass and the
@@ -321,7 +322,7 @@ once; the setup token field no longer carries a clipping placeholder. `npm run c
 suite stays at 129 tests. Two nits and one evidence gap remain, all named on the issue: the
 `/setup` sentence that promises an admin panel lane 3 has not built, an empty-state callout that
 is 566px inside an 810px column at 900, and no captured hover state. The live TMDB fetch and
-`docker compose up` with a live key are still **not run** for want of a credential.
+`docker compose up` with a live key were paid later the same day — see the paragraph above.
 
 ## 10. Risks and their mitigations
 

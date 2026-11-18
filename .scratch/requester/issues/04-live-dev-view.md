@@ -83,4 +83,6 @@ both one migration behind. The dev one is migrated by the fix above.
 **Closed 2026-11-18:** the container was recreated on an image built from the current tree
 (`docker compose up -d`, `requester:local`), and the entrypoint applied the pending migration —
 `__drizzle_migrations` now holds 2 rows, `shelf` exists, and `/api/health` answers
-`200 {"ok":true}`. The running container is no longer the pre-task-3 build.
+`200 {"ok":true}`. The running container is no longer the pre-task-3 build. The recreation happened
+*after* the live-TMDB evidence run, which used an isolated compose project on `:3010` and left this
+container alone while it ran.

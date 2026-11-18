@@ -3,41 +3,54 @@
 Task 3's live half: a real `docker compose up`, a credential saved through the shipped Settings
 screen, and a poster wall sourced from TMDB's trending list through `/api/img`.
 
-Run 2026-11-18 against the tree at `c29def8` (the image was built from the working tree before
-this note and the three screenshots were committed together). The record exists because task 3
-shipped with this half **unverified**: [issues/03-gate-followups.md](../../.scratch/requester/issues/03-gate-followups.md)
+Run 2026-11-18 against the tree at `c29def8`. The record exists because task 3 shipped with this
+half **unverified**: [issues/03-gate-followups.md](../../.scratch/requester/issues/03-gate-followups.md)
 carried it as evidence debt.
 
 ## Why this is not `npm run capture`
 
 `scripts/capture.mjs` asserts *"/ while unconfigured redirects to /setup"* and photographs the
 empty state **before** it seeds fixtures. Handing it a live credential would make `/` fetch
-trending and break its own first assertion, so the live proof is a separate run. There is no
-`capture --live` mode yet; that is the durable follow-up named at the bottom.
+trending and break its own first assertion, so the live proof is a separate run with its own
+script: [scripts/live-tmdb.mjs](../../scripts/live-tmdb.mjs). That script is **not** wired into
+`verify.capture`; it is run by hand against a disposable instance.
 
 ## How it ran
 
 The evidence stack is the real `compose.yaml` service with three values changed — host port
 `3010`, `BASE_URL=http://localhost:3010`, and a throwaway data directory — so the container on
-`:3000` and the host database were never touched. Same image, same read-only rootfs, same
-entrypoint.
+`:3000` and the host database were untouched **during the run**. Same image, same entrypoint,
+same posture.
 
 ```powershell
-docker compose -f <temp>/evidence-compose.yaml build          # requester:local, exit 0
+docker compose -f <temp>/evidence-compose.yaml build          # requester:local
 docker compose -f <temp>/evidence-compose.yaml up -d --no-build
-# setup token read from `docker logs requester-evidence` (rotates per boot)
+docker logs requester-evidence | Out-File <temp>\evidence-logs.txt
+node scripts/live-tmdb.mjs `
+  --base http://localhost:3010 `
+  --secret-file <file holding a TMDB v4 token> `
+  --logs-file <temp>\evidence-logs.txt `
+  --password-out <temp>\evidence-admin.txt
 ```
 
-The browser run then, in one pass:
+Posture, from `docker inspect` while the run was up:
 
-1. `GET /` unconfigured → `/setup`.
-2. Completed the setup form with the token from the boot log; landed signed in on `/`.
-3. Confirmed the fresh shelf was empty and said "connect TMDB".
-4. Saved a TMDB **v4 read access token** through `/settings`, pasting it into the real form.
-5. Waited for the action's success sentence and the revalidated mask.
-6. Reloaded `/` and waited for every poster to finish loading through the proxy.
+| Fact | Value |
+| --- | --- |
+| `User` | `1001:1001` |
+| `ReadonlyRootfs` | `true` |
+| `CapDrop` | `[ALL]` |
+| `SecurityOpt` | `[no-new-privileges:true]` |
+| `/data` mount | `data/evidence-live` → `/data` (rw bind) |
+| Image | `sha256:81859b2…`, identical to the locally built `requester:local` |
+| `NODE_ENV` | `production` |
 
-## Results — 11/11
+The script walks the real first-run path: `GET /` unconfigured → `/setup`, the token read from the
+log the server actually printed, then the TMDB key pasted into the real Settings form.
+
+## Results — 12/12
+
+Machine-readable run log: [live-tmdb-run.json](./live-tmdb-run.json), written by the script.
 
 | Result | Assertion | Detail |
 | --- | --- | --- |
@@ -45,45 +58,54 @@ The browser run then, in one pass:
 | PASS | setup signs the new admin in and lands on the shelf | `/` |
 | PASS | a fresh container shelf is empty before a key exists | 0 posters |
 | PASS | the key saves through the Settings action | — |
-| PASS | the key comes back masked to its last four | `••••KBCY` |
+| PASS | the key comes back masked to its last four | `••••` + 4 |
 | PASS | the plaintext key is nowhere on the Settings page | — |
 | PASS | the credential shape was detected, not guessed | "v4 read access token" |
 | PASS | the wall shows at least 12 posters | 20 posters |
 | PASS | every poster loaded through the app's proxy | 20/20 |
+| PASS | every poster sits in a 2:3 box | 20 boxes |
 | PASS | the shelf names its source in copy | "Popular on TMDB this week." |
-| PASS | the titles are TMDB trending, not the seed fixtures | 19 non-fixture titles |
+| PASS | none of the titles come from the capture fixtures | 20 titles, 0 fixtures |
 
-The wall's titles are that day's `/trending/all/week` with `language=en-GB`, none of them in
-`SHELF_FIXTURES`: The Odyssey, The Lord of the Rings: The Rings of Power, Avengers: Doomsday,
-The Hunger Games: Sunrise on the Reaping, VisionQuest, The Body, Other Mommy, The Beast,
-12 12 12, Resident Evil, Ebenezer, Godzilla Minus Zero, Spider-Man: Brand New Day, Heart of the
-Beast, Never Surrender, Guarding Stars, Sunshine through the Rain, Madden, MobLand, Jimmy
-Kimmel Live!
+The titles are that day's `/trending/all/week` with `language=en-GB`, none in `SHELF_FIXTURES`:
+The Odyssey, The Lord of the Rings: The Rings of Power, Avengers: Doomsday, The Hunger Games:
+Sunrise on the Reaping, VisionQuest, The Body, Other Mommy, The Beast, 12 12 12, Resident Evil,
+Ebenezer, Godzilla Minus Zero, Spider-Man: Brand New Day, Heart of the Beast, Never Surrender,
+Guarding Stars, Sunshine through the Rain, Madden, MobLand, Jimmy Kimmel Live!
 
-Database, read from the disposable volume after the run:
+The proxy and box claims are measured from the DOM, not read off the screenshot: each card's
+`img.currentSrc` pathname starts with `/api/img/`, and each image's box is within 0.01 of 2:3.
 
-- `app_setting` holds `tmdb.credential` — **361 bytes of ciphertext**, no plaintext column.
-- `shelf` has one row, `trending-week`, written when the fetch succeeded.
-- `media_cache` has **20** rows, one per poster.
-- Byte-searching `requester.db` **and** its `-wal` for the credential: **not present**. The
-  "no plaintext key in the DB file" claim now holds for the TMDB credential, not only for
-  integration keys.
+## Secrets, measured
+
+| Check | Result |
+| --- | --- |
+| `app_setting.tmdb.credential` | 361 characters of ciphertext, no plaintext column |
+| Credential bytes (236) in `requester.db` | **absent** |
+| Credential bytes in `requester.db-wal` | **absent** |
+| Credential in the container log | **absent** |
+| `shelf` rows | 1 (`trending-week`) |
+| `media_cache` rows | 20 |
+| Applied migrations | 2 |
+
+That covers both halves of evidence item 14 for the TMDB credential: no plaintext at rest, and no
+key in a log line.
 
 ## Artefacts
 
 - [shelf-live-375-dark.png](./shelf-live-375-dark.png) — the wall at 375
 - [shelf-live-900-dark.png](./shelf-live-900-dark.png) — the wall at 900
 - [settings-live-900-dark.png](./settings-live-900-dark.png) — the masked key and the saved message
+- [live-tmdb-run.json](./live-tmdb-run.json) — the 12 assertions, the card titles and the 2:3 boxes
 
 ## Not covered
 
-- **Still dark theme only.** `capture.mjs` remains the light/dark evidence for the empty state,
-  the wall and `/settings`; this run adds the live-source claim, not a second theme pass.
-- **No real Radarr or Sonarr.** The connection test's plain-language behaviour is still proven
-  by `capture.mjs` against a stub, not against a running instance.
-- **No durable command.** The browser run was a throwaway script; nothing in the repo can
-  reproduce it yet. A `capture.mjs --live` mode that skips the unconfigured assertions when a
-  credential is present is the way to make this evidence reproducible rather than observed once.
+- **Dark theme only.** `capture.mjs` remains the light/dark evidence for the empty state, the wall
+  and `/settings`; this run adds the live-source claim, not a second theme pass.
+- **No real Radarr or Sonarr.** The connection test's plain-language behaviour is still proven by
+  `capture.mjs` against a stub, not against a running instance.
+- **Not part of `verify.capture`.** The script runs by hand, against a disposable instance. A
+  `--live` mode in the harness would make the seam's own command cover it.
 
 ## What cost time
 
@@ -92,4 +114,5 @@ too early: in one run the matched node was empty while the server action was sti
 the page was then navigated before the credential had been committed, so `/` rendered
 "connect TMDB" with the key already in the database. An idle `/settings` has **no** such node
 (measured), and the action's sentence appears about 125 ms after the click. Wait for the success
-sentence or the mask itself, never for the existence of the role.
+sentence or the mask itself, never for the existence of the role. The same trap is recorded in
+`docs/notes/capture-harness.md`.

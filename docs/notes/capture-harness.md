@@ -86,6 +86,13 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - **Saving a key scrolls the page** (Playwright clicks a low button), so the sticky header
   lands mid-image on the next full-page shot. Scroll to the top before every
   `page.screenshot({ fullPage: true })`, not just the first.
+- **Waiting for a role instead of for the action races the server action.** An idle `/settings`
+  has no `[role="status"], [role="alert"]` node at all (measured), and the save sentence appears
+  about 125 ms after the click — but a transient empty node can be matched first. Then the run
+  navigates to `/` before the credential is committed, the shelf renders "connect TMDB" while the
+  key is already in the database, and it reads like a broken fetch. Wait for the success sentence
+  or the mask value, never for the existence of the role. The full story is in
+  `docs/evidence/live-tmdb.md` → "What cost time".
 - **The header's account name is shortened at 375 on purpose.** The visible text is the first
   name; the full name is the element's `title` and an `sr-only` copy, because the full name
   needs 111px of a 77px slot beside Settings and Sign out. Assert the `title` attribute (and
@@ -101,6 +108,10 @@ result), `settings-saved-{375-dark,900-light}.png` (a key saved and masked),
 `search-pending-375-dark.png`, `search-empty-375-dark.png`, plus `keyboard.md` (tab order
 and focus behaviour on `/` and `/settings`) and `capture.md` (the run log).
 `docs/evidence/capture.md` is the artefact to cite in a review; the images alone are not.
+
+The live half of the same surface — a real container, a credential saved through Settings, the
+wall from TMDB's trending list — is not part of this harness. It is observed once in
+`docs/evidence/live-tmdb.md`, and a `--live` mode is the way to make it repeatable.
 
 ## Traps found while adding the wall
 

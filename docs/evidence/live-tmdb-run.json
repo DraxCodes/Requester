@@ -1,0 +1,234 @@
+{
+  "startedAt": "2026-11-18T19:50:44.082Z",
+  "base": "http://localhost:3010",
+  "checks": [
+    {
+      "name": "/ while unconfigured redirects to /setup",
+      "ok": true,
+      "detail": "/setup"
+    },
+    {
+      "name": "setup signs the new admin in and lands on the shelf",
+      "ok": true,
+      "detail": "/"
+    },
+    {
+      "name": "a fresh container shelf is empty before a key exists",
+      "ok": true,
+      "detail": "0 posters"
+    },
+    {
+      "name": "the key saves through the Settings action",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the key comes back masked to its last four",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the plaintext key is nowhere on the Settings page",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the credential shape was detected, not guessed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the wall shows at least 12 posters",
+      "ok": true,
+      "detail": "20 posters"
+    },
+    {
+      "name": "every poster loaded through the app's proxy",
+      "ok": true,
+      "detail": "20/20"
+    },
+    {
+      "name": "every poster sits in a 2:3 box",
+      "ok": true,
+      "detail": "20 boxes"
+    },
+    {
+      "name": "the shelf names its source in copy",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "none of the titles come from the capture fixtures",
+      "ok": true,
+      "detail": "20 titles, 0 fixtures"
+    }
+  ],
+  "wall": [
+    {
+      "title": "The Odyssey",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "The Lord of the Rings: The Rings of Power",
+      "meta": "2022 · Series",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Avengers: Doomsday",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/zHTxblqPcqRpA93ex2Hj0RdpVBs.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "The Hunger Games: Sunrise on the Reaping",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/j1MNyNNgNQL6f27cb3m3uKaPKd6.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "VisionQuest",
+      "meta": "2026 · Series",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/WGyAyBPncfuu8MZhLY9RtfZPM0.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "The Body",
+      "meta": "2026 · Series",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/195kCuy2RqGaEAZDDpGTx7gBUBZ.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Other Mommy",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/fGRNCssTRrhYZxNzykGGCoMsAVq.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "The Beast",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/ocg5JfJP19fodcv5uQUApkmZMdI.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "12 12 12",
+      "meta": "2026 · Series",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/8q6BvFQuKM1Rud4E9NQDaMGy9EL.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Resident Evil",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/gAgWJhUSQWCgtKR8170nMkYlBda.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Ebenezer",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/6H2N59jJW1hZEzn2ZdrMvJw5vNI.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Godzilla Minus Zero",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/hSmIJluOJmTWvJs4d7kHRxjc8s8.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Spider-Man: Brand New Day",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/bjiS5ipwxb9JFy3XRRN4OAilSeX.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Heart of the Beast",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/6sYemVUn79UPKz1ZsSG6kPU4RVy.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Never Surrender",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/hKROmLddpzpjkxKKVFYFRAOXX1b.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Guarding Stars",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/wWNizZ4IcSld3xXH1WEXziJiNJN.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Sunshine through the Rain",
+      "meta": "2026 · Series",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/pG00jI2UCm0Q6U9SDonIlvy3M3i.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Madden",
+      "meta": "2026 · Film",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/bRa83oPFFPqaAF3wrpVWPqqfFel.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "MobLand",
+      "meta": "2025 · Series",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/5Xc7WpWsgflfgEMoBlf9TmWhfbH.jpg",
+      "aspect": 0.667
+    },
+    {
+      "title": "Jimmy Kimmel Live!",
+      "meta": "2003 · Series",
+      "loaded": true,
+      "path": "/api/img/t/p/w342/bGB6bEbG4qL22C1SFupkdAxYC9i.jpg",
+      "aspect": 0.667
+    }
+  ],
+  "titles": [
+    "The Odyssey",
+    "The Lord of the Rings: The Rings of Power",
+    "Avengers: Doomsday",
+    "The Hunger Games: Sunrise on the Reaping",
+    "VisionQuest",
+    "The Body",
+    "Other Mommy",
+    "The Beast",
+    "12 12 12",
+    "Resident Evil",
+    "Ebenezer",
+    "Godzilla Minus Zero",
+    "Spider-Man: Brand New Day",
+    "Heart of the Beast",
+    "Never Surrender",
+    "Guarding Stars",
+    "Sunshine through the Rain",
+    "Madden",
+    "MobLand",
+    "Jimmy Kimmel Live!"
+  ],
+  "finishedAt": "2026-11-18T19:50:47.488Z",
+  "passed": 12,
+  "total": 12,
+  "ok": true
+}
