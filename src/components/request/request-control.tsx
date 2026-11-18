@@ -121,7 +121,7 @@ export function RequestControl({
     state.status === "ready" || state.status === "downloading" ? state.status : "requested";
 
   return (
-    <div className={className}>
+    <div className={className} data-request-control="">
       {interactive ? (
         <RequestButton onClick={ask} busy={busy}>
           {busy ? REQUEST_BUSY_LABEL : requestLabel(retry && state.status === "none" ? "failed" : state.status)}

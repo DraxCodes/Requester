@@ -70,6 +70,13 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   An unscoped `button[type="submit"]` signs the session out mid-run.
 - The capture records whether the tree was dirty (`git status --porcelain`) so evidence
   says which commit it describes.
+- **Two capture runs at once corrupt each other.** Both seed
+  `data/verify/requester.db` (delete and recreate) and both bind `:3100`. The later seed
+  wipes the database under the first server, so its setup POST lands with no admin and the
+  run dies waiting for the shelf — which reads like an app regression, not a harness race.
+  On Windows the second process can also die on a locked `capture-*.log` before printing
+  anything useful. Check for a live `scripts/capture.mjs` and its
+  `.next/standalone/server.js` before starting another, and run exactly one.
 - **`page.unroute()` while a held request is still pending throws asynchronously.** The
   harness delays a POST to observe a busy label, then removes the route; the delayed
   `route.continue()` then rejects with `Route is already handled!`, and because that
@@ -107,6 +114,17 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   follows the guard's redirect and returns **200 with the shelf's HTML**, which reads exactly
   like "the new route renders the old page". Hit `/api/dev-sign-in` first and pass the session
   cookie, or look at the dev view in a browser that already has one.
+- **Never run two capture runs at once.** They share `data/verify/requester.db` and
+  `.next/standalone/`; the second `seed()` deletes and recreates the file under the first
+  run's already-booted server, and the first then fails at the setup submit
+  (`h1:has-text("What are we watching next?")` times out) while its own log looks clean.
+  On Windows the loser of the race can also fail to start with `EBUSY … unlink
+  data\verify\requester.db`, and a duplicated `Tee-Object` to one log file fails with
+  "being used by another process". Before a run, check for a leftover
+  `capture.mjs` / `.next\standalone\server.js` node process; if a run was killed, kill both
+  before starting another. Windows PowerShell also starts pipeline elements concurrently,
+  so a failing `Tee-Object` does **not** prevent `node` from starting — redirect to a file
+  with `*>` instead of tee-ing when a run must not be duplicated.
 
 ## Output
 

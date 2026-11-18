@@ -8,7 +8,10 @@ import {
   type ArrFailure,
 } from "./client";
 import type { ArrDefaults } from "./defaults";
+import { seriesAddBody } from "./payload";
 import type { AddResult, LookupResult, TitleSnapshot } from "./radarr";
+
+export { seriesAddBody } from "./payload";
 
 /**
  * Sonarr, and the one thing it does differently.
@@ -74,33 +77,9 @@ export async function lookupSeries(
 }
 
 /**
- * The POST body.
- *
- * The lookup resource already carries the season list with Sonarr's own
- * monitoring flags, so spreading it keeps whatever the instance considers
- * monitored. `searchForMissingEpisodes` is what makes the request a request; the
- * probe ran with it false to leave the user's library untouched, and a product
- * request that searches nothing is a row and no download.
- *
- * `languageProfileId` is sent only when the instance still has language profiles:
- * Sonarr v4 dropped the concept, and sending a field it no longer knows is a 400.
+ * The POST body lives in `payload.ts`, so scripts/live-arr.mjs can import the
+ * same function without opening a database. The add itself is here.
  */
-export function seriesAddBody(draft: Record<string, unknown>, defaults: ArrDefaults): Record<string, unknown> {
-  return {
-    ...draft,
-    qualityProfileId: defaults.qualityProfileId,
-    rootFolderPath: defaults.rootFolder,
-    ...(defaults.languageProfileId === null ? {} : { languageProfileId: defaults.languageProfileId }),
-    seasonFolder: true,
-    monitored: true,
-    addOptions: {
-      ignoreEpisodesWithFiles: true,
-      ignoreEpisodesWithoutFiles: false,
-      searchForMissingEpisodes: true,
-    },
-  };
-}
-
 export async function addSeries({
   tmdbId,
   tvdbId,

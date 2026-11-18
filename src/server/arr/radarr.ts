@@ -9,6 +9,9 @@ import {
   type ArrFailure,
 } from "./client";
 import type { ArrDefaults } from "./defaults";
+import { movieAddBody } from "./payload";
+
+export { movieAddBody } from "./payload";
 
 /**
  * Radarr, in four questions and one answer.
@@ -72,28 +75,6 @@ export async function lookupMovie({ tmdbId }: { tmdbId: number }, deps: ArrDeps 
 
   // An empty lookup is a title Radarr does not know. That is a sentence, not a throw.
   return { ok: true, lookup: { kind: "absent" } };
-}
-
-/**
- * The POST body.
- *
- * `monitor: "movieOnly"` and `searchForMovie: true` are the two fields that make
- * a request a request: without the search, the row exists in Radarr and nothing
- * is looking for a file. `minimumAvailability` is the only value the probe
- * exercised on 5.3.6.
- */
-export function movieAddBody(
-  draft: Record<string, unknown>,
-  defaults: ArrDefaults,
-): Record<string, unknown> {
-  return {
-    ...draft,
-    qualityProfileId: defaults.qualityProfileId,
-    rootFolderPath: defaults.rootFolder,
-    monitored: true,
-    minimumAvailability: "released",
-    addOptions: { searchForMovie: true, monitor: "movieOnly" },
-  };
 }
 
 export async function addMovie({

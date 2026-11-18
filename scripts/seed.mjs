@@ -71,16 +71,50 @@ export const SHELF_FIXTURES = [
     overview:
       "Peter Parker's identity is revealed, and the fallout sends him to Doctor Strange for help — which tears the multiverse open.",
   },
-  { tmdbId: 568124, mediaType: "movie", title: "Encanto", year: 2021, posterPath: "/4j0PNHkMr5ax3IA8tjtxcmPU3QT.jpg" },
-  { tmdbId: 438631, mediaType: "movie", title: "Dune", year: 2021, posterPath: "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg" },
-  { tmdbId: 527774, mediaType: "movie", title: "Raya and the Last Dragon", year: 2021, posterPath: "/lPsD10PP4rgUGiGR4CCXA6iY0QQ.jpg" },
-  { tmdbId: 791373, mediaType: "movie", title: "Zack Snyder's Justice League", year: 2021, posterPath: "/tnAuB8q5vv7Ax9UAEje5Xi4BXik.jpg" },
+  {
+    tmdbId: 568124,
+    mediaType: "movie",
+    title: "Encanto",
+    year: 2021,
+    posterPath: "/4j0PNHkMr5ax3IA8tjtxcmPU3QT.jpg",
+    // A detail payload, so the title page renders from cache and the chip is the
+    // only thing the capture is looking at (lane 2's states reuse these titles).
+    runtimeMinutes: 102,
+    genres: ["Animation", "Family"],
+  },
+  {
+    tmdbId: 438631,
+    mediaType: "movie",
+    title: "Dune",
+    year: 2021,
+    posterPath: "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg",
+    runtimeMinutes: 155,
+    genres: ["Science Fiction", "Adventure"],
+  },
+  {
+    tmdbId: 527774,
+    mediaType: "movie",
+    title: "Raya and the Last Dragon",
+    year: 2021,
+    posterPath: "/lPsD10PP4rgUGiGR4CCXA6iY0QQ.jpg",
+    runtimeMinutes: 107,
+    genres: ["Animation", "Adventure"],
+  },
+  {
+    tmdbId: 791373,
+    mediaType: "movie",
+    title: "Zack Snyder's Justice League",
+    year: 2021,
+    posterPath: "/tnAuB8q5vv7Ax9UAEje5Xi4BXik.jpg",
+    runtimeMinutes: 242,
+    genres: ["Action", "Fantasy"],
+  },
   { tmdbId: 587807, mediaType: "movie", title: "Tom & Jerry", year: 2021, posterPath: "/6KErczPBROQty7QoIsaa6wJYXZi.jpg" },
   { tmdbId: 458576, mediaType: "movie", title: "Monster Hunter", year: 2020, posterPath: "/1UCOF11QCw8kcqvce8LKOO6pimh.jpg" },
   { tmdbId: 464052, mediaType: "movie", title: "Wonder Woman 1984", year: 2020, posterPath: "/8UlWHLMpgZm9bx6QYh0NFoq67TZ.jpg" },
   { tmdbId: 284053, mediaType: "movie", title: "Thor: Ragnarok", year: 2017, posterPath: "/oSLd5GYGsiGgzDPKTwQh7wamO8t.jpg" },
   { tmdbId: 580489, mediaType: "movie", title: "Venom: Let There Be Carnage", year: 2021, posterPath: "/rjkmN1dniUHVYAtwuV3Tji7FsDO.jpg" },
-  { tmdbId: 624860, mediaType: "movie", title: "The Matrix Resurrections", year: 2021, posterPath: "/8c4a8kE7PizaGQQnditMmI1xbRp.jpg" },
+  { tmdbId: 624860, mediaType: "movie", title: "The Matrix Resurrections", year: 2021, posterPath: "/8c4a8kE7PizaGQQnditMmI1xbRp.jpg", runtimeMinutes: 148, genres: ["Science Fiction"] },
   { tmdbId: 566525, mediaType: "movie", title: "Shang-Chi and the Legend of the Ten Rings", year: 2021, posterPath: "/1BIoJGKbXjdFDAqUEiA2VHqkK1Z.jpg" },
   { tmdbId: 550988, mediaType: "movie", title: "Free Guy", year: 2021, posterPath: "/xmbU4JTUm8rsdtn7Y3Fcm30GpeT.jpg" },
   { tmdbId: 512195, mediaType: "movie", title: "Red Notice", year: 2021, posterPath: "/zHxB7uqSrDwynNzj0LPJW1cHoCU.jpg" },
@@ -117,7 +151,7 @@ export const FILMS_UPCOMING_FIXTURES = [
 ].map((title) => ({ ...title, mediaType: "movie", overview: "", backdropPath: null, voteAverage: null }));
 
 export const SERIES_ON_AIR_FIXTURES = [
-  { tmdbId: 84773, title: "The Lord of the Rings: The Rings of Power", year: 2022, posterPath: "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg" },
+  { tmdbId: 84773, title: "The Lord of the Rings: The Rings of Power", year: 2022, posterPath: "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg", seasonCount: 2, genres: ["Fantasy", "Drama"] },
   { tmdbId: 247718, title: "MobLand", year: 2025, posterPath: "/5Xc7WpWsgflfgEMoBlf9TmWhfbH.jpg" },
   { tmdbId: 456, title: "The Simpsons", year: 1989, posterPath: "/tf0CUEynk6GfmrlHIQKQ5mfFP5P.jpg" },
   { tmdbId: 1416, title: "Grey's Anatomy", year: 2005, posterPath: "/gO8Fo47KV1opiutRDdBS5jclTQB.jpg" },
@@ -181,6 +215,93 @@ export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
   };
 
   return { rows: Object.keys(counts).length, titles: Object.values(counts).reduce((total, n) => total + n, 0) };
+}
+
+/**
+ * The admin's id, so a seeded request can carry the name the list resolves.
+ *
+ * `requested_by` is a user id with no foreign key — the auth table belongs to
+ * better-auth — so the fixture has to read the id the setup created rather than
+ * invent one.
+ */
+export function readAdminUserId({ dbPath = DB_PATH } = {}) {
+  const sqlite = new Database(dbPath, { readonly: true });
+  const row = sqlite.prepare("select id from user where role = 'admin' order by created_at limit 1").get();
+  sqlite.close();
+  return row?.id ?? null;
+}
+
+/**
+ * Wipe the request rows, so the list fixture is exactly the rows the capture
+ * seeded rather than those plus whatever the chip flips wrote a moment earlier.
+ *
+ * The flip proof and the list proof run in one session against one database; the
+ * flips are real requests through the real route, so without this the list would
+ * grow to seven and the "newest first" assertion would read someone else's rows.
+ */
+export function clearRequests({ dbPath = DB_PATH } = {}) {
+  const sqlite = new Database(dbPath);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("busy_timeout = 5000");
+  const result = sqlite.prepare('delete from "request"').run();
+  sqlite.close();
+  return { cleared: result.changes };
+}
+
+/**
+ * Lane 2's rows, for the four chip states and the list.
+ *
+ * A request row is the only thing that makes a title page know something was
+ * asked for, so the fixtures are the product's states written the way the store
+ * writes them: seconds, an `arr_id` only where arr proved one, and `last_error`
+ * already an enum id rather than a sentence.
+ *
+ * `createdAt` is given per row so the list's newest-first order is a fixture, not
+ * a race between inserts inside the same second.
+ */
+export function seedRequests({ dbPath = DB_PATH, rows, requestedBy = null } = {}) {
+  const sqlite = new Database(dbPath);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("busy_timeout = 5000");
+
+  const insert = sqlite.prepare(
+    `insert into "request"
+       (id, media_type, tmdb_id, arr_id, status, status_checked_at, status_stale, last_error, requested_by, created_at, updated_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     on conflict (media_type, tmdb_id) do update set
+       arr_id = excluded.arr_id,
+       status = excluded.status,
+       status_checked_at = excluded.status_checked_at,
+       status_stale = excluded.status_stale,
+       last_error = excluded.last_error,
+       requested_by = excluded.requested_by,
+       created_at = excluded.created_at,
+       updated_at = excluded.updated_at`,
+  );
+
+  const seconds = (date) => (date ? Math.floor(date.getTime() / 1000) : null);
+
+  sqlite.transaction(() => {
+    for (const [index, row] of rows.entries()) {
+      const createdAt = row.createdAt ?? new Date();
+      insert.run(
+        row.id ?? `seed-request-${index}`,
+        row.mediaType,
+        row.tmdbId,
+        row.arrId ?? null,
+        row.status ?? "requested",
+        seconds(row.checkedAt ?? null),
+        row.stale ? 1 : 0,
+        row.lastError ?? null,
+        row.requestedBy ?? requestedBy,
+        seconds(createdAt),
+        seconds(createdAt),
+      );
+    }
+  })();
+
+  sqlite.close();
+  return { rows: rows.length };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

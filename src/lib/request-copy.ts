@@ -10,7 +10,8 @@ import { integrationLabel, type IntegrationType } from "@/lib/integration";
  * component can import it without pulling `getDb` into the browser bundle.
  *
  * The voice is the spec's: plain second person, present tense, no "successfully",
- * no "oops", no "API", no status code on a surface a person reads.
+ * no "oops", no status code on a surface a person reads. "API key" is the one
+ * exception, because it is the arr's own name for the thing a person copies.
  */
 
 export type RequestStatus = "requested" | "downloading" | "ready" | "failed";

@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `f38e87d` + uncommitted changes
+- Commit: `21b02f3` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -19,10 +19,38 @@
 - `browse-900-dark.png` (browse rows)
 - `browse-375-light.png` (browse rows)
 - `browse-900-light.png` (browse rows)
-- `title-375-dark.png` (a title page)
-- `title-900-dark.png` (a title page)
-- `title-375-light.png` (a title page)
-- `title-900-light.png` (a title page)
+- `title-375-dark.png` (a title page, ask chip)
+- `title-900-dark.png` (a title page, ask chip)
+- `title-375-light.png` (a title page, ask chip)
+- `title-900-light.png` (a title page, ask chip)
+- `title-ask-375-dark.png` (a title page, ask chip)
+- `title-ask-900-dark.png` (a title page, ask chip)
+- `title-ask-375-light.png` (a title page, ask chip)
+- `title-ask-900-light.png` (a title page, ask chip)
+- `title-requested-375-dark.png` (a title page, requested chip)
+- `title-requested-900-dark.png` (a title page, requested chip)
+- `title-requested-375-light.png` (a title page, requested chip)
+- `title-requested-900-light.png` (a title page, requested chip)
+- `title-downloading-375-dark.png` (a title page, downloading chip)
+- `title-downloading-900-dark.png` (a title page, downloading chip)
+- `title-downloading-375-light.png` (a title page, downloading chip)
+- `title-downloading-900-light.png` (a title page, downloading chip)
+- `title-ready-375-dark.png` (a title page, ready chip)
+- `title-ready-900-dark.png` (a title page, ready chip)
+- `title-ready-375-light.png` (a title page, ready chip)
+- `title-ready-900-light.png` (a title page, ready chip)
+- `title-try-again-375-dark.png` (a title page, try-again chip)
+- `title-try-again-900-dark.png` (a title page, try-again chip)
+- `title-try-again-375-light.png` (a title page, try-again chip)
+- `title-try-again-900-light.png` (a title page, try-again chip)
+- `title-series-ready-375-dark.png` (a title page, series-ready chip)
+- `title-series-ready-900-dark.png` (a title page, series-ready chip)
+- `title-series-ready-375-light.png` (a title page, series-ready chip)
+- `title-series-ready-900-light.png` (a title page, series-ready chip)
+- `requests-375-dark.png` (the request list)
+- `requests-900-dark.png` (the request list)
+- `requests-375-light.png` (the request list)
+- `requests-900-light.png` (the request list)
 - `search-375-dark.png` (search results, local stub)
 - `search-900-dark.png` (search results, local stub)
 - `search-375-light.png` (search results, local stub)
@@ -44,6 +72,16 @@
 - `search-page2-375-dark.png` (page 2 of results)
 - `search-error-375-dark.png` (a failed search)
 - `browse-unconfigured-375-dark.png` (browse before a key exists)
+- `title-busy-375-dark.png` (the busy word, in the chip's own box)
+- `requests-setup-375-dark.png` (the admin's one setup step)
+- `requests-unset-375-dark.png` (a title page before the pair is chosen)
+- `requests-empty-375-dark.png` (nothing asked for yet)
+- `requests-retry-375-dark.png` (a failed row repaired from the list)
+- `account-menu-375-dark.png`, `account-menu-900-light.png` (the account menu open)
+
+One state is asserted but not photographed: the *unset* sentence a non-admin reads.
+Reaching it needs a second account inside the evidence run for one line of text, so
+`tests/request-copy.test.ts` pins it instead; the admin's version is `requests-unset-375-dark.png`.
 
 ## Assertions
 
@@ -117,6 +155,62 @@
 | PASS | no horizontal overflow on settings at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 light | 900 <= 900 |
 | PASS | a saved key shows only its last four, and the plaintext is never rendered | mask ••••cdef; field cleared: true |
+| PASS | both integrations are saved and shown masked to their last four | ••••cdef / ••••3210 |
+| PASS | requests with no defaults offers one setup card per connected app | 2 cards: radarr, sonarr |
+| PASS | the setup form reads profiles and folders from each app | 3 radarr, 3 sonarr calls |
+| PASS | with no pair chosen the chip names the missing step and links an admin to it | Requests aren’t set up yet. /  / Choose a quality profile and folder on Requests, then try again. Finish setup |
+| PASS | the setup step confirms for each app | Radarr requests are set up. / Sonarr saved |
+| PASS | the chosen pair is saved, shown once, and the form is gone | 0 forms; pair visible true |
+| PASS | a title nobody has asked for offers the action, and it is the only filled element | Ask for it · 1 filled control(s) · facts above true · tagline below true |
+| PASS | no horizontal overflow on the ask chip at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the ask chip at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the ask chip at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the ask chip at 900 light | 900 <= 900 |
+| PASS | the busy word renders in place, in the same box, while the request is sent | Asking… / aria-busy true |
+| PASS | the chip flips to On its way and its box holds its width to within 1px | “On its way” · before 152px, during 152px, after 152px |
+| PASS | after the flip the chip is inert, is not the filled element, and has the focus | tag p, filled controls 0, focused true |
+| PASS | the chip never says released or ended | On its way |
+| PASS | the flip holds its box at 900 too | “On its way” · before 152px, after 152px |
+| PASS | a row per request state, plus a series, was seeded | 5 rows |
+| PASS | the requested chip says “On its way” | On its way on p |
+| PASS | no horizontal overflow on the requested chip at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the requested chip at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the requested chip at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the requested chip at 900 light | 900 <= 900 |
+| PASS | the downloading chip says “Downloading” | Downloading on p |
+| PASS | no horizontal overflow on the downloading chip at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the downloading chip at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the downloading chip at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the downloading chip at 900 light | 900 <= 900 |
+| PASS | the ready chip says “Ready to watch” | Ready to watch on p |
+| PASS | no horizontal overflow on the ready chip at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the ready chip at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the ready chip at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the ready chip at 900 light | 900 <= 900 |
+| PASS | the try-again chip says “Try again” | Try again on button |
+| PASS | a failed request explains itself in one sentence | Try again /  / Couldn’t reach Radarr. Is it running and on the same network? |
+| PASS | no horizontal overflow on the try-again chip at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the try-again chip at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the try-again chip at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the try-again chip at 900 light | 900 <= 900 |
+| PASS | the series-ready chip says “Ready to watch” | Ready to watch on p |
+| PASS | a series reads ready only when its episodes are all there | Ready to watch |
+| PASS | no horizontal overflow on the series-ready chip at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the series-ready chip at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the series-ready chip at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the series-ready chip at 900 light | 900 <= 900 |
+| PASS | the list shows every request with its word, newest first | The Lord of the Rings: The Rings of Power:Ready to watch / Encanto:On its way / Dune:Downloading / Raya and the Last Dragon:Ready to watch / Zack Snyder's Justice League:Try again |
+| PASS | each row leads with its title, and only the failed one offers a retry | 1 buttons |
+| PASS | the pair is visible once, and the failure is told in one shared sentence | pair “Radarr /storage/Movies · Sonarr /storage/TvShows · Change”, 1 failure sentence(s) |
+| PASS | no horizontal overflow on the request list at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the request list at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the request list at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the request list at 900 light | 900 <= 900 |
+| PASS | a failed row repairs in place from the list | Zack Snyder's Justice League /  / Film · 2021 · asked by Alexandra · 4 days ago /  / On its way |
+| PASS | the account menu opens from the keyboard and holds exactly two items | Requests \| Sign out |
+| PASS | the open menu fits the phone and the account name keeps its width | “Alexandra WhitmoreAlexandra Whitmore” at 56px, -16px past the right edge, overflow 0 |
+| PASS | Escape closes the menu and returns focus to the identity | open false, focus on summary true |
+| PASS | the menu fits at 900 in the light theme too | 2 items, overflow 0 |
 | PASS | the key saved and came back masked to its last four |  |
 | PASS | search names the query and renders the stub's titles | Results for “dune” — 2 posters |
 | PASS | search drops people and malformed results | filtered |
@@ -124,7 +218,7 @@
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading instead of the browse one | Results for “dune” |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23074 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 23162 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
@@ -132,14 +226,19 @@
 | PASS | a search with no results names the query and offers a way back | line true, posters 0, clear true |
 | PASS | the second page names its position and offers the way back | Results for “dune” — Page 2 of 2; /browse?q=dune |
 | PASS | a failed search says so, keeps the query and offers a retry | Results for “boom” — says true, retry true |
-| PASS | the signed-in name is legible and complete at 375 | {"width":56,"height":16,"clipped":false,"title":"Alexandra Whitmore","pastRight":-16} |
+| PASS | the signed-in name is legible and complete at 375 | {"width":56,"height":16,"clipped":false,"title":"Alexandra Whitmore","pastRight":-16,"opensMenu":true} |
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 21/21 |
 | PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 16/16 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 44/44 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 4/4 |
+| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 5/5 |
+| PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 5/5 |
+| PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 10/10 |
 | PASS | the settings tab order reaches both integrations | 16 stops, page / form / radarr / sonarr |
+| PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
+| PASS | an inert chip is not a keyboard stop | Requester / Settings / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse / Ask for it |
+| PASS | the list's retry is a keyboard stop | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:The Lord of the Rings: The Rings of Powe / a:Encanto / a:Dune / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
 | PASS | signing out and back in returns to the shelf | / |
 | PASS | no console errors on the normal path |  |

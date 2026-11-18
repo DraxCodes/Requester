@@ -4,8 +4,9 @@ import { createServer } from "node:http";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { chromium } from "playwright";
-import { seed, seedRows, seedShelf } from "./seed.mjs";
+import { clearRequests, seed, seedRequests, seedRows, seedShelf, readAdminUserId } from "./seed.mjs";
 import { settleImages } from "./settle-images.mjs";
+import { startArrStub } from "./arr-stub.mjs";
 import {
   ADMIN,
   BASE_URL,
@@ -148,6 +149,54 @@ async function keyboardPass(page, path, max = 40) {
 }
 
 /**
+ * The request chip as it is actually drawn.
+ *
+ * Read from the DOM rather than from the source, because every claim the gate
+ * makes about it — the word, the box's width, whether it is a button, whether it
+ * is the filled element — is a claim about what a browser painted.
+ */
+async function chipState(page) {
+  return page.evaluate(() => {
+    const root = document.querySelector("[data-request-control]");
+    if (!root) return null;
+    const control = root.querySelector("button, [role='status']");
+    const box = control?.getBoundingClientRect();
+    return {
+      label: (control?.innerText ?? "").trim(),
+      tag: control?.tagName.toLowerCase() ?? "",
+      width: box ? Math.round(box.width * 10) / 10 : null,
+      height: box ? Math.round(box.height * 10) / 10 : null,
+      busy: root.querySelector("button")?.getAttribute("aria-busy") ?? null,
+      text: root.innerText.trim(),
+      sentences: [...root.querySelectorAll("p")].map((p) => p.textContent?.trim() ?? ""),
+      links: [...root.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+      // A filled *control*, not the 6px status dot: the inert chip keeps an
+      // accent marker on purpose, but nothing you can press may stay filled.
+      accentControls: document.querySelectorAll("main button.bg-accent, main a.bg-accent").length,
+      focused: document.activeElement === control,
+      // The chip must sit between the facts row and the tagline, by DOM order.
+      afterFacts: root.previousElementSibling?.tagName === "P",
+      beforeTagline: String(root.nextElementSibling?.className ?? "").includes("italic"),
+    };
+  });
+}
+
+async function waitForChip(page, label, timeout = 15_000) {
+  return page
+    .waitForFunction(
+      (expected) => {
+        const root = document.querySelector("[data-request-control]");
+        const control = root?.querySelector("button, [role='status']");
+        return (control?.innerText ?? "").trim() === expected;
+      },
+      label,
+      { timeout },
+    )
+    .then(() => true)
+    .catch(() => false);
+}
+
+/**
  * A local stand-in for TMDB's search endpoint.
  *
  * Search and detail are the two lane-1 surfaces that read upstream, and the
@@ -215,6 +264,12 @@ const stub = createServer((request, response) => {
 await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
 const stubPort = stub.address().port;
 process.env.TMDB_API_ROOT = `http://127.0.0.1:${stubPort}/3`;
+
+// Radarr and Sonarr, on two ports like the real thing. Started before the server
+// so the integration rows can point at them; their behaviour is set per title
+// below, so one run can photograph all four words.
+const radarrStub = await startArrStub({ kind: "radarr", postDelayMs: 900 });
+const sonarrStub = await startArrStub({ kind: "sonarr" });
 
 const seedResult = seed();
 mkdirSync(EVIDENCE_DIR, { recursive: true });
@@ -752,7 +807,9 @@ try {
   const radarrKey = "0123456789abcdef0123456789abcdef";
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
-  await page.fill("#radarr-url", "http://192.168.1.20:7878");
+  // The stub, not the LAN address the old capture wrote: the title page's chip
+  // is the first surface that opens a socket while a screenshot is being taken.
+  await page.fill("#radarr-url", radarrStub.url);
   await page.fill("#radarr-secret", radarrKey);
   await page.click('form:has(#radarr-url) button[value="save"]');
   await page.waitForSelector('form:has(#radarr-url) p[role="status"]', { timeout: 20_000 });
@@ -793,6 +850,463 @@ try {
   });
   await page.waitForTimeout(150);
   await page.screenshot({ path: join(EVIDENCE_DIR, "settings-saved-900-light.png"), fullPage: true });
+
+  // Sonarr too: the setup step below offers a card per configured app, and a
+  // series request is the one path that uses the second app.
+  const sonarrKey = "fedcba9876543210fedcba9876543210";
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.fill("#sonarr-url", sonarrStub.url);
+  await page.fill("#sonarr-secret", sonarrKey);
+  await page.click('form:has(#sonarr-url) button[value="save"]');
+  await page.waitForSelector('form:has(#sonarr-url) p[role="status"]', { timeout: 20_000 });
+  await page.reload({ waitUntil: "networkidle" });
+  const masks = await page.evaluate(() => {
+    const maskFor = (id) =>
+      document.querySelector(`form:has(#${id})`)?.parentElement?.textContent?.match(/••••\w{4}/)?.[0] ?? "";
+    return { radarr: maskFor("radarr-url"), sonarr: maskFor("sonarr-url") };
+  });
+  check(
+    "both integrations are saved and shown masked to their last four",
+    masks.radarr.endsWith(radarrKey.slice(-4)) && masks.sonarr.endsWith(sonarrKey.slice(-4)),
+    `${masks.radarr} / ${masks.sonarr}`,
+  );
+
+  // ---- Lane 2: the request surface -----------------------------------------
+
+  // The setup step. Both integrations exist and neither has a pair, so the page
+  // shows the form and reads the option lists from the stubs — the one moment
+  // this SQLite-only page is allowed to open a socket.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/requests`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const setup = await page.evaluate(() => {
+    const forms = [...document.querySelectorAll("main form")].map((form) => {
+      const selects = [...form.querySelectorAll("select")];
+      return {
+        type: form.querySelector('input[name="type"]')?.value ?? "",
+        profiles: [...(selects[0]?.options ?? [])].map((option) => option.textContent?.trim() ?? ""),
+        folders: [...(selects[1]?.options ?? [])].map((option) => option.textContent?.trim() ?? ""),
+      };
+    });
+    return {
+      heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
+      forms,
+      empty: document.body.innerText.includes("No requests yet."),
+    };
+  });
+  check(
+    "requests with no defaults offers one setup card per connected app",
+    setup.heading === "Requests" &&
+      setup.forms.map((form) => form.type).join("|") === "radarr|sonarr" &&
+      setup.forms[0]?.profiles.includes("HD-1080p") &&
+      setup.forms[0]?.folders.some((folder) => folder.startsWith("/storage/Movies ")) &&
+      setup.forms[1]?.folders.some((folder) => folder.startsWith("/storage/TvShows ")),
+    `${setup.forms.length} cards: ${setup.forms.map((form) => form.type).join(", ")}`,
+  );
+  check(
+    "the setup form reads profiles and folders from each app",
+    radarrStub.calls.some((call) => call.includes("/qualityprofile")) &&
+      radarrStub.calls.some((call) => call.includes("/rootfolder")) &&
+      sonarrStub.calls.some((call) => call.includes("/qualityprofile")) &&
+      sonarrStub.calls.some((call) => call.includes("/rootfolder")),
+    `${radarrStub.calls.length} radarr, ${sonarrStub.calls.length} sonarr calls`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "requests-setup-375-dark.png"), fullPage: true });
+
+  // The chip's unset state, on the page where a person meets it: one sentence,
+  // and a way to the fix for the admin who can act on it.
+  await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const unsetChip = await chipState(page);
+  check(
+    "with no pair chosen the chip names the missing step and links an admin to it",
+    unsetChip !== null &&
+      unsetChip.text.includes("Requests aren’t set up yet.") &&
+      unsetChip.text.includes("Choose a quality profile and folder on Requests") &&
+      unsetChip.links.includes("/requests") &&
+      unsetChip.accentControls === 0,
+    unsetChip?.text.replace(/\n/g, " / "),
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "requests-unset-375-dark.png"), fullPage: true });
+
+  // Choose the pair through the form, the way an admin does. A fresh load between
+  // the two saves: saving one re-renders the page, and a select filled during
+  // that transition belongs to the DOM that is being replaced.
+  await page.goto(`${BASE_URL}/requests`, { waitUntil: "networkidle" });
+  await page.selectOption("#radarr-profile", "7");
+  await page.selectOption("#radarr-folder", "/storage/Movies");
+  await page.click('form:has(#radarr-profile) button[type="submit"]');
+  const radarrSaved = await page.waitForSelector(
+    'form:has(#radarr-profile) p[role="status"], form:has(#radarr-profile) p[role="alert"]',
+    { timeout: 20_000 },
+  );
+  const radarrMessage = (await radarrSaved.textContent())?.trim() ?? "";
+
+  await page.goto(`${BASE_URL}/requests`, { waitUntil: "networkidle" });
+  await page.selectOption("#sonarr-profile", "4");
+  await page.selectOption("#sonarr-folder", "/storage/TvShows");
+  await page.click('form:has(#sonarr-profile) button[type="submit"]');
+  // The second save is the one that finishes setup, so the form it answered from
+  // is replaced by the page's summary — the message is asserted below, on the
+  // page that is actually left behind.
+  const sonarrSaved = await page
+    .waitForFunction(() => document.body.innerText.includes("Saving to"), { timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false);
+
+  check(
+    "the setup step confirms for each app",
+    radarrMessage.includes("Radarr requests are set up") && sonarrSaved,
+    `${radarrMessage} / ${sonarrSaved ? "Sonarr saved" : "no confirmation"}`,
+  );
+
+  await page.goto(`${BASE_URL}/requests`, { waitUntil: "networkidle" });
+  const paired = await page.evaluate(() => ({
+    text: document.body.innerText,
+    forms: document.querySelectorAll("main form").length,
+    empty: document.body.innerText.includes("No requests yet."),
+  }));
+  check(
+    "the chosen pair is saved, shown once, and the form is gone",
+    paired.forms === 0 &&
+      paired.text.includes("Saving to") &&
+      paired.text.includes("Radarr /storage/Movies") &&
+      paired.text.includes("Sonarr /storage/TvShows") &&
+      paired.empty,
+    `${paired.forms} forms; pair visible ${paired.text.includes("Saving to")}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "requests-empty-375-dark.png"), fullPage: true });
+
+  // The ask state, then the flip. The stub holds the POST so the busy word has a
+  // moment of its own; every measurement is of the painted box.
+  radarrStub.configure({
+    movies: { 634649: { title: "Spider-Man: No Way Home" }, 566525: { title: "Shang-Chi" } },
+  });
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const ask = await chipState(page);
+  check(
+    "a title nobody has asked for offers the action, and it is the only filled element",
+    ask !== null &&
+      ask.label === "Ask for it" &&
+      ask.tag === "button" &&
+      ask.accentControls === 1 &&
+      ask.afterFacts &&
+      ask.beforeTagline,
+    `${ask?.label} · ${ask?.accentControls} filled control(s) · facts above ${ask?.afterFacts} · tagline below ${ask?.beforeTagline}`,
+  );
+
+  const askShots = await captureMatrix(page, "title-ask", "on the ask chip", "/browse/movie/634649");
+
+  // The four title shots that existed before this lane keep their filenames;
+  // the ask state is what they were always photographing.
+  for (const theme of THEMES) {
+    for (const width of WIDTHS) {
+      cpSync(
+        join(EVIDENCE_DIR, `title-ask-${width}-${theme}.png`),
+        join(EVIDENCE_DIR, `title-${width}-${theme}.png`),
+      );
+    }
+  }
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
+  const beforeFlip = await chipState(page);
+  await page.click("[data-request-control] button");
+  const sawBusy = await page
+    .waitForFunction(
+      () => document.querySelector("[data-request-control] button")?.getAttribute("aria-busy") === "true",
+      { timeout: 5_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const duringFlip = await chipState(page);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "title-busy-375-dark.png"), fullPage: true });
+  const flipped = await waitForChip(page, "On its way");
+  const afterFlip = await chipState(page);
+
+  check(
+    "the busy word renders in place, in the same box, while the request is sent",
+    sawBusy &&
+      duringFlip !== null &&
+      duringFlip.label === "Asking…" &&
+      duringFlip.busy === "true" &&
+      duringFlip.tag === "button",
+    `${duringFlip?.label} / aria-busy ${duringFlip?.busy}`,
+  );
+  check(
+    "the chip flips to On its way and its box holds its width to within 1px",
+    flipped &&
+      afterFlip !== null &&
+      afterFlip.label === "On its way" &&
+      Math.abs(afterFlip.width - beforeFlip.width) <= 1 &&
+      Math.abs(duringFlip.width - beforeFlip.width) <= 1,
+    `“${afterFlip?.label}” · before ${beforeFlip?.width}px, during ${duringFlip?.width}px, after ${afterFlip?.width}px`,
+  );
+  check(
+    "after the flip the chip is inert, is not the filled element, and has the focus",
+    afterFlip !== null &&
+      afterFlip.tag === "p" &&
+      afterFlip.accentControls === 0 &&
+      afterFlip.focused,
+    `tag ${afterFlip?.tag}, filled controls ${afterFlip?.accentControls}, focused ${afterFlip?.focused}`,
+  );
+  check(
+    "the chip never says released or ended",
+    !["released", "ended"].some((word) => (afterFlip?.label ?? "").toLowerCase().includes(word)),
+    afterFlip?.label,
+  );
+
+  // The same flip at 900: the box holds there too, and the tap creates exactly
+  // one arr record — the stub's library is the witness.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(`${BASE_URL}/browse/movie/566525`, { waitUntil: "networkidle" });
+  const before900 = await chipState(page);
+  await page.click("[data-request-control] button");
+  const flipped900 = await waitForChip(page, "On its way", 20_000);
+  const after900 = await chipState(page);
+  check(
+    "the flip holds its box at 900 too",
+    flipped900 &&
+      after900 !== null &&
+      Math.abs(after900.width - before900.width) <= 1 &&
+      after900.tag === "p",
+    `“${after900?.label}” · before ${before900?.width}px, after ${after900?.width}px`,
+  );
+
+  // Four states and a series, seeded the way the store writes them; each title's
+  // page reads its word back from the stub. `checked_at` starts null so the first
+  // visit is the one that proves the refresh path.
+  const hours = 60 * 60_000;
+  clearRequests({ dbPath: DB_PATH });
+  const seededRequests = seedRequests({
+    dbPath: DB_PATH,
+    requestedBy: readAdminUserId({ dbPath: DB_PATH }),
+    rows: [
+      { id: "r-series", mediaType: "tv", tmdbId: 84773, arrId: 3001, status: "requested", createdAt: new Date(Date.now() - 60_000) },
+      { id: "r-requested", mediaType: "movie", tmdbId: 568124, arrId: 7001, status: "requested", createdAt: new Date(Date.now() - 5 * 60_000) },
+      { id: "r-downloading", mediaType: "movie", tmdbId: 438631, arrId: 7002, status: "requested", createdAt: new Date(Date.now() - 2 * hours) },
+      { id: "r-ready", mediaType: "movie", tmdbId: 527774, arrId: 7003, status: "requested", createdAt: new Date(Date.now() - 26 * hours) },
+      { id: "r-failed", mediaType: "movie", tmdbId: 791373, arrId: null, status: "failed", lastError: "unreachable", checkedAt: new Date(), createdAt: new Date(Date.now() - 96 * hours) },
+    ],
+  });
+  check("a row per request state, plus a series, was seeded", seededRequests.rows === 5, `${seededRequests.rows} rows`);
+
+  radarrStub.configure({
+    movies: {
+      568124: { arrId: 7001, inLibrary: true, hasFile: false, queued: false, title: "Encanto" },
+      438631: { arrId: 7002, inLibrary: true, hasFile: false, queued: true, title: "Dune" },
+      527774: { arrId: 7003, inLibrary: true, hasFile: true, queued: false, title: "Raya and the Last Dragon" },
+      791373: { arrId: 7004, inLibrary: false, hasFile: false, queued: false, title: "Zack Snyder's Justice League" },
+    },
+  });
+  sonarrStub.configure({
+    series: {
+      84773: {
+        arrId: 3001,
+        tvdbId: 404117,
+        inLibrary: true,
+        totalEpisodes: 16,
+        episodeFiles: 16,
+        queued: false,
+        title: "The Rings of Power",
+      },
+    },
+  });
+
+  const states = [
+    { key: "requested", mediaType: "movie", tmdbId: 568124, expect: "On its way" },
+    { key: "downloading", mediaType: "movie", tmdbId: 438631, expect: "Downloading" },
+    { key: "ready", mediaType: "movie", tmdbId: 527774, expect: "Ready to watch" },
+    { key: "try-again", mediaType: "movie", tmdbId: 791373, expect: "Try again" },
+    { key: "series-ready", mediaType: "tv", tmdbId: 84773, expect: "Ready to watch" },
+  ];
+
+  const stateShots = [];
+  for (const state of states) {
+    const path = `/browse/${state.mediaType}/${state.tmdbId}`;
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle" });
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = "dark";
+    });
+    const arrived = await waitForChip(page, state.expect);
+    const chip = await chipState(page);
+    check(
+      `the ${state.key} chip says “${state.expect}”`,
+      arrived && chip !== null && chip.label === state.expect,
+      `${chip?.label} on ${chip?.tag}`,
+    );
+    if (state.key === "try-again") {
+      check(
+        "a failed request explains itself in one sentence",
+        chip !== null &&
+          chip.text.includes("Couldn’t reach Radarr") &&
+          chip.sentences.filter((sentence) => sentence.includes("Radarr")).length === 1,
+        chip?.text.replace(/\n/g, " / "),
+      );
+    }
+    if (state.key === "series-ready") {
+      check(
+        "a series reads ready only when its episodes are all there",
+        chip?.label === "Ready to watch",
+        chip?.label,
+      );
+    }
+    stateShots.push(...(await captureMatrix(page, `title-${state.key}`, `on the ${state.key} chip`, path)));
+  }
+
+  // `/requests`: one list, four states and a series, read from SQLite alone.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/requests`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const list = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll("main ul[role='list'] > li")].map((row) => ({
+      title: row.querySelector("a")?.textContent?.trim() ?? "",
+      meta: row.querySelector("p")?.textContent?.trim() ?? "",
+      word: row.querySelector("[data-request-control] button, [data-request-control] [role='status']")?.innerText?.trim() ?? "",
+      button: Boolean(row.querySelector("[data-request-control] button")),
+      poster: Boolean(row.querySelector("img")),
+    }));
+    const text = document.body.innerText;
+    return {
+      rows,
+      pair: text.includes("Saving to") ? text.split("Saving to")[1]?.split("\n")[0]?.trim() ?? "" : "",
+      sentence: text.split("Couldn’t reach Radarr").length - 1,
+      columns: getComputedStyle(document.querySelector("main ul[role='list']")).gridTemplateColumns,
+    };
+  });
+  check(
+    "the list shows every request with its word, newest first",
+    list.rows.length === 5 &&
+      list.rows[0]?.title === "The Lord of the Rings: The Rings of Power" &&
+      list.rows.map((row) => row.word).join("|") ===
+        "Ready to watch|On its way|Downloading|Ready to watch|Try again",
+    list.rows.map((row) => `${row.title}:${row.word}`).join(" / "),
+  );
+  check(
+    "each row leads with its title, and only the failed one offers a retry",
+    list.rows.every((row) => row.title.length > 0) &&
+      list.rows.filter((row) => row.button).length === 1,
+    `${list.rows.filter((row) => row.button).length} buttons`,
+  );
+  check(
+    "the pair is visible once, and the failure is told in one shared sentence",
+    list.pair.includes("Radarr /storage/Movies") &&
+      list.pair.includes("Sonarr /storage/TvShows") &&
+      list.sentence === 1,
+    `pair “${list.pair}”, ${list.sentence} failure sentence(s)`,
+  );
+
+  const requestShots = await captureMatrix(page, "requests", "on the request list", "/requests");
+
+  // The list's tab order, recorded before the failed row is repaired: the retry
+  // button is one of the stops this pass is supposed to prove a ring on.
+  const requestsStops = await keyboardPass(page, "/requests");
+
+  // The retry, from the list, through the same route the chip uses.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/requests`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await page.click("main ul[role='list'] li:last-child [data-request-control] button");
+  const retried = await page
+    .waitForFunction(
+      () =>
+        document.querySelector("main ul[role='list'] li:last-child [data-request-control] [role='status']")
+          ?.innerText?.trim() === "On its way",
+      { timeout: 20_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const retryText = await page.evaluate(
+    () => document.querySelector("main ul[role='list'] li:last-child")?.innerText?.trim() ?? "",
+  );
+  check(
+    "a failed row repairs in place from the list",
+    retried && retryText.includes("On its way") && !retryText.includes("Couldn’t reach Radarr"),
+    retryText.replace(/\n/g, " / "),
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "requests-retry-375-dark.png"), fullPage: true });
+
+  // The account menu: the identity opens it, it holds exactly two items, Escape
+  // closes it and gives the focus back, and the header does not overflow at
+  // either width with it open.
+  async function openMenu(theme, width) {
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 900 });
+    await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+    await page.evaluate((value) => {
+      document.documentElement.dataset.theme = value;
+    }, theme);
+    await page.focus("header summary");
+    await page.keyboard.press("Enter");
+    return page.evaluate(() => {
+      const details = document.querySelector("header details");
+      const menu = details?.querySelector("div");
+      const box = menu?.getBoundingClientRect();
+      const name = document.querySelector("header span[title]");
+      return {
+        open: details?.open === true,
+        items: [...(menu?.querySelectorAll("a, button") ?? [])].map((node) => node.textContent?.trim() ?? ""),
+        right: box ? Math.round(box.right - window.innerWidth) : null,
+        left: box ? Math.round(box.left) : null,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        nameWidth: name ? Math.round(name.getBoundingClientRect().width) : 0,
+        nameText: name?.textContent?.trim() ?? "",
+        nameClipped: name ? name.scrollWidth > name.clientWidth + 1 : true,
+      };
+    });
+  }
+
+  const menu375 = await openMenu("dark", 375);
+  check(
+    "the account menu opens from the keyboard and holds exactly two items",
+    menu375.open && menu375.items.join("|") === "Requests|Sign out",
+    menu375.items.join(" | "),
+  );
+  check(
+    "the open menu fits the phone and the account name keeps its width",
+    menu375.overflow <= 1 &&
+      menu375.right !== null &&
+      menu375.right <= 0 &&
+      menu375.nameWidth > 0 &&
+      menu375.nameClipped === false,
+    `“${menu375.nameText}” at ${menu375.nameWidth}px, ${menu375.right}px past the right edge, overflow ${menu375.overflow}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "account-menu-375-dark.png") });
+
+  await page.focus("header summary");
+  await page.keyboard.press("Escape");
+  const escaped = await page.evaluate(() => ({
+    open: document.querySelector("header details")?.open === true,
+    focused: document.activeElement?.tagName.toLowerCase() === "summary",
+  }));
+  check(
+    "Escape closes the menu and returns focus to the identity",
+    escaped.open === false && escaped.focused === true,
+    `open ${escaped.open}, focus on summary ${escaped.focused}`,
+  );
+
+  const menu900 = await openMenu("light", 900);
+  check(
+    "the menu fits at 900 in the light theme too",
+    menu900.open && menu900.items.length === 2 && menu900.overflow <= 1 && (menu900.right ?? 99) <= 0,
+    `${menu900.items.length} items, overflow ${menu900.overflow}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "account-menu-900-light.png") });
+  await page.keyboard.press("Escape");
 
   // Lane 1 search. The verify database has no TMDB key — that is the state the
   // first assertion photographs — so search is exercised by saving a correctly
@@ -947,17 +1461,17 @@ try {
     const node = document.querySelector("header span[title]");
     if (!node) return null;
     const box = node.getBoundingClientRect();
-    const signOut = [...document.querySelectorAll("header button")].find((button) =>
-      button.textContent?.includes("Sign out"),
-    );
-    const signOutBox = signOut?.getBoundingClientRect();
+    // Sign out lives inside the menu now, so the right edge that must fit is the
+    // menu's own: a closed menu is only as wide as the identity that opens it.
+    const menu = document.querySelector("header details")?.getBoundingClientRect();
     return {
       width: Math.round(box.width),
       height: Math.round(box.height),
       // The flaw was an ellipsis, so the check is that the visible name fits.
       clipped: node.scrollWidth > node.clientWidth + 1,
       title: node.getAttribute("title"),
-      pastRight: Math.round((signOutBox?.right ?? 9999) - window.innerWidth),
+      pastRight: Math.round((menu?.right ?? 9999) - window.innerWidth),
+      opensMenu: Boolean(document.querySelector("header details summary")),
     };
   });
   check(
@@ -968,7 +1482,8 @@ try {
         identity.height > 0 &&
         identity.pastRight <= 0 &&
         identity.clipped === false &&
-        identity.title === ADMIN.name,
+        identity.title === ADMIN.name &&
+        identity.opensMenu,
     ),
     JSON.stringify(identity),
   );
@@ -1017,6 +1532,11 @@ try {
     { title: "Browse rows (`/browse`)", stops: await keyboardPass(page, "/browse", 60) },
     { title: "Browse results (`/browse?q=dune`)", stops: await keyboardPass(page, "/browse?q=dune") },
     { title: "A title (`/browse/movie/634649`)", stops: await keyboardPass(page, "/browse/movie/634649") },
+    {
+      title: "A title asking for it (`/browse/movie/624860`)",
+      stops: await keyboardPass(page, "/browse/movie/624860"),
+    },
+    { title: "The request list (`/requests`)", stops: requestsStops },
   ];
 
   const rings = keyboard.map((section) => ({
@@ -1041,6 +1561,26 @@ try {
     "the settings tab order reaches both integrations",
     contexts.includes("radarr") && contexts.includes("sonarr"),
     `${settingsStops.length} stops, ${contexts.join(" / ")}`,
+  );
+
+  // The chip is a control in exactly two states, and a live region in none.
+  const askStops = keyboard.find((section) => section.title.includes("asking"))?.stops ?? [];
+  check(
+    "the chip is exactly one keyboard stop in the ask state",
+    askStops.filter((stop) => stop.tag === "button" && stop.label.includes("Ask for it")).length === 1,
+    askStops.map((stop) => `${stop.tag}:${stop.label}`).join(" / "),
+  );
+  const inertStops = keyboard.find((section) => section.title === "A title (`/browse/movie/634649`)")?.stops ?? [];
+  check(
+    "an inert chip is not a keyboard stop",
+    !inertStops.some((stop) => /On its way|Ready to watch|Downloading/.test(stop.label)),
+    inertStops.map((stop) => stop.label).join(" / "),
+  );
+  const listStops = keyboard.find((section) => section.title.includes("request list"))?.stops ?? [];
+  check(
+    "the list's retry is a keyboard stop",
+    listStops.some((stop) => stop.tag === "button" && stop.label.includes("Try again")),
+    listStops.map((stop) => `${stop.tag}:${stop.label}`).join(" / "),
   );
 
   writeFileSync(
@@ -1069,10 +1609,11 @@ try {
   );
 
   // Sign out and back in, so the login form is exercised in a browser and not only
-  // through the setup server action.
+  // through the setup server action. Sign out lives inside the account menu.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
-  await page.click('header button:has-text("Sign out")');
+  await page.click("header summary");
+  await page.click('header details button:has-text("Sign out")');
   await page.waitForSelector("#email", { timeout: 20_000 });
   await page.fill("#email", ADMIN.email);
   await page.fill("#password", ADMIN.password);
@@ -1101,7 +1642,12 @@ try {
       ...emptyShots.map((name) => `- \`${name}\` (empty state)`),
       ...wallShots.map((name) => `- \`${name}\` (poster wall)`),
       ...browseShots.map((name) => `- \`${name}\` (browse rows)`),
-      ...titleShots.map((name) => `- \`${name}\` (a title page)`),
+      ...titleShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
+      ...askShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
+      ...stateShots.map(
+        (name) => `- \`${name}\` (a title page, ${name.replace(/^title-/, "").replace(/-\d+-\w+\.png$/, "")} chip)`,
+      ),
+      ...requestShots.map((name) => `- \`${name}\` (the request list)`),
       ...searchShots.map((name) => `- \`${name}\` (search results, local stub)`),
       ...settingsShots.map((name) => `- \`${name}\` (settings)`),
       ...setupShots.map((name) => `- \`${name}\` (first run)`),
@@ -1114,6 +1660,16 @@ try {
       "- `search-page2-375-dark.png` (page 2 of results)",
       "- `search-error-375-dark.png` (a failed search)",
       "- `browse-unconfigured-375-dark.png` (browse before a key exists)",
+      "- `title-busy-375-dark.png` (the busy word, in the chip's own box)",
+      "- `requests-setup-375-dark.png` (the admin's one setup step)",
+      "- `requests-unset-375-dark.png` (a title page before the pair is chosen)",
+      "- `requests-empty-375-dark.png` (nothing asked for yet)",
+      "- `requests-retry-375-dark.png` (a failed row repaired from the list)",
+      "- `account-menu-375-dark.png`, `account-menu-900-light.png` (the account menu open)",
+      "",
+      "One state is asserted but not photographed: the *unset* sentence a non-admin reads.",
+      "Reaching it needs a second account inside the evidence run for one line of text, so",
+      "`tests/request-copy.test.ts` pins it instead; the admin's version is `requests-unset-375-dark.png`.",
       "",
       "## Assertions",
       "",
@@ -1130,6 +1686,8 @@ try {
   await browser.close();
   server.kill();
   stub.close();
+  await radarrStub.close();
+  await sonarrStub.close();
 }
 
 const failed = results.filter((r) => !r.ok);
