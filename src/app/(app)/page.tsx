@@ -42,7 +42,19 @@ export default async function ShelfPage({
           What are we watching next?
         </h1>
         <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-muted sm:max-w-[58ch]">
-          {hasWall ? "Popular on TMDB this week." : emptyLine(shelf.state, isAdmin)}
+          {hasWall ? (
+            <>
+              Popular on TMDB this week.{" "}
+              <Link
+                href="/browse"
+                className="font-medium text-foreground underline underline-offset-4 hover:text-accent"
+              >
+                Browse all
+              </Link>
+            </>
+          ) : (
+            emptyLine(shelf.state, isAdmin)
+          )}
         </p>
 
         <div className="mt-7 sm:mt-8">
@@ -61,6 +73,15 @@ export default async function ShelfPage({
               className="rounded font-medium text-foreground underline underline-offset-4 hover:text-accent"
             >
               Clear the search
+            </Link>
+            {/* The shelf can only narrow the titles it already has. When that
+                misses, the catalogue search is one link away rather than a dead
+                end that reads as "this title does not exist". */}
+            <Link
+              href={`/browse?q=${encodeURIComponent(query)}`}
+              className="rounded font-medium text-foreground underline underline-offset-4 hover:text-accent"
+            >
+              Search all of TMDB
             </Link>
           </div>
         ) : null}
