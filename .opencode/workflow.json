@@ -26,8 +26,8 @@
   },
   "verify": {
     "surface": "web",
-    "seed": "",
-    "capture": "",
+    "seed": "npm run seed",
+    "capture": "npm run capture",
     "widths": [
       375,
       900
@@ -36,7 +36,7 @@
       "light",
       "dark"
     ],
-    "notes": ""
+    "notes": "capture self-seeds the disposable database in data/verify, builds, starts the production server on :3100 with verify-only secrets, drives the three-screen first run in headless Chromium, and writes empty-{375,900}-{light,dark}.png plus keyboard.md and capture.md to docs/evidence/. No poster data exists before task 3, so the four shots are the empty state."
   },
   "rubrics": {
     "default": "perception"

@@ -37,7 +37,13 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/drizzle ./drizzle
-COPY --from=build /app/scripts ./scripts
+# Only the scripts the container actually runs. Copying scripts/ wholesale also
+# ships the verification harness (throwaway secrets, a seed that deletes a
+# database) into the production image, which the hardened posture here does not
+# want lying around unused.
+COPY --from=build /app/scripts/entrypoint.mjs ./scripts/entrypoint.mjs
+COPY --from=build /app/scripts/migrate.mjs ./scripts/migrate.mjs
+COPY --from=build /app/scripts/backup.mjs ./scripts/backup.mjs
 # Next only traces the drizzle-orm subpaths the app imports, which omits the
 # migrator that scripts/migrate.mjs needs. The full package is small.
 COPY --from=build /app/node_modules/drizzle-orm ./node_modules/drizzle-orm

@@ -61,6 +61,23 @@ the app is running, and keeps the last 14. Schedule it on the host:
 15 3 * * * cd /srv/requester && docker compose exec -T requester node scripts/backup.mjs >> /var/log/requester-backup.log 2>&1
 ```
 
+### If the backup cannot open the database
+
+On Docker Desktop for Windows or macOS the database lives on a bind mount that will not let a second
+process open it while the app holds it. SQLite reports `SQLITE_CANTOPEN` ("unable to open database
+file") and the script now prints the remedy. Take the dump with the app stopped:
+
+```bash
+docker compose stop requester
+docker compose run --rm --no-deps --entrypoint node requester scripts/backup.mjs
+docker compose start requester
+```
+
+On a native Linux host the `docker compose exec` form is expected to work, because SQLite allows
+several processes on an ordinary filesystem. **That combination has not been tested here** — the
+verification in `docs/evidence/backup-restore.md` was run with the app stopped, so treat the
+while-running form as unverified until it is seen working on the host you deploy to.
+
 ## Restore
 
 ```bash

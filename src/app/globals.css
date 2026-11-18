@@ -32,11 +32,11 @@
   --border: #e3e1da;
   --foreground: #17171a;
   --muted: #6b6b74;
-  --accent: #a86400;
+  --accent: #8f5300;
   --accent-foreground: #fffaf0;
   --success: #1f7a4d;
   --danger: #b3261e;
-  --focus: #a86400;
+  --focus: #8f5300;
   --radius: 0.75rem;
 }
 

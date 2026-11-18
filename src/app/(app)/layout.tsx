@@ -21,14 +21,23 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-dvh">
       <header className="sticky top-0 z-10 border-b border-border bg-background/80 backdrop-blur">
-        <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-6">
-          <span className="text-sm font-semibold uppercase tracking-[0.25em] text-foreground">Requester</span>
-          <div className="flex items-center gap-4">
-            <span className="hidden max-w-[16rem] truncate text-sm text-muted sm:inline">{current.name}</span>
-            <form action={signOut}>
+        <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
+          <span className="shrink-0 text-sm font-semibold uppercase tracking-[0.2em] text-foreground sm:tracking-[0.25em]">
+            Requester
+          </span>
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            {/* Always present, never just at sm+: on a shared phone the reader
+                has to know whose account is open before signing out. */}
+            <span
+              title={current.name}
+              className="max-w-[6.5rem] truncate text-sm text-muted sm:max-w-[16rem]"
+            >
+              {current.name}
+            </span>
+            <form action={signOut} className="shrink-0">
               <button
                 type="submit"
-                className="rounded text-sm text-muted underline-offset-4 hover:text-foreground hover:underline"
+                className="inline-flex h-10 items-center rounded px-1 text-sm text-muted underline-offset-4 hover:text-foreground hover:underline"
               >
                 Sign out
               </button>

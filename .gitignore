@@ -52,5 +52,4 @@ Thumbs.db
 # Requester runtime state
 data/
 backups/
-docs/evidence/
 next-env.d.ts
