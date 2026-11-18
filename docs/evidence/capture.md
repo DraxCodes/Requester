@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `36b694e` + uncommitted changes
+- Commit: `f38e87d` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -117,6 +117,7 @@
 | PASS | no horizontal overflow on settings at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 light | 900 <= 900 |
 | PASS | a saved key shows only its last four, and the plaintext is never rendered | mask ••••cdef; field cleared: true |
+| PASS | the key saved and came back masked to its last four |  |
 | PASS | search names the query and renders the stub's titles | Results for “dune” — 2 posters |
 | PASS | search drops people and malformed results | filtered |
 | PASS | search results link to their title pages | /browse/movie/438631, /browse/tv/84773 |

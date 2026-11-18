@@ -123,7 +123,7 @@ src/
     types.ts                      ShelfTitle gains detail fields (all optional)
   components/poster/
     poster-card.tsx               gains a link to the detail page
-    poster-wall.tsx               unchanged
+    poster-wall.tsx               gains an optional `priority` for the first row
     poster-row.tsx                one titled row for browse
 ```
 
@@ -316,3 +316,46 @@ this as taken; changing it needs a measured repeat-search rate, not a hunch.
   form and in the panel; a single-page result set and a search-unconfigured state have no shot;
   and the filled link-CTAs now carry the same `hover:opacity-90` as `Button`'s primary variant.
   None is on the main path. A future pass should fix them together, not one per commit.
+
+### From the two-axis review
+
+The standards and spec passes over `2443e6b..HEAD` found no behavioural defect in the lane, and
+fourteen items between them. What changed:
+
+- **`search-results.tsx` exists after all.** §5 named the file and the first build inlined the
+  component into `page.tsx` behind a five-way branch without recording it. It is extracted now, so
+  the tree matches §5 and the page file is navigation and state, not four result panels.
+- **The shelf's empty states got honest.** `EmptyShelfNotice` treated every non-unconfigured state
+  as a failure, so a *fresh* shelf with no titles said "The shelf couldn't reach TMDB" — sending an
+  admin to check a key that was working. It now has a `fresh` branch. The error panel also gained
+  **Browse the catalogue**: the rows and the search travel different URLs, so one dead endpoint is
+  not a dead catalogue, and before this the only exits from a shelf failure were Settings and a
+  retry of the same call.
+- **`MEDIA_TYPES` is a `Record<MediaType, true>`, not a `string[]`.** The list form compiled if
+  `MediaType` ever gained a member, and the new value would 404 on a route the type system said
+  existed. Keyed by the type, widening it breaks the build in the one place that decides whether a
+  URL segment is a media type.
+- **`settleImages` moved to `scripts/settle-images.mjs`.** It had been written twice and only the
+  capture copy was right: `decode()` on an image whose request has not started rejects, so the live
+  copy returned immediately and could photograph the placeholder it was meant to wait for.
+- **The capture no longer swallows a failed key save.** A `.catch(() => {})` on the masked-key wait
+  meant a save that did not land surfaced forty lines later as "0 posters", which reads like a TMDB
+  problem.
+- **Three §7 assertions now exist** rather than being implied: a v4 token on a detail read (not just
+  search), a failing row degrading to its saved snapshot while siblings render, and the two new log
+  lines carrying neither the query nor the key. 150 tests became 153.
+
+Recorded rather than changed:
+
+- **Four copies of the unconfigured panel** (shelf, browse rows, browse search, title). Two are this
+  lane's. Sharing them means a component that takes a different action per surface — Settings from
+  the shelf, nothing from the title — so the duplication is the cheaper of the two for now.
+- **`describeFailure` logs `error.name`**, so a DNS failure and a socket reset both read as
+  `TypeError`. Widening it to the message risks putting a request URL in the log, which is the thing
+  the seam is careful not to do; left as is deliberately.
+- **`getRow` is a fifth export** beyond §5's four, `generateMetadata` is not in §5's file list, and
+  the pager offers "Previous" where §2 said "a 'more' link". All three are improvements found while
+  building; none is in §11's earlier list because this is that list.
+- **§7's "metadata rows share one baseline" on the detail page was never asserted.** The detail
+  facts are one wrapping line, not a row of aligned cells, so there is no baseline to hold; §11's
+  0-in-33 measurement is about the browse rows, which is the claim that has meaning.

@@ -5,11 +5,14 @@ through the shipped Settings screen, a poster wall sourced from TMDB's trending 
 `/api/img`, and — since lane 1 — three browse rows, a catalogue search and a title page the same
 way.
 
-Run 2026-11-18 against the tree that became `179c2da` (the shelf half first ran at `c29def8`, and
-the browse half was re-run after the gate's copy fix, which is why the shots show the shipped
-composition rather than the first draft). The record
-exists because task 3 shipped with the shelf half **unverified**: [issues/03-gate-followups.md](../../.scratch/requester/issues/03-gate-followups.md)
-carried it as evidence debt.
+Run 2026-11-18 against the tree at `f38e87d` (the shelf half first ran at `c29def8`). It has been
+re-run twice since the first pass: once after the gate's copy fix and once after the review's
+harness fix, so the shots show the shipped composition rather than the first draft, and the last
+run used the shared `settleImages` rather than the weaker copy the live script used to carry.
+
+The record exists because task 3 shipped with the shelf half **unverified**:
+[issues/03-gate-followups.md](../../.scratch/requester/issues/03-gate-followups.md) carried it as
+evidence debt.
 
 ## Why this is not `npm run capture`
 
