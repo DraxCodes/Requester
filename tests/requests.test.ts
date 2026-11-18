@@ -501,6 +501,44 @@ describe("the list", () => {
       .run();
 
     const items = listRequests();
-    expect(items[0]).toMatchObject({ title: null, posterPath: null, requestedBy: null });
+    expect(items[0]).toMatchObject({
+      title: null,
+      posterPath: null,
+      requestedBy: null,
+      tvdbId: null,
+    });
+  });
+
+  it("carries the cached tvdb id, so a retry can still match the series exactly", () => {
+    getDb()
+      .insert(mediaCache)
+      .values({
+        tmdbId: 1399,
+        mediaType: "tv",
+        payload: JSON.stringify({
+          tmdbId: 1399,
+          mediaType: "tv",
+          title: "Game of Thrones",
+          posterPath: null,
+          externalIds: { tvdbId: 121361 },
+        }),
+        fetchedAt: new Date(),
+      })
+      .run();
+    getDb()
+      .insert(request)
+      .values({
+        id: "r3",
+        mediaType: "tv",
+        tmdbId: 1399,
+        arrId: null,
+        status: "failed",
+        lastError: "unreachable",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .run();
+
+    expect(listRequests()[0]).toMatchObject({ tvdbId: 121361, status: "failed" });
   });
 });

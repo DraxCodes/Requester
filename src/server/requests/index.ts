@@ -43,6 +43,8 @@ export type RequestListItem = RequestState & {
   title: string | null;
   year: number | null;
   posterPath: string | null;
+  /** From lane 1's cache, so a retry from this page can still match the series exactly. */
+  tvdbId: number | null;
   requestedBy: string | null;
   createdAt: Date;
 };
@@ -232,6 +234,7 @@ export function listRequests(): RequestListItem[] {
       title: cached?.title ?? null,
       year: cached?.year ?? null,
       posterPath: cached?.posterPath ?? null,
+      tvdbId: cached?.externalIds?.tvdbId ?? null,
       requestedBy: requestedBy ? (requestedBy.trim().split(/\s+/)[0] ?? null) : null,
       createdAt: row.createdAt,
     };

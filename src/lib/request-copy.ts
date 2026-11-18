@@ -126,3 +126,19 @@ export function statusRank(status: RequestStatus | "none"): number {
       return 3;
   }
 }
+
+/**
+ * When a request was made, in the same voice as `checkedLabel`.
+ *
+ * The list is read fresh on every visit, so this is computed on the server and
+ * never ticks: a page that ages in place would need a timer for one line.
+ */
+export function askedLabel(createdAt: Date, now: number = Date.now()): string {
+  const minutes = Math.floor((now - createdAt.getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}

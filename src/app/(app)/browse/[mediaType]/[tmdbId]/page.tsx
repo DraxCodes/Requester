@@ -213,7 +213,7 @@ export default async function TitlePage({
             tvdbId={title.externalIds?.tvdbId ?? null}
             initial={toView(requestState)}
             isAdmin={isAdmin}
-            setupHref={null}
+            setupHref="/requests"
           />
 
           {title.tagline ? (

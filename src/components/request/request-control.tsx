@@ -42,6 +42,8 @@ type Props = {
   setupHref?: string | null;
   /** The list sets this false: twenty rows must not make twenty arr calls. */
   refreshOnMount?: boolean;
+  /** `mt-6` on the title page; the list rows set their own spacing. */
+  className?: string;
 };
 
 export function RequestControl({
@@ -52,6 +54,7 @@ export function RequestControl({
   isAdmin,
   setupHref = null,
   refreshOnMount = true,
+  className = "mt-6",
 }: Props) {
   const [state, setState] = useState<RequestStateView>(initial);
   const [busy, setBusy] = useState(false);
@@ -118,7 +121,7 @@ export function RequestControl({
     state.status === "ready" || state.status === "downloading" ? state.status : "requested";
 
   return (
-    <div className="mt-6">
+    <div className={className}>
       {interactive ? (
         <RequestButton onClick={ask} busy={busy}>
           {busy ? REQUEST_BUSY_LABEL : requestLabel(retry && state.status === "none" ? "failed" : state.status)}

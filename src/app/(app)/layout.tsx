@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { SettingsNavLink } from "@/components/app-nav";
+import { AccountMenu, SettingsNavLink } from "@/components/app-nav";
 import { setupRequired } from "@/server/auth/bootstrap";
 import { devAutoLoginEnabled } from "@/server/auth/dev-login";
 import { requireUser } from "@/server/auth/session";
@@ -28,8 +28,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // old header clipped it to "Alexandra …". The first name is what identifies the
   // account on a shared phone; the whole name stays on the element as its title
   // and as the accessible name, so nothing is lost to a screen reader.
-  const [firstName, ...restOfName] = current.name.trim().split(/\s+/);
-  const rest = restOfName.join(" ");
+  //
+  // The identity is the account menu, and Sign out lives inside it: a plain
+  // `Requests` link beside the name took its width to zero at 375, and three
+  // header controls needed all 343 available px. This arrangement needs 324 and
+  // leaves the name 112 (lane 2, §3).
 
   return (
     <div className="min-h-dvh">
@@ -45,32 +48,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </Link>
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             {current.role === "admin" ? <SettingsNavLink /> : null}
-            {/* Identity, not a control: one size down and a weight heavier than the
-                two links beside it, so it never reads as a third control that does
-                nothing. Always present, never just at sm+: on a shared phone the
-                reader has to know whose account is open. */}
-            <span
-              title={current.name}
-              className="min-w-0 max-w-[7rem] truncate text-xs font-medium text-muted sm:max-w-[16rem]"
-            >
-              <span aria-hidden="true">
-                {firstName}
-                {rest ? <span className="hidden sm:inline"> {rest}</span> : null}
-              </span>
-              <span className="sr-only">{current.name}</span>
-            </span>
-            {/* Not rendered at all with auto sign-in on: /login would send the browser
-                straight back here, so the control would silently undo itself. */}
-            {autoSignIn ? null : (
-              <form action={signOut} className="shrink-0">
-                <button
-                  type="submit"
-                  className="inline-flex h-10 items-center rounded px-1 text-sm text-muted underline-offset-4 hover:text-foreground hover:underline"
-                >
-                  Sign out
-                </button>
-              </form>
-            )}
+            {/* Identity, not a third control competing with Settings: one size
+                down and a weight heavier than the links beside it, and the menu
+                it opens is where Requests and Sign out live. Always present,
+                never just at sm+: on a shared phone the reader has to know
+                whose account is open. */}
+            <AccountMenu name={current.name} canSignOut={!autoSignIn} signOut={signOut} />
           </div>
         </div>
       </header>
