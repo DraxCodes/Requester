@@ -497,5 +497,46 @@ reachable, and each is independently revertable.
 
 ## 11. As built
 
-Filled in during the build: what landed differently, what the first `perception` gate scored and
-which seam it named, and the measured facts that refuted a claim in this spec.
+Landed on `main` as four slices: `6f98a1b` (arr + store + copy), `80e2ae3` (route, island,
+title chip), `21b02f3` (`/requests`, setup step, account menu), `93cb4ae` (capture, stub,
+live-arr), then `6bd16f5` closing the first gate's findings. 199 unit tests, 179 capture
+assertions, `check` and `doctor` clean.
+
+**First `perception` gate: 7/10, "nearly clean"** (`93cb4ae`). Five named flaws, all on the
+evidence rather than the main path: the empty state said the same thing three times; the 375
+pair line broke "Sonarr" from its path; the 900-light menu frame was taken mid-transition; the
+retry shot had the sticky header painted over the first row; and the four non-populated states
+were 375/dark only, with the unconfigured state not shot at all.
+
+**Second gate: 8/10, ship** (`6bd16f5`). All five verified closed on the images. Sixteen new
+frames gave every non-populated state 375/900 × light/dark; transitions are disabled for the
+run so no frame is mid-paint; the retry shot scrolls to the top first; and the keyboard pass
+now covers the empty list and the defaults form. Two nits remain, both below the user's
+notice: a middot dangles before "Change" when the pair line wraps at 375, and `/requests`
+uses `max-w-3xl` where the shell uses `max-w-5xl`.
+
+**Measured facts that refuted this spec:**
+
+- "the run asserts the stub saw the lookup, the POST and the queue read" (§5, §8) was not
+  true of the first run. The stub witness was added in `6bd16f5`: the flip asserts lookup,
+  POST and read-back, and the downloading row asserts the queue call.
+- "the live region announces the word" (§7) had no assertion. It now checks `role="status"`
+  and `aria-live="polite"` on the flipped chip.
+- "within 1 px before, during and after the tap at 375 and 900" (§7) measured only before and
+  after at 900. The busy measurement was added at 900.
+- "an inert chip is not a keyboard stop" (§7) was vacuously true: the page it read had
+  already navigated away and showed the ask chip. It now re-opens the ready title and
+  requires the chip to be a `p` reading "Ready to watch".
+- `requests-unset-*` is the unset chip on a *title page*; the list's unset state is
+  `requests-setup-*`. The spec's shot list named the title shot for the list state; the
+  generator says which is which.
+
+**What landed differently:** tests live in `tests/request-copy.test.ts` rather than
+`tests/requests.test.ts`, and `src/server/arr/payload.ts` exists so `live-arr.mjs` posts the
+app's own body instead of a copy. The non-admin branches of the unconfigured and setup cards
+are pinned by test rather than photographed: reaching them needs a second account inside the
+evidence run.
+
+**Not run here:** `scripts/live-arr.mjs` against real Radarr/Sonarr. It needs an operator,
+`--confirm-writes`, and the admin's stored pair; `docs/evidence/live-arr.md` remains the
+"Not run" stub until someone does.
