@@ -1,0 +1,85 @@
+import type { BrowseSection } from "@/server/metadata";
+import { PosterCard } from "./poster-card";
+
+/**
+ * One discovery rail: a heading and a horizontal list of posters.
+ *
+ * A rail, not a wall, because the complaint was length: three walls of twelve
+ * to twenty-four posters were six screens at 900, and three rails are one. The
+ * list is a native scroller — no client island, no buttons — so the URL stays
+ * the only state, exactly as lane 1 decided for search and paging.
+ *
+ * The heading is labelled, not "See all"-linked: every title is already in the
+ * rail, and a link that lands on the same page is worse than a heading.
+ *
+ * An empty rail keeps its heading and says why it is empty. Dropping the section
+ * would reflow the page as its neighbours arrive and read as a missing feature;
+ * a stale rail says it is the copy we saved, the same honesty the shelf uses.
+ */
+export function PosterRail({ section, priority = false }: { section: BrowseSection; priority?: boolean }) {
+  const headingId = `rail-${section.id}`;
+  const note =
+    section.titles.length === 0
+      ? section.state === "unconfigured"
+        ? "Connect TMDB in Settings to fill this list."
+        : section.state === "fresh"
+          // A fresh, empty list is an answer, not a failure: TMDB had nothing
+          // this week. Borrowing the failure voice would send someone to check a
+          // key that is fine.
+          ? "TMDB had nothing to show in this list."
+          : // The page below the rails carries the one retry control. A second
+            // "try again" in prose beside it asked the same question twice.
+            "TMDB didn’t answer just now."
+      : section.state === "stale"
+        ? "Saved earlier — TMDB didn’t answer just now."
+        : null;
+
+  return (
+    <section className="mt-10 first:mt-0 sm:mt-12">
+      <h2
+        id={headingId}
+        className="text-lg font-semibold tracking-[-0.01em] text-foreground sm:text-xl"
+      >
+        {section.label}
+      </h2>
+
+      {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}
+
+      {section.titles.length > 0 ? (
+        // Focusable on purpose: a keyboard user needs a way to scroll a rail
+        // without entering all twenty-four cards first, and a scroll container
+        // is only arrow-key scrollable once it can hold focus. The cards stay
+        // individually focusable, and the browser scrolls a focused card into
+        // view, so nothing is unreachable.
+        <div
+          role="region"
+          aria-labelledby={headingId}
+          tabIndex={0}
+          data-rail={section.id}
+          className="mt-4 snap-x snap-mandatory overflow-x-auto sm:mt-5 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]"
+        >
+          {/*
+            `w-max` rather than a fixed width: without it the flex row would
+            shrink its cards to the container instead of overflowing it. The
+            card width lives here, and only here — the wall sizes the same card
+            by grid, which is why `PosterCard` takes no size prop.
+          */}
+          <ul
+            role="list"
+            className="flex w-max gap-4 py-1 sm:gap-5 [&>li]:w-[8.5rem] [&>li]:snap-start sm:[&>li]:w-[10.75rem]"
+          >
+            {section.titles.map((title, index) => (
+              <PosterCard
+                key={`${title.mediaType}-${title.tmdbId}`}
+                title={title}
+                // The first rail is above the fold at every declared width; below
+                // it, lazy loading is the honest default.
+                priority={priority && index < 4}
+              />
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}

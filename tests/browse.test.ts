@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/server/db";
 import { appSetting, mediaCache, shelf } from "@/server/db/schema";
-import { getBrowseRows, getTitleDetail, searchTitles, type ShelfTitle } from "@/server/metadata";
+import { getBrowseSections, getTitleDetail, searchTitles, sectionsOutlook, type ShelfTitle } from "@/server/metadata";
 import { SHELF_TTL_MS, writeRowSnapshot, writeTitle } from "@/server/metadata/cache";
 import {
   fetchSearch,
@@ -14,7 +14,7 @@ import { saveTmdbCredential } from "@/server/settings";
 /**
  * Lane 1's seam, tested through its interface.
  *
- * The pages know `getBrowseRows`, `searchTitles` and `getTitleDetail`, so those
+ * The pages know `getBrowseSections`, `searchTitles` and `getTitleDetail`, so those
  * are what these tests exercise first. Some deliberate exceptions reach inside:
  * `writeRowSnapshot`, because a cache fixture is the only honest way to make a
  * row stale without waiting six hours; `SHELF_TTL_MS`, so a fixture ages against
@@ -179,13 +179,27 @@ describe("search", () => {
   });
 });
 
-function rowById(rows: Awaited<ReturnType<typeof getBrowseRows>>, id: string) {
-  const row = rows.find((candidate) => candidate.id === id);
-  if (!row) throw new Error(`no row ${id}`);
-  return row;
+function sectionById(sections: Awaited<ReturnType<typeof getBrowseSections>>, id: string) {
+  const section = sections.find((candidate) => candidate.id === id);
+  if (!section) throw new Error(`no section ${id}`);
+  return section;
 }
 
-describe("browse rows", () => {
+const tvListBody = {
+  results: [
+    {
+      id: 84773,
+      media_type: "tv",
+      name: "Rings of Power",
+      first_air_date: "2022-09-01",
+      overview: "Middle-earth.",
+      poster_path: "/rings.jpg",
+      vote_average: 7.1,
+    },
+  ],
+};
+
+describe("browse sections", () => {
   /** One fetch mock that answers per endpoint, so rows can fail independently. */
   function routedFetch(fail: string[] = []) {
     return vi.fn(async (input: URL) => {
@@ -194,59 +208,103 @@ describe("browse rows", () => {
         if (path.includes(prefix)) throw new TypeError("fetch failed");
       }
       if (path.includes("/trending/all/week")) return jsonResponse(listBody);
+      if (path.includes("/trending/movie/week")) return jsonResponse(listBody);
+      if (path.includes("/trending/tv/week")) return jsonResponse(tvListBody);
       if (path.includes("/movie/upcoming")) return jsonResponse(listBody);
-      if (path.includes("/tv/on_the_air")) return jsonResponse(listBody);
+      if (path.includes("/tv/on_the_air")) return jsonResponse(tvListBody);
       return jsonResponse({}, 404);
     });
   }
 
-  it("renders three labelled rows, each with its own titles", async () => {
+  it("shows three labelled rails, each with its own titles", async () => {
     saveTmdbCredential(V3_KEY);
     vi.stubGlobal("fetch", routedFetch());
 
-    const rows = await getBrowseRows();
+    const sections = await getBrowseSections();
 
-    expect(rows.map((row) => row.label)).toEqual([
+    expect(sections.map((section) => section.label)).toEqual([
       "Popular this week",
       "Films in cinemas soon",
       "Airing this week",
     ]);
-    expect(rows.every((row) => row.state === "fresh" && row.titles.length === 1)).toBe(true);
+    expect(sections.map((section) => section.id)).toEqual(["popular", "cinemas", "airing"]);
+    expect(sections.every((section) => section.state === "fresh" && section.titles.length === 1)).toBe(true);
   });
 
-  it("lets one dead row fail without taking the others down", async () => {
-    saveTmdbCredential(V3_KEY);
-    vi.stubGlobal("fetch", routedFetch(["/movie/upcoming"]));
-
-    const rows = await getBrowseRows();
-
-    expect(rowById(rows, "trending-week").state).toBe("fresh");
-    expect(rowById(rows, "series-on-air").state).toBe("fresh");
-    expect(rowById(rows, "films-upcoming").state).toBe("error");
-    expect(rowById(rows, "films-upcoming").titles).toEqual([]);
-  });
-
-  it("serves each row from its own snapshot until that row is forced", async () => {
+  it("drops the series rail and re-sources the popular one under Films", async () => {
     saveTmdbCredential(V3_KEY);
     const fetchMock = routedFetch();
     vi.stubGlobal("fetch", fetchMock);
 
-    await getBrowseRows();
+    const sections = await getBrowseSections({ filter: "films" });
+
+    expect(sections.map((section) => section.label)).toEqual([
+      "Popular films this week",
+      "Films in cinemas soon",
+    ]);
+    // The label is the claim; the data has to keep it: a series in the popular
+    // rail under Films would be the filter quietly not filtering.
+    expect(sections.flatMap((section) => section.titles).every((title) => title.mediaType === "movie")).toBe(
+      true,
+    );
+
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname);
+    expect(paths.some((path) => path.includes("/trending/movie/week"))).toBe(true);
+    expect(paths.some((path) => path.includes("/trending/all/week"))).toBe(false);
+    expect(paths.some((path) => path.includes("/tv/on_the_air"))).toBe(false);
+  });
+
+  it("drops the cinema rail and re-sources the popular one under Series", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = routedFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ filter: "series" });
+
+    expect(sections.map((section) => section.label)).toEqual([
+      "Popular series this week",
+      "Airing this week",
+    ]);
+    expect(sections.flatMap((section) => section.titles).every((title) => title.mediaType === "tv")).toBe(true);
+
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname);
+    expect(paths.some((path) => path.includes("/trending/tv/week"))).toBe(true);
+    expect(paths.some((path) => path.includes("/movie/upcoming"))).toBe(false);
+  });
+
+  it("lets one dead rail fail without taking the others down", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", routedFetch(["/movie/upcoming"]));
+
+    const sections = await getBrowseSections();
+
+    expect(sectionById(sections, "popular").state).toBe("fresh");
+    expect(sectionById(sections, "airing").state).toBe("fresh");
+    expect(sectionById(sections, "cinemas").state).toBe("error");
+    expect(sectionById(sections, "cinemas").titles).toEqual([]);
+  });
+
+  it("serves each rail from its own snapshot until that rail is forced", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = routedFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getBrowseSections();
     const calls = fetchMock.mock.calls.length;
     expect(calls).toBe(3);
 
-    await getBrowseRows();
+    await getBrowseSections();
     expect(fetchMock.mock.calls.length).toBe(calls);
 
-    await getBrowseRows({ force: true });
+    await getBrowseSections({ force: true });
     expect(fetchMock.mock.calls.length).toBe(calls * 2);
   });
 
-  it("reuses a fresh row and refetches only the stale one", async () => {
+  it("reuses a fresh rail and refetches only the stale one", async () => {
     saveTmdbCredential(V3_KEY);
-    writeRowSnapshot("trending-week", [cardPayload], new Date());
-    // Older than the row TTL, so this one has to go upstream while the other
-    // does not - which is the whole point of per-row snapshots.
+    writeRowSnapshot("trending-movie-week", [cardPayload], new Date());
+    // Older than the rail TTL, so this one has to go upstream while the other
+    // does not - which is the whole point of per-rail snapshots.
     writeRowSnapshot(
       "films-upcoming",
       [{ ...cardPayload, tmdbId: 1 }],
@@ -256,23 +314,19 @@ describe("browse rows", () => {
     const fetchMock = routedFetch();
     vi.stubGlobal("fetch", fetchMock);
 
-    const rows = await getBrowseRows();
+    const sections = await getBrowseSections({ filter: "films" });
 
-    // Every row is fresh *after* the call: two were served from a snapshot or a
-    // fetch, and the stale one was replaced. What the test is actually about is
-    // the call log below, not these states.
-    expect(rowById(rows, "trending-week").state).toBe("fresh");
-    expect(rowById(rows, "series-on-air").state).toBe("fresh");
-    expect(rowById(rows, "films-upcoming").state).toBe("fresh");
+    // Both are fresh *after* the call: one was served from a snapshot, the other
+    // was replaced. What the test is about is the call log below.
+    expect(sectionById(sections, "popular").state).toBe("fresh");
+    expect(sectionById(sections, "cinemas").state).toBe("fresh");
 
-    // One upstream call for the stale row and one for the row that had no
-    // snapshot; nothing fetched the fresh row again.
     const paths = fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname);
-    expect(paths.some((path) => path.includes("/trending/all/week"))).toBe(false);
+    expect(paths.some((path) => path.includes("/trending/movie/week"))).toBe(false);
     expect(paths.some((path) => path.includes("/movie/upcoming"))).toBe(true);
   });
 
-  it("degrades a failing row to its saved snapshot while its siblings render", async () => {
+  it("degrades a failing rail to its saved snapshot while its siblings render", async () => {
     saveTmdbCredential(V3_KEY);
     writeRowSnapshot(
       "films-upcoming",
@@ -282,19 +336,33 @@ describe("browse rows", () => {
 
     vi.stubGlobal("fetch", routedFetch(["/movie/upcoming"]));
 
-    const rows = await getBrowseRows();
+    const sections = await getBrowseSections();
 
-    // The promise a stale row makes: it keeps the list it had, says it is old,
-    // and does not take the other two rows with it.
-    expect(rowById(rows, "films-upcoming").state).toBe("stale");
-    expect(rowById(rows, "films-upcoming").titles.map((title) => title.title)).toEqual(["Saved Film"]);
-    expect(rowById(rows, "trending-week").state).toBe("fresh");
-    expect(rowById(rows, "series-on-air").state).toBe("fresh");
+    // The promise a stale rail makes: it keeps the list it had, says it is old,
+    // and does not take the other two rails with it.
+    expect(sectionById(sections, "cinemas").state).toBe("stale");
+    expect(sectionById(sections, "cinemas").titles.map((title) => title.title)).toEqual(["Saved Film"]);
+    expect(sectionById(sections, "popular").state).toBe("fresh");
+    expect(sectionById(sections, "airing").state).toBe("fresh");
   });
 
-  it("reports every row as unconfigured when there is no key", async () => {
-    const rows = await getBrowseRows();
-    expect(rows.every((row) => row.state === "unconfigured" && row.titles.length === 0)).toBe(true);
+  it("reports every rail as unconfigured when there is no key", async () => {
+    const sections = await getBrowseSections();
+    expect(sections.every((section) => section.state === "unconfigured" && section.titles.length === 0)).toBe(
+      true,
+    );
+    expect(sectionsOutlook(sections)).toBe("unconfigured");
+  });
+
+  it("reads a page with no titles as one story, not three", async () => {
+    // Fresh and empty is TMDB answering; anything else is a page that failed.
+    expect(sectionsOutlook([{ id: "popular", label: "", titles: [], state: "fresh" }])).toBe("fresh");
+    expect(
+      sectionsOutlook([
+        { id: "popular", label: "", titles: [], state: "error" },
+        { id: "cinemas", label: "", titles: [], state: "fresh" },
+      ]),
+    ).toBe("error");
   });
 });
 

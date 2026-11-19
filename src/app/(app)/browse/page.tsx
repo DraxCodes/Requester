@@ -1,49 +1,54 @@
 import Link from "next/link";
-import { PosterRow } from "@/components/poster/poster-row";
+import { TypeFilter } from "@/components/browse/type-filter";
+import { PosterRails } from "@/components/poster/poster-rails";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { filterHref, parseBrowseFilter, subtitleFor, withRefresh } from "@/lib/browse-filter";
 import { getSessionUser } from "@/server/auth/session";
-import { getBrowseRows, searchTitles } from "@/server/metadata";
+import { getBrowseSections, searchTitles } from "@/server/metadata";
 import { SearchResults } from "./search-results";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Browse — Requester" };
 
 /**
- * Browse: the shelf's three lists, or a page of catalogue search results.
+ * Browse: the shelf's rails, or a page of catalogue search results.
  *
- * The URL is the state (lane 1 spec, D1-A): `?q=` and `?page=` are the only
- * query state, and the server renders whatever they say. There is no client
+ * The URL is the state (lane 1 spec, D1-A): `?q=`, `?page=` and `?type=` are the
+ * only query state, and the server renders whatever they say. There is no client
  * component and no `/api/browse` route, so a first paint, a deep link and a
- * back-button restore all cross the same seam — and the form is a real GET
- * form, which is why it works with JavaScript unavailable.
+ * back-button restore all cross the same seam — and the form is a real GET form,
+ * which is why it works with JavaScript unavailable.
  */
 export default async function BrowsePage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; refresh?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; refresh?: string; type?: string }>;
 }) {
-  const { q, page: rawPage, refresh } = await searchParams;
+  const { q, page: rawPage, refresh, type } = await searchParams;
   const query = (q ?? "").trim();
   const requesting = query.length > 0;
   const page = Number.parseInt(rawPage ?? "1", 10) || 1;
+  const filter = parseBrowseFilter(type);
 
   const search = requesting ? await searchTitles({ query, page }) : null;
-  const rows = search ? [] : await getBrowseRows({ force: refresh === "1" });
+  const sections = search ? [] : await getBrowseSections({ filter, force: refresh === "1" });
 
   const current = await getSessionUser();
   const isAdmin = current?.role === "admin";
 
-  // Every row sharing one cause is one sentence, not three: the empty shelf
+  // Every rail sharing one cause is one sentence, not three: the empty shelf
   // already states this in the same voice, and three identical notices would
   // read as three failures.
-  const unconfigured = rows.length > 0 && rows.every((row) => row.state === "unconfigured");
-  const retryable = rows.some((row) => row.state === "error" || row.state === "stale");
+  const unconfigured = sections.length > 0 && sections.every((section) => section.state === "unconfigured");
+  const retryable = sections.some((section) => section.state === "error" || section.state === "stale");
+  const fresh = sections.length > 0 && sections.every((section) => section.state === "fresh");
+  const hasRails = sections.some((section) => section.titles.length > 0);
 
   // A search is a different state, not a section of this one, so it owns the
-  // page's heading. Leaving "Find something to watch" and the rows' subtitle on
-  // screen while the rows are gone told the user the page had not changed - the
-  // gate named that as the first flaw holding the lane at 7.
+  // page's heading. Leaving "Find something to watch" and the rails' subtitle on
+  // screen while the rails are gone told the user the page had not changed - the
+  // gate named that as the first flaw holding lane 1 at 7.
   const resultPageLine =
     search && search.state === "fresh" && search.totalPages > 1
       ? `Page ${search.page} of ${search.totalPages}`
@@ -60,7 +65,7 @@ export default async function BrowsePage({
             {search ? `Results for “${search.query}”` : "Find something to watch"}
           </h1>
 
-          {/* The rows are the other half of browse, and a result set is a detour
+          {/* The rails are the other half of browse, and a result set is a detour
               from them. Without this, the only route back was to empty the
               field and submit, which the interface never said. The other
               search states carry their own action in the panel, so repeating
@@ -83,9 +88,7 @@ export default async function BrowsePage({
           ) : null
         ) : (
           <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-muted sm:max-w-[58ch]">
-            {unconfigured
-              ? "TMDB fills these lists."
-              : "What’s popular, what’s coming, and what’s still airing."}
+            {unconfigured ? "TMDB fills these lists." : subtitleFor(filter)}
           </p>
         )}
       </div>
@@ -137,18 +140,51 @@ export default async function BrowsePage({
         </div>
       ) : null}
 
-      {!search && !unconfigured ? (
-        <div className="mt-10 sm:mt-12">
-          {rows.map((row, index) => (
-            <PosterRow key={row.id} row={row} priority={index === 0} />
-          ))}
+      {/* One panel for a page with no rails, rather than one note per heading:
+          three rails that reach the same dead endpoint are one cause, and three
+          identical sentences read as three failures. */}
+      {!search && !unconfigured && !hasRails ? (
+        <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
+          <p className="text-sm text-foreground">
+            {fresh ? "The lists are empty." : "The lists couldn’t reach TMDB."}
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {fresh
+              ? "TMDB had nothing to show this week. The catalogue is still there."
+              : isAdmin
+                ? "Check the key in Settings, then try again."
+                : "Try again in a moment. If it keeps happening, ask your admin to check the TMDB key."}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {/* A fresh, empty list answered: TMDB had nothing, so Settings is
+                the wrong door and a retry asks the same question again. The
+                search field above is the action this panel leaves you. */}
+            {fresh ? null : (
+              <Link
+                href={withRefresh(filterHref({ path: "/browse", filter }))}
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+              >
+                Try again
+              </Link>
+            )}
+          </div>
         </div>
       ) : null}
 
-      {!search && retryable ? (
+      {/* Offered after a failure too: when both rows of the current cut fail, the
+          chips are the way back to a cut that may still answer. Hidden only when
+          the page cannot be filtered at all (a search owns it, or no key). */}
+      {!search && !unconfigured ? <TypeFilter path="/browse" filter={filter} /> : null}
+
+      {!search && hasRails ? <PosterRails sections={sections} /> : null}
+
+      {!search && hasRails && retryable ? (
         <p className="mt-10 text-sm text-muted">
           Some lists may be out of date.{" "}
-          <Link href="/browse?refresh=1" className="font-medium text-foreground underline underline-offset-4">
+          <Link
+            href={withRefresh(filterHref({ path: "/browse", filter }))}
+            className="font-medium text-foreground underline underline-offset-4"
+          >
             Try again
           </Link>
         </p>

@@ -56,11 +56,26 @@ export type ShelfResult = {
   state: ShelfState;
 };
 
-/** The three lists `/browse` shows. `shelf.id` doubles as the cache key. */
-export type RowId = "trending-week" | "films-upcoming" | "series-on-air";
+/** Every list the app caches. `shelf.id` doubles as the cache key. */
+export type RowId =
+  | "trending-week"
+  | "trending-movie-week"
+  | "trending-tv-week"
+  | "films-upcoming"
+  | "series-on-air";
 
-export type BrowseRow = {
-  id: RowId;
+/**
+ * A rail on the page, not a cache row.
+ *
+ * The id is the topic, because the row behind `popular` changes with the kind
+ * filter: `trending-week` for all, `trending-movie-week` for films. Keying a
+ * section by its cache row would remount and relabel the rail when the filter
+ * changes, which is exactly what should feel like the same rail narrowing.
+ */
+export type SectionId = "popular" | "cinemas" | "airing";
+
+export type BrowseSection = {
+  id: SectionId;
   label: string;
   titles: ShelfTitle[];
   state: ShelfState;

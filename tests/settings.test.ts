@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb, getSqlite } from "@/server/db";
 import { appSetting, integration, mediaCache, shelf } from "@/server/db/schema";
-import { getShelf } from "@/server/metadata";
+import { getRow } from "@/server/metadata";
 import {
   detectCredentialShape,
   getTmdbCredentialSummary,
@@ -227,7 +227,7 @@ describe("the log lines", () => {
       );
 
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
-      const result = await getShelf({ force: true });
+      const result = await getRow("trending-week", { force: true });
       expect(result.state).toBe("error");
     } finally {
       vi.unstubAllGlobals();

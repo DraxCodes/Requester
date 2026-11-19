@@ -1,3 +1,4 @@
+import type { BrowseFilter } from "@/lib/browse-filter";
 import { readTmdbCredential } from "@/server/settings";
 import {
   mergeTitlePayload,
@@ -8,9 +9,9 @@ import {
   writeRowSnapshot,
   writeTitle,
 } from "./cache";
-import { fetchRow, fetchSearch, fetchTitleDetail, ROW_SPECS, TmdbRequestError } from "./tmdb";
+import { fetchRow, fetchSearch, fetchTitleDetail, TmdbRequestError } from "./tmdb";
 import type {
-  BrowseRow,
+  BrowseSection,
   DetailResult,
   MediaType,
   RowId,
@@ -22,13 +23,14 @@ import type {
 export { clearRowSnapshots } from "./cache";
 export { fetchRow, fetchSearch, fetchTitleDetail, fetchTrending, ROW_SPECS, TmdbRequestError } from "./tmdb";
 export type {
-  BrowseRow,
+  BrowseSection,
   CastMember,
   DetailResult,
   DetailState,
   MediaType,
   RowId,
   SearchResult,
+  SectionId,
   ShelfResult,
   ShelfState,
   ShelfTitle,
@@ -99,25 +101,80 @@ export async function getRow(rowId: RowId, { force = false }: { force?: boolean 
   }
 }
 
-/** The home shelf: one row, with the name the foundation gave it. */
-export function getShelf({ force = false }: { force?: boolean } = {}): Promise<ShelfResult> {
-  return getRow("trending-week", { force });
+/**
+ * The rails each kind filter shows, in the order they are drawn.
+ *
+ * Two of the three rows exist in one kind only — TMDB has no "shows in cinemas"
+ * and no "films airing" — so a filter does not narrow them, it drops them. The
+ * popular rail is the one list with a genuine argument, so it re-sources to
+ * `/trending/movie/week` or `/trending/tv/week` rather than filtering.
+ *
+ * This table is also the only place the headings are written: a label that
+ * disagreed with the endpoint behind it would be a sentence the page cannot
+ * keep.
+ */
+const BROWSE_SECTIONS: Record<
+  BrowseFilter,
+  ReadonlyArray<{ id: BrowseSection["id"]; rowId: RowId; label: string }>
+> = {
+  all: [
+    { id: "popular", rowId: "trending-week", label: "Popular this week" },
+    { id: "cinemas", rowId: "films-upcoming", label: "Films in cinemas soon" },
+    { id: "airing", rowId: "series-on-air", label: "Airing this week" },
+  ],
+  films: [
+    { id: "popular", rowId: "trending-movie-week", label: "Popular films this week" },
+    { id: "cinemas", rowId: "films-upcoming", label: "Films in cinemas soon" },
+  ],
+  series: [
+    { id: "popular", rowId: "trending-tv-week", label: "Popular series this week" },
+    { id: "airing", rowId: "series-on-air", label: "Airing this week" },
+  ],
+};
+
+/**
+ * Every rail one page shows, resolved together.
+ *
+ * Each row is resolved independently, so one dead endpoint costs one rail rather
+ * than the page: a cold render makes up to three calls, and a stale rail still
+ * renders while its neighbours are fresh.
+ */
+export async function getBrowseSections({
+  filter = "all",
+  force = false,
+}: {
+  filter?: BrowseFilter;
+  force?: boolean;
+} = {}): Promise<BrowseSection[]> {
+  return Promise.all(
+    BROWSE_SECTIONS[filter].map(async (section) => {
+      const result = await getRow(section.rowId, { force });
+      return {
+        id: section.id,
+        label: section.label,
+        titles: result.titles,
+        state: result.state,
+      } satisfies BrowseSection;
+    }),
+  );
 }
 
 /**
- * Every row `/browse` shows, fetched together.
+ * The page-level story of a set of rails, for the copy that speaks once.
  *
- * Each row is resolved independently, so one dead endpoint costs one row rather
- * than the page: a cold render makes up to three calls, and a stale row still
- * renders while its neighbours are fresh.
+ * Lifted out of the pages because it has to answer the same question in two
+ * places — home's empty notice and browse's — and two implementations of "what
+ * is a bare page" drift the moment one of them gains a state.
+ *
+ * There is no "stale" answer: a stale row is a row with titles in it, so a page
+ * of stale rows is a page with rails, not a bare one.
  */
-export async function getBrowseRows({ force = false }: { force?: boolean } = {}): Promise<BrowseRow[]> {
-  return Promise.all(
-    ROW_SPECS.map(async (spec) => {
-      const result = await getRow(spec.id, { force });
-      return { id: spec.id, label: spec.label, titles: result.titles, state: result.state };
-    }),
-  );
+export type SectionsOutlook = "fresh" | "unconfigured" | "error";
+
+export function sectionsOutlook(sections: BrowseSection[]): SectionsOutlook {
+  if (sections.every((section) => section.state === "unconfigured")) return "unconfigured";
+  if (sections.every((section) => section.state === "fresh")) return "fresh";
+  return "error";
 }
 
 /**

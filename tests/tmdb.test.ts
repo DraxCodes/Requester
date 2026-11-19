@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/server/db";
 import { appSetting, integration, mediaCache, shelf } from "@/server/db/schema";
-import { getShelf } from "@/server/metadata";
+import { getRow } from "@/server/metadata";
 import { fetchTrending, TmdbRequestError } from "@/server/metadata/tmdb";
 import { saveTmdbCredential } from "@/server/settings";
 
@@ -98,27 +98,27 @@ describe("the shelf cache", () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(trending));
     vi.stubGlobal("fetch", fetchMock);
 
-    const first = await getShelf();
+    const first = await getRow("trending-week");
     expect(first.state).toBe("fresh");
     expect(first.titles).toHaveLength(2);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const second = await getShelf();
+    const second = await getRow("trending-week");
     expect(second.state).toBe("fresh");
     expect(second.titles.map((title) => title.title)).toEqual(["House of the Dragon", "Dune: Part Two"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    await getShelf({ force: true });
+    await getRow("trending-week", { force: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the last good wall when TMDB fails", async () => {
     saveTmdbCredential(V3_KEY);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(trending)));
-    await getShelf();
+    await getRow("trending-week");
 
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
-    const stale = await getShelf({ force: true });
+    const stale = await getRow("trending-week", { force: true });
 
     expect(stale.state).toBe("stale");
     expect(stale.titles).toHaveLength(2);
@@ -126,13 +126,13 @@ describe("the shelf cache", () => {
   });
 
   it("reports an empty shelf differently with and without a key", async () => {
-    const unconfigured = await getShelf();
+    const unconfigured = await getRow("trending-week");
     expect(unconfigured.state).toBe("unconfigured");
     expect(unconfigured.titles).toEqual([]);
 
     saveTmdbCredential(V3_KEY);
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
-    const failed = await getShelf();
+    const failed = await getRow("trending-week");
     expect(failed.state).toBe("error");
     expect(failed.titles).toEqual([]);
   });

@@ -136,7 +136,6 @@ async function requestJson<T>(
 
 export type RowSpec = {
   id: RowId;
-  label: string;
   path: string;
   /** `null` only for trending, whose items carry their own `media_type`. */
   mediaType: MediaType | null;
@@ -150,19 +149,38 @@ export type RowSpec = {
  * The ids are also `shelf.id` values, so this table is the one place a row id is
  * written; `scripts/seed.mjs` repeats the literals in SQL and the capture's row
  * count is what catches a mismatch.
+ *
+ * A row carries no label: the heading depends on the kind filter ("Popular this
+ * week" vs "Popular films this week"), so the label belongs to the section table
+ * the seam maps a filter onto, not to the endpoint.
  */
 export const ROW_SPECS: readonly RowSpec[] = [
   {
     id: "trending-week",
-    label: "Popular this week",
     path: TRENDING_PATH,
     mediaType: null,
     params: {},
     limit: MAX_TRENDING,
   },
+  // The kind-filtered editions of the shelf row. `/trending/all/week` is the
+  // only list that is already mixed; these two are how "Films" and "Series"
+  // stay honest instead of filtering one row and hiding the others.
+  {
+    id: "trending-movie-week",
+    path: "/trending/movie/week",
+    mediaType: "movie",
+    params: {},
+    limit: MAX_TRENDING,
+  },
+  {
+    id: "trending-tv-week",
+    path: "/trending/tv/week",
+    mediaType: "tv",
+    params: {},
+    limit: MAX_TRENDING,
+  },
   {
     id: "films-upcoming",
-    label: "Films in cinemas soon",
     path: "/movie/upcoming",
     // TMDB's upcoming list needs a region to mean "soon where I am"; the app's
     // language is en-GB, so the region follows it rather than defaulting to US.
@@ -172,7 +190,6 @@ export const ROW_SPECS: readonly RowSpec[] = [
   },
   {
     id: "series-on-air",
-    label: "Airing this week",
     path: "/tv/on_the_air",
     mediaType: "tv",
     params: {},

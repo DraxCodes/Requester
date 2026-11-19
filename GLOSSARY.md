@@ -13,10 +13,18 @@ actually gets built, not in advance.
 folder on disk: a title is in the library because the cache has metadata for it, not
 because a file exists.
 
-**Shelf** — the home screen's grid of titles. Also called the poster wall when talking
-about the visual surface. *Shelf* is the code name (`src/app/(app)/page.tsx`).
+**Shelf** — the home screen (`/`): the rails, the search that narrows them, and the kind
+filter. Still the code name (`src/app/(app)/page.tsx`). The visual surface is the rails, not
+a wall.
 
-**Poster wall** — the shelf as a visual artefact; the thing a perception score looks at.
+**Rail** — one horizontal row of posters under a heading, scrolled natively. The visual unit
+of the shelf and of browse; never "carousel", "slider" or "wall".
+
+**List** — one TMDB endpoint's titles as the app caches them, in one `shelf` row. A rail
+renders one list; a kind filter changes which list the popular rail is backed by.
+
+**Kind filter** — All · Films · Series. One per page, in the URL as `?type=`, never a
+per-rail control.
 
 **Title** — one film or one series. Identified by `(tmdbId, mediaType)`; never by name.
 

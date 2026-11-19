@@ -1,7 +1,9 @@
 import Link from "next/link";
-import { PosterWall } from "@/components/poster/poster-wall";
+import { TypeFilter } from "@/components/browse/type-filter";
+import { PosterRails } from "@/components/poster/poster-rails";
+import { filterHref, parseBrowseFilter, subtitleFor, withRefresh, type BrowseFilter } from "@/lib/browse-filter";
 import { getSessionUser } from "@/server/auth/session";
-import { getShelf } from "@/server/metadata";
+import { getBrowseSections, sectionsOutlook } from "@/server/metadata";
 import { ShelfSearch } from "./shelf-search";
 
 export const dynamic = "force-dynamic";
@@ -10,66 +12,94 @@ export const metadata = { title: "Requester" };
 /**
  * The shelf.
  *
- * Server-rendered from the metadata cache: the wall is in the first paint, with
- * no spinner and no client fetch. Search narrows the wall that is already on
- * screen; full-catalogue search belongs to the browse lane.
+ * Server-rendered from the metadata cache: three rails are in the first paint,
+ * with no spinner and no client fetch. It used to be one 24-poster wall, which
+ * is where the page's length came from — the same titles now sit in one rail
+ * each, with a kind filter over the whole page.
+ *
+ * Search narrows the rails that are already on screen; full-catalogue search
+ * belongs to `/browse`.
  */
 export default async function ShelfPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; refresh?: string }>;
+  searchParams: Promise<{ q?: string; refresh?: string; type?: string }>;
 }) {
-  const { q, refresh } = await searchParams;
+  const { q, refresh, type } = await searchParams;
   const query = (q ?? "").trim();
-  const shelf = await getShelf({ force: refresh === "1" });
+  const filter = parseBrowseFilter(type);
+  const sections = await getBrowseSections({ filter, force: refresh === "1" });
   const current = await getSessionUser();
   const isAdmin = current?.role === "admin";
 
   const needle = query.toLowerCase();
-  const matches = needle
-    ? shelf.titles.filter((title) => title.title.toLowerCase().includes(needle))
-    : shelf.titles;
+  // A rail with no match is the search's answer, not a failure: it leaves the
+  // page instead of standing there empty saying "TMDB didn't answer".
+  const shown = needle
+    ? sections
+        .map((section) => ({
+          ...section,
+          titles: section.titles.filter((title) => title.title.toLowerCase().includes(needle)),
+        }))
+        .filter((section) => section.titles.length > 0)
+    : sections;
 
-  const hasWall = matches.length > 0;
-  const showEmpty = !hasWall && !query;
+  const matches = shown.reduce((total, section) => total + section.titles.length, 0);
+  const hasRails = matches > 0;
+  const outlook = sectionsOutlook(sections);
+  // Two different questions, so two names: the subtitle describes lists that
+  // actually have titles, while the filter is offered whenever a cut other than
+  // All could answer — including a page whose current cut failed, where the chips
+  // are the way back to one that might not have.
+  const hasLists = sections.some((section) => section.titles.length > 0);
+  const filterOffered = sections.some((section) => section.state !== "unconfigured");
+  const retryable = sections.some(
+    (section) => section.state === "error" || section.state === "stale",
+  );
 
   return (
     <main
-      className={`mx-auto w-full max-w-5xl px-4 pb-24 sm:px-6 ${hasWall ? "pt-12 sm:pt-16" : "pt-20 sm:pt-32"}`}
+      className={`mx-auto w-full max-w-5xl px-4 pb-24 sm:px-6 ${hasRails ? "pt-12 sm:pt-16" : "pt-20 sm:pt-32"}`}
     >
-      <div className={hasWall ? "max-w-2xl" : "max-w-xl"}>
+      <div className={hasRails ? "max-w-2xl" : "max-w-xl"}>
         <h1 className="text-balance text-[1.875rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.5rem] sm:leading-[1.1]">
           What are we watching next?
         </h1>
         <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-muted sm:max-w-[58ch]">
-          {hasWall ? (
+          {/* The description belongs to the lists, not to the search result: a
+              query that matches nothing has not emptied the shelf, so it keeps
+              the sentence that says what the page holds. Only a page whose
+              lists are actually bare falls back to the thesis line. */}
+          {hasLists ? (
             <>
-              Popular on TMDB this week.{" "}
+              {subtitleFor(filter)}{" "}
               <Link
                 href="/browse"
-                className="font-medium text-foreground underline underline-offset-4 hover:text-accent"
+                className="whitespace-nowrap font-medium text-foreground underline underline-offset-4 hover:text-accent"
               >
                 Browse all
               </Link>
             </>
           ) : (
-            emptyLine(shelf.state, isAdmin)
+            emptyLine(outlook, isAdmin)
           )}
         </p>
 
         <div className="mt-7 sm:mt-8">
-          <ShelfSearch key={query} initialQuery={query} />
+          <ShelfSearch key={`${query}:${filter}`} initialQuery={query} filter={filter} />
         </div>
 
         {query ? (
           <div className="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
             <p className="text-muted">
-              {hasWall
-                ? `${matches.length} ${matches.length === 1 ? "title" : "titles"} match “${query}”.`
+              {hasRails
+                ? `${matches} ${matches === 1 ? "title" : "titles"} match “${query}”.`
                 : `Nothing matches “${query}”.`}
             </p>
+            {/* The search is a narrowing of the filter, so clearing it keeps the
+                filter: "films, no search" is a page someone can be on. */}
             <Link
-              href="/"
+              href={filterHref({ path: "/", filter })}
               className="rounded font-medium text-foreground underline underline-offset-4 hover:text-accent"
             >
               Clear the search
@@ -87,27 +117,37 @@ export default async function ShelfPage({
         ) : null}
       </div>
 
-      {hasWall ? (
-        <div className="mt-10 sm:mt-12">
-          <PosterWall titles={matches} />
-        </div>
-      ) : null}
+      {filterOffered ? <TypeFilter path="/" filter={filter} q={query} /> : null}
 
-      {shelf.state === "stale" && shelf.titles.length > 0 ? (
+      {hasRails ? <PosterRails sections={shown} /> : null}
+
+      {hasRails && retryable ? (
         <p className="mt-8 text-sm text-muted">
-          Showing the shelf we saved earlier — TMDB didn’t answer just now.{" "}
-          <Link href="/?refresh=1" className="font-medium text-foreground underline underline-offset-4">
+          Showing the lists we saved earlier — TMDB didn’t answer just now.{" "}
+          <Link
+            href={withRefresh(filterHref({ path: "/", filter }))}
+            className="font-medium text-foreground underline underline-offset-4"
+          >
             Try again
           </Link>
         </p>
       ) : null}
 
-      {showEmpty ? <EmptyShelfNotice state={shelf.state} isAdmin={isAdmin} /> : null}
+      {/* A search that matches nothing is answered by the line above, not by a
+          second panel saying the lists are empty: the lists are not empty, this
+          query just does not meet them. This is the guard the wall had and the
+          rails lost. */}
+      {!hasRails && !query ? (
+        <EmptyShelfNotice state={outlook} isAdmin={isAdmin} filter={filter} />
+      ) : null}
     </main>
   );
 }
 
-function emptyLine(state: "fresh" | "stale" | "unconfigured" | "error", isAdmin: boolean): string {
+function emptyLine(
+  state: "fresh" | "stale" | "unconfigured" | "error",
+  isAdmin: boolean,
+): string {
   // The thesis line survives every empty state, because it is the product, not a
   // status message: the shelf is where you go to find something. Each state only
   // gains the one clause that tells you why it is bare or what to do about it.
@@ -125,9 +165,12 @@ function emptyLine(state: "fresh" | "stale" | "unconfigured" | "error", isAdmin:
 function EmptyShelfNotice({
   state,
   isAdmin,
+  filter,
 }: {
   state: "fresh" | "stale" | "unconfigured" | "error";
   isAdmin: boolean;
+  /** A retry keeps the cut the person was looking at. */
+  filter: BrowseFilter;
 }) {
   if (state === "unconfigured" && !isAdmin) return null;
 
@@ -137,7 +180,7 @@ function EmptyShelfNotice({
   if (state === "fresh") {
     return (
       <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
-        <p className="text-sm text-foreground">The shelf is empty.</p>
+        <p className="text-sm text-foreground">The lists are empty.</p>
         <p className="mt-1 text-sm leading-relaxed text-muted">
           TMDB had nothing to show this week. The catalogue is still there.
         </p>
@@ -159,7 +202,7 @@ function EmptyShelfNotice({
               "Nothing requested yet" a promise of "what everyone is watching"
               reads as content that is missing, and the button beside it opens a
               key form rather than the thing it described. */}
-          <p className="text-sm text-foreground">TMDB fills the shelf.</p>
+          <p className="text-sm text-foreground">TMDB fills these lists.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             Settings also holds the Radarr and Sonarr keys.
           </p>
@@ -172,7 +215,7 @@ function EmptyShelfNotice({
         </>
       ) : (
         <>
-          <p className="text-sm text-foreground">The shelf couldn’t reach TMDB.</p>
+          <p className="text-sm text-foreground">The lists couldn’t reach TMDB.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {isAdmin
               ? "Check the key in Settings, then try again."
@@ -180,16 +223,15 @@ function EmptyShelfNotice({
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Link
-              href="/?refresh=1"
+              href={withRefresh(filterHref({ path: "/", filter }))}
               className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
               Try again
             </Link>
-            {/* One dead endpoint is not a dead catalogue: the three rows and
-                the search travel different URLs, so browse can still answer
-                while the shelf's list does not. Without this, the only routes
-                out of a shelf failure were Settings and a retry of the same
-                call. */}
+            {/* One dead endpoint is not a dead catalogue: the rows and the
+                search travel different URLs, so browse can still answer while
+                the shelf's lists do not. Without this, the only routes out of a
+                shelf failure were Settings and a retry of the same call. */}
             <Link
               href="/browse"
               className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
