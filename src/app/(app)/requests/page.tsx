@@ -178,12 +178,10 @@ export default async function RequestsPage({
               {integrationLabel(type)} {storedDefaults(type)?.rootFolder ?? ""}
             </span>
           ))}
-          <span className="whitespace-nowrap">
-            {" · "}
-            <Link href="/requests?setup=1" className="rounded text-foreground underline underline-offset-4 hover:text-accent">
-              Change
-            </Link>
-          </span>
+          {" · "}
+          <Link href="/requests?setup=1" className="rounded text-foreground underline underline-offset-4 hover:text-accent">
+            Change
+          </Link>
         </p>
       ) : null}
 
