@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `b3b6617` + uncommitted changes
+- Commit: `a679685`
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -28,6 +28,7 @@
 - `browse-series-375-light.png` (browse, the series filter)
 - `browse-series-900-light.png` (browse, the series filter)
 - `browse-rail-focus-375-dark.png`, `browse-rail-focus-900-light.png` (a rail focused and scrolled)
+- `browse-rail-arrows-900-light.png` (a poster rail's edge arrows, mid-scroll)
 - `browse-partial-375-dark.png`, `browse-partial-900-light.png` (one rail failed, beside the ones that worked)
 - `shelf-films-375-dark.png`, `shelf-films-900-light.png` (the filter on home's own URL)
 - `title-375-dark.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
@@ -35,6 +36,8 @@
 - `title-375-light.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
 - `title-900-light.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
 - `title-cast-375-dark.png`, `title-cast-900-light.png` (the cast rail close up)
+- `title-cast-arrows-900-light.png` (the cast rail after a forward click; the back arrow is live)
+- `title-cast-arrow-focus-900-light.png` (the forward arrow with its keyboard focus ring)
 - `title-cast-fallback-375-dark.png`, `title-cast-fallback-900-light.png` (the initials fallback at the rail's end)
 - `title-trailers-375-dark.png`, `title-trailers-900-light.png` (the trailer disclosures, closed)
 - `title-trailer-open-375-dark.png`, `title-trailer-open-900-light.png` (the first player open)
