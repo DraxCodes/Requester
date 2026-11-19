@@ -39,6 +39,24 @@ function check(name, ok, detail = "") {
   process.stdout.write(`  ${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` — ${detail}` : ""}\n`);
 }
 
+/**
+ * True for youtube.com or youtube-nocookie.com and their subdomains, false for a
+ * lookalike such as `notyoutube.com`. A relative URL is not a YouTube origin.
+ */
+function isYoutubeUrl(value) {
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return (
+      host === "youtube.com" ||
+      host.endsWith(".youtube.com") ||
+      host === "youtube-nocookie.com" ||
+      host.endsWith(".youtube-nocookie.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function runNode(args, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { env, stdio: "inherit" });
@@ -136,6 +154,9 @@ async function keyboardPass(page, path, max = 40) {
           // reported the search field as unlabelled when it is not.
           (node.labels && node.labels[0] && node.labels[0].textContent.trim()) ??
           (node.textContent ?? "").trim().slice(0, 40),
+        // Rail regions are named by `aria-labelledby`, whose text is the heading
+        // plus every card; the data attribute names the rail without that noise.
+        dataRail: node.getAttribute("data-rail"),
         outlineStyle: style.outlineStyle,
         outlineWidth: style.outlineWidth,
       };
@@ -196,6 +217,57 @@ async function waitForChip(page, label, timeout = 15_000) {
     )
     .then(() => true)
     .catch(() => false);
+}
+
+/**
+ * The trailer disclosures as the browser has them, not as the source wrote them.
+ *
+ * `open` is the browser's own state, and `src` is what the iframe would fetch;
+ * together they are the claim "one player visible, and only on open". The label
+ * strips the decorative chevron the summary carries for sighted readers.
+ */
+async function trailerState(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("details[data-trailer]")].map((details) => ({
+      key: details.getAttribute("data-trailer"),
+      label: details.querySelector("[data-trailer-label]")?.textContent?.trim() ?? "",
+      name: details.getAttribute("name"),
+      open: details.open,
+      src: details.querySelector("iframe")?.getAttribute("src") ?? null,
+    })),
+  );
+}
+
+/**
+ * The cast rail as the browser has it: every card's box, every photo's source,
+ * and the rail's own scrollport. The box and the source are read per card rather
+ * than from the first card, because "six cards" and "one card, six times" look
+ * identical through a single sample.
+ */
+async function castState(page) {
+  return page.evaluate(() => {
+    const cards = [...document.querySelectorAll("[data-cast-card]")];
+    const rail = document.querySelector('[data-rail="cast"]');
+    const photoSrcs = [...document.querySelectorAll("[data-cast-photo]")].map((img) => img.getAttribute("src") ?? "");
+    return {
+      cards: cards.length,
+      photos: photoSrcs,
+      names: [...document.querySelectorAll("[data-cast-card] h3")].map((node) => node.textContent?.trim()),
+      characters: [...document.querySelectorAll("[data-cast-card] p")].map((node) => node.textContent?.trim()),
+      fallbacks: cards
+        .filter((card) => !card.querySelector("[data-cast-photo]"))
+        .map((card) => card.textContent?.trim()),
+      aspects: cards.map((card) => {
+        const box = card.querySelector("div")?.getBoundingClientRect();
+        return box && box.height > 0 ? box.width / box.height : null;
+      }),
+      rail: rail ? { scrollWidth: rail.scrollWidth, clientWidth: rail.clientWidth } : null,
+      metaTops: cards.map((card) => {
+        const meta = card.querySelector("p");
+        return meta ? Math.round(meta.getBoundingClientRect().top * 10) / 10 : -1;
+      }),
+    };
+  });
 }
 
 /**
@@ -333,9 +405,18 @@ try {
     });
   });
   const consoleErrors = [];
+  const youtubeRequests = [];
+  page.on("request", (request) => {
+    if (request.url().includes("youtube-nocookie.com")) youtubeRequests.push(request.url());
+  });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
     const url = message.location()?.url ?? "";
+    // Third-party players log their own network and consent errors into the
+    // page's console. They are not the app's errors, so they are filtered by
+    // origin — not by message text, which would also hide an app error that
+    // mentioned YouTube.
+    if (isYoutubeUrl(url)) return;
     // The run deliberately requests /setup after setup, and a browse URL with a
     // bad segment, to prove both 404. Those two errors are assertions passing.
     if (message.text().includes("404") && (url.includes("/setup") || url.includes("/browse/"))) return;
@@ -915,6 +996,7 @@ try {
 
   // A title page from the seeded detail payload: no credential and no upstream
   // call, so the layout is what is being photographed.
+  const youtubeBeforeTitle = youtubeRequests.length;
   await page.setViewportSize({ width: 375, height: 812 });
   const titleResponse = await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
   const title = await page.evaluate(() => {
@@ -923,12 +1005,15 @@ try {
     return {
       h1: document.querySelector("h1")?.textContent?.trim() ?? "",
       facts: document.querySelector("main p")?.textContent?.trim() ?? "",
-      genres: [...document.querySelectorAll("main ul li")].map((li) => li.textContent?.trim()),
+      genres: [...document.querySelectorAll("main article ul li")].map((li) => li.textContent?.trim()),
       poster: box && box.height > 0 ? box.width / box.height : null,
       back: Boolean(document.querySelector('main a[href="/browse"]')),
       text: document.body.innerText,
+      trailerHeading: document.querySelector("#trailers")?.textContent?.trim() ?? null,
     };
   });
+  const cast = await castState(page);
+  const titleTrailers = await trailerState(page);
 
   check(
     "a title page names the title, the year and the length",
@@ -950,7 +1035,242 @@ try {
   );
   check("a title page has a way back to browse", title.back);
 
+  check(
+    "cast is a rail of six cards, five proxy photos and one initials fallback",
+    cast.cards === 6 &&
+      cast.photos.length === 5 &&
+      cast.photos.every((src) => src.startsWith("/api/img/")) &&
+      cast.names[0] === "Tom Holland" &&
+      cast.characters[0] === "Peter Parker" &&
+      cast.fallbacks.length === 1 &&
+      cast.fallbacks[0].includes("MT"),
+    `${cast.cards} cards, ${cast.photos.length} photos, fallback ${JSON.stringify(cast.fallbacks)}`,
+  );
+  check(
+    "every cast card holds a 4:5 box",
+    cast.aspects.length === 6 &&
+      cast.aspects.every((aspect) => aspect !== null && Math.abs(aspect - 4 / 5) < 0.01),
+    cast.aspects.map((aspect) => (aspect === null ? "none" : aspect.toFixed(3))).join(" / "),
+  );
+  check(
+    "the cast rail overflows and its captions share a baseline",
+    cast.rail !== null &&
+      cast.rail.scrollWidth > cast.rail.clientWidth &&
+      cast.metaTops.every((top) => Math.abs(top - cast.metaTops[0]) <= 0.5),
+    `${cast.rail?.scrollWidth} > ${cast.rail?.clientWidth}, tops ${cast.metaTops.join("/")}`,
+  );
+  check(
+    "the trailer list names all three videos, in order, and fetches none yet",
+    title.trailerHeading === "Trailers" &&
+      titleTrailers.map((video) => video.label).join("|") ===
+        "Official Trailer|Official Teaser Trailer|First 10 Minutes" &&
+      titleTrailers.every((video) => video.name === "trailer" && video.open === false) &&
+      youtubeRequests.length === youtubeBeforeTitle,
+    `${titleTrailers.map((video) => video.label).join(" / ")} · requests ${youtubeRequests.length - youtubeBeforeTitle}`,
+  );
+
+  // A rail scrolls from its own focus, so a keyboard user does not have to enter
+  // every card to reach the sixth. The ring itself is the keyboard pass's job.
+  const castRailFocused = await page.evaluate(() => {
+    const rail = document.querySelector('[data-rail="cast"]');
+    rail?.focus();
+    return { focused: document.activeElement === rail, before: rail?.scrollLeft ?? 0 };
+  });
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(250);
+  const castRailScrolled = await page.evaluate(
+    () => document.querySelector('[data-rail="cast"]')?.scrollLeft ?? 0,
+  );
+  check(
+    "the cast rail scrolls from its own focus",
+    castRailFocused.focused && castRailScrolled > castRailFocused.before,
+    `focused ${castRailFocused.focused}, scrollLeft ${castRailFocused.before} → ${castRailScrolled}`,
+  );
+
   const titleShots = await captureMatrix(page, "title", "on a title page", "/browse/movie/634649");
+
+  // The title page's two new blocks, close up and in both states. The cast rail
+  // is photographed after `settleImages` so the faces are the real proxy bytes,
+  // not the empty box before the lazy request starts.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+  await page.locator("[data-cast-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-cast-375-dark.png"),
+  });
+  // The fallback card lives at the end of the rail. Scroll it into view so the
+  // evidence shows the initials state, not only the five faces.
+  await page.evaluate(() => {
+    const rail = document.querySelector('[data-rail="cast"]');
+    if (rail) rail.scrollLeft = rail.scrollWidth;
+  });
+  await page.waitForTimeout(150);
+  await page.locator("[data-cast-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-cast-fallback-375-dark.png"),
+  });
+  await page.locator("[data-trailer-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-trailers-375-dark.png"),
+  });
+
+  // Open the first player. Both network waits are on the requests the disclosure
+  // is meant to cause, so "it fetched" and "it painted" are proved by events
+  // rather than by elapsed time. The short pause afterwards only lets the frame
+  // composite before the screenshot; no assertion depends on it.
+  const firstPlayer = page
+    .waitForRequest((request) => request.url().includes("/embed/JfVOs4VSpmA"), { timeout: 20_000 })
+    .catch(() => null);
+  // The iframe request is the player document; the poster is what makes the
+  // open state a picture rather than a black box.
+  const firstPoster = page
+    .waitForRequest((request) => request.url().includes("i.ytimg.com/vi/JfVOs4VSpmA"), { timeout: 20_000 })
+    .catch(() => null);
+  await page.click('details[data-trailer="JfVOs4VSpmA"] summary');
+  const firstRequest = await firstPlayer;
+  await firstPoster;
+  await page.waitForTimeout(800);
+  const afterFirst = await trailerState(page);
+  check(
+    "opening the first trailer fetches that video and shows one player",
+    firstRequest !== null &&
+      afterFirst.filter((video) => video.open).length === 1 &&
+      afterFirst[0].open &&
+      afterFirst[0].src === "https://www.youtube-nocookie.com/embed/JfVOs4VSpmA",
+    `${firstRequest?.url() ?? "no request"} · open ${afterFirst.filter((video) => video.open).length}`,
+  );
+  await page.locator("[data-trailer-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-trailer-open-375-dark.png"),
+  });
+
+  // A second video replaces the first: shared `name` is the browser's own
+  // accordion, so no player is visible behind the one being watched.
+  const secondPlayer = page
+    .waitForRequest((request) => request.url().includes("/embed/rt-2cxAiPJk"), { timeout: 20_000 })
+    .catch(() => null);
+  await page.click('details[data-trailer="rt-2cxAiPJk"] summary');
+  const secondRequest = await secondPlayer;
+  await page.waitForTimeout(1_200);
+  const afterSecond = await trailerState(page);
+  check(
+    "opening a second trailer closes the first",
+    secondRequest !== null &&
+      afterSecond.filter((video) => video.open).length === 1 &&
+      !afterSecond[0].open &&
+      afterSecond[1].open &&
+      afterSecond[1].src === "https://www.youtube-nocookie.com/embed/rt-2cxAiPJk",
+    `${secondRequest?.url() ?? "no request"} · open ${afterSecond.map((video) => video.open).join(",")}`,
+  );
+  await page.locator("[data-trailer-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-trailer-second-375-dark.png"),
+  });
+
+  // The same two blocks at desktop width in the light theme, so the gate is not
+  // scoring a mobile-only design.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await settleImages(page);
+  const wideCast = await castState(page);
+  check(
+    "at 900 the cast rail still overflows, keeps every 4:5 box and one baseline",
+    wideCast.cards === 6 &&
+      wideCast.aspects.every((aspect) => aspect !== null && Math.abs(aspect - 4 / 5) < 0.01) &&
+      wideCast.rail !== null &&
+      wideCast.rail.scrollWidth > wideCast.rail.clientWidth &&
+      wideCast.metaTops.every((top) => Math.abs(top - wideCast.metaTops[0]) <= 0.5),
+    `${wideCast.rail?.scrollWidth} > ${wideCast.rail?.clientWidth}, tops ${wideCast.metaTops.join("/")}`,
+  );
+  await page.locator("[data-cast-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-cast-900-light.png"),
+  });
+  await page.evaluate(() => {
+    const rail = document.querySelector('[data-rail="cast"]');
+    if (rail) rail.scrollLeft = rail.scrollWidth;
+  });
+  await page.waitForTimeout(150);
+  await page.locator("[data-cast-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-cast-fallback-900-light.png"),
+  });
+  await page.locator("[data-trailer-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-trailers-900-light.png"),
+  });
+  const widePlayer = page
+    .waitForRequest((request) => request.url().includes("/embed/JfVOs4VSpmA"), { timeout: 20_000 })
+    .catch(() => null);
+  const widePoster = page
+    .waitForRequest((request) => request.url().includes("i.ytimg.com/vi/JfVOs4VSpmA"), { timeout: 20_000 })
+    .catch(() => null);
+  await page.click('details[data-trailer="JfVOs4VSpmA"] summary');
+  const wideRequest = await widePlayer;
+  await widePoster;
+  await page.waitForTimeout(800);
+  const wideOpen = await trailerState(page);
+  check(
+    "at 900 opening the first trailer fetches it and shows one player",
+    wideRequest !== null &&
+      wideOpen.filter((video) => video.open).length === 1 &&
+      wideOpen[0].open &&
+      wideOpen[0].src === "https://www.youtube-nocookie.com/embed/JfVOs4VSpmA",
+    `${wideRequest?.url() ?? "no request"} · open ${wideOpen.map((video) => video.open).join(",")}`,
+  );
+  await page.locator("[data-trailer-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-trailer-open-900-light.png"),
+  });
+
+  // One playable video is one control, and it opens directly.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/movie/568124`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const singleTrailers = await trailerState(page);
+  check(
+    "a title with one video gets one Watch the trailer control",
+    singleTrailers.length === 1 &&
+      singleTrailers[0].label === "Watch the trailer" &&
+      (await page.locator("#trailers").count()) === 0,
+    singleTrailers.map((video) => video.label).join(" / "),
+  );
+  const singlePlayer = page
+    .waitForRequest((request) => request.url().includes("/embed/CaimKeDcudo"), { timeout: 20_000 })
+    .catch(() => null);
+  await page.click('details[data-trailer="CaimKeDcudo"] summary');
+  const singleRequest = await singlePlayer;
+  await page.waitForTimeout(2_000);
+  check(
+    "the single control opens its own player",
+    singleRequest !== null &&
+      (await trailerState(page))[0]?.src === "https://www.youtube-nocookie.com/embed/CaimKeDcudo",
+    singleRequest?.url() ?? "no request",
+  );
+  await page.locator("[data-trailer-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-trailer-single-375-dark.png"),
+  });
+
+  // A title with no playable video has no control at all, not a disabled one.
+  await page.goto(`${BASE_URL}/browse/movie/438631`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+  const noTrailer = {
+    section: await page.locator("[data-trailer-section]").count(),
+    iframes: await page.locator("main iframe").count(),
+  };
+  check(
+    "a title with no video renders no trailer control",
+    noTrailer.section === 0 && noTrailer.iframes === 0,
+    JSON.stringify(noTrailer),
+  );
+  await page.screenshot({
+    path: join(EVIDENCE_DIR, "title-no-trailer-375-dark.png"),
+    fullPage: true,
+  });
 
   // A route segment someone typed is a styled 404, not the framework's page.
   const badType = await page.goto(`${BASE_URL}/browse/zzz/1`, { waitUntil: "networkidle" });
@@ -1917,6 +2237,22 @@ try {
     );
   }
 
+  // The title page's two new controls are stops, not just paint: the cast
+  // rail's focusable region and each disclosure's summary. The ring itself is
+  // already checked above; this proves the pass reached them at all.
+  const titleStops = keyboard.find((section) => section.title.startsWith("A title (`"))?.stops ?? [];
+  const castStop = titleStops.find((stop) => stop.dataRail === "cast");
+  const trailerLabels = ["Official Trailer", "Official Teaser Trailer", "First 10 Minutes"];
+  const trailerStops = titleStops.filter((stop) => stop.tag === "summary");
+  check(
+    "the title keyboard pass reaches the cast rail and every trailer summary",
+    castStop !== undefined &&
+      castStop.outlineStyle !== "none" &&
+      parseFloat(castStop.outlineWidth) > 0 &&
+      trailerLabels.every((label) => trailerStops.some((stop) => stop.label === label)),
+    `cast ${castStop ? "reached" : "missing"} · summaries ${trailerStops.map((stop) => stop.label).join(" / ")}`,
+  );
+
   // A pass that hits the cap stops early and reports a clean half-page. Three
   // rails are 43 card links plus 3 regions, 3 chips, the search pair and the
   // header, so anything under 49 stops on the two list pages is a truncated
@@ -2035,6 +2371,13 @@ try {
       "- `browse-partial-375-dark.png`, `browse-partial-900-light.png` (one rail failed, beside the ones that worked)",
       "- `shelf-films-375-dark.png`, `shelf-films-900-light.png` (the filter on home's own URL)",
       ...titleShots.map((name) => `- \`${name}\` (a title page, ask chip; same shot as \`title-ask-*\`, kept for its old name)`),
+      "- `title-cast-375-dark.png`, `title-cast-900-light.png` (the cast rail close up)",
+      "- `title-cast-fallback-375-dark.png`, `title-cast-fallback-900-light.png` (the initials fallback at the rail's end)",
+      "- `title-trailers-375-dark.png`, `title-trailers-900-light.png` (the trailer disclosures, closed)",
+      "- `title-trailer-open-375-dark.png`, `title-trailer-open-900-light.png` (the first player open)",
+      "- `title-trailer-second-375-dark.png` (the second player open, the first closed)",
+      "- `title-trailer-single-375-dark.png` (a title with one video)",
+      "- `title-no-trailer-375-dark.png` (a title with no playable video)",
       ...askShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
       ...stateShots.map(
         (name) => `- \`${name}\` (a title page, ${name.replace(/^title-/, "").replace(/-\d+-\w+\.png$/, "")} chip)`,

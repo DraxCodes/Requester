@@ -80,6 +80,12 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - Every keyboard stop on `/`, `/browse` and `/settings` shows a focus ring, the two list
   pages record at least 49 stops each (a capped pass is a truncated pass), and the settings
   pass reaches both `radarr` and `sonarr` contexts.
+- A title page shows a six-card cast rail with one initials fallback, every card in
+  a 4:5 box, and the rail overflows its scroller.
+- A title page offers one trailer disclosure per playable video, named in TMDB's
+  order; nothing reaches `youtube-nocookie.com` until a disclosure opens; opening a
+  second closes the first; one video is one "Watch the trailer" control; no video
+  is no control.
 - Signing out and back in returns to the shelf.
 
 ## Traps inside the harness
@@ -125,6 +131,16 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   name; the full name is the element's `title` and an `sr-only` copy, because the full name
   needs 111px of a 77px slot beside Settings and Sign out. Assert the `title` attribute (and
   `scrollWidth <= clientWidth` for clipping), never `textContent` — it holds both copies.
+- **A hidden iframe is not an unloaded iframe.** `loading="lazy"` inside a closed
+  `<details>` is what keeps the player off the network; the capture asserts the
+  absence of a request, not the absence of the element, because the settled shape
+  has no client island to add it on open. Closing a disclosure hides the player but
+  does not stop playback — YouTube's own controls are the stop. A `name` attribute
+  on the disclosures makes them mutually exclusive in browsers that support it, so
+  only one player is visible at a time.
+- **The player's console is not the app's console.** YouTube logs its own errors
+  into the page; `consoleErrors` filters by `youtube-nocookie.com` / `youtube.com`
+  origin, never by message text, so an app error that mentions the word still fails.
 - **A full-page screenshot from the top never requests the lazy images.** `loading="lazy"`
   posters below the fold are not fetched, so the PNG shows the w92 blur placeholder and the
   evidence proves the network, not the layout. `settleImages()` flips `img.loading` to `eager`
@@ -158,7 +174,12 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 (both cuts, both widths and themes), `browse-rail-focus-{375-dark,900-light}.png` (a rail
 focused and scrolled), `browse-partial-{375-dark,900-light}.png` (one rail failed beside
 the ones that worked), `title-{375,900}-{dark,light}.png`
-(a title page), `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
+(a title page), `title-cast-{375-dark,900-light}.png`,
+`title-cast-fallback-{375-dark,900-light}.png` and
+`title-trailers-{375-dark,900-light}.png` (the cast rail, the initials fallback and
+the closed trailer list close up), `title-trailer-open-{375-dark,900-light}.png`,
+`title-trailer-second-375-dark.png`, `title-trailer-single-375-dark.png` and
+`title-no-trailer-375-dark.png` (the player states), `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
 (zero matches, catalogue search),
 `settings-{375,900}-{dark,light}.png`, `settings-test-375-dark.png` (the connection
 result), `settings-saved-{375-dark,900-light}.png` (a key saved and masked),
