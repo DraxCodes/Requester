@@ -154,6 +154,9 @@ export function mergeTitlePayload(
     ...(base?.cast !== undefined || defined.cast !== undefined
       ? { cast: defined.cast ?? base?.cast }
       : {}),
+    ...(base?.trailers !== undefined || defined.trailers !== undefined
+      ? { trailers: defined.trailers ?? base?.trailers }
+      : {}),
     // Deliberately not part of `hasDetailPayload`: a payload cached before this
     // field existed stays fresh, so no title refetches just to gain it.
     ...(base?.externalIds !== undefined || defined.externalIds !== undefined

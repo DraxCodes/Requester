@@ -1,4 +1,4 @@
-import type { MediaType, RowId, ShelfTitle, TmdbCredential } from "./types";
+import type { CastMember, MediaType, RowId, ShelfTitle, TmdbCredential, Trailer } from "./types";
 
 /**
  * The TMDB client.
@@ -273,6 +273,72 @@ function withoutUndefined(value: Record<string, unknown>): Partial<ShelfTitle> {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<ShelfTitle>;
 }
 
+const TRAILER_TYPES: readonly Trailer["type"][] = ["Trailer", "Teaser", "Clip"];
+type TrailerType = Trailer["type"];
+
+/**
+ * A YouTube id is eleven characters from a fixed alphabet. That is also the
+ * security boundary for the embed: the key is interpolated into an iframe URL,
+ * so nothing else is allowed to reach it — a malformed key is dropped, not
+ * escaped. TMDB's `videos` payload is not trusted to be well formed.
+ */
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+
+type RankedTrailer = Trailer & { official: boolean; size: number };
+
+function isTrailerType(value: string): value is TrailerType {
+  return (TRAILER_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * The playable videos a title page may offer, best first, capped at three.
+ *
+ * A title can carry trailers, teasers and clips from several sites. Only
+ * YouTube can be embedded here; only the three trailer-ish types belong under a
+ * control that says "Trailer". Official videos sort before the rest, then the
+ * type, then TMDB's resolution — so a second official trailer beats a
+ * non-official teaser. `sort` is stable, which keeps TMDB's order on ties.
+ *
+ * `undefined` means the payload did not include `videos` (keep whatever the
+ * cache had); `[]` means it did, and there is nothing playable (clear it).
+ */
+function toTrailers(raw: unknown): Trailer[] | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const results = (raw as Record<string, unknown>).results;
+  if (!Array.isArray(results)) return undefined;
+
+  const ranked: RankedTrailer[] = [];
+  for (const entry of results) {
+    if (!entry || typeof entry !== "object") continue;
+    const video = entry as Record<string, unknown>;
+    const site = asString(video.site);
+    const key = asString(video.key);
+    const type = asString(video.type);
+    if (!site || site.toLowerCase() !== "youtube") continue;
+    if (!key || !YOUTUBE_ID.test(key)) continue;
+    if (!type || !isTrailerType(type)) continue;
+
+    ranked.push({
+      key,
+      // TMDB always names a video; the type is the honest fallback if it does not.
+      name: asString(video.name) ?? type,
+      type,
+      official: video.official === true,
+      size: asNumber(video.size) ?? 0,
+    });
+  }
+
+  const priority: Record<TrailerType, number> = { Trailer: 0, Teaser: 1, Clip: 2 };
+  ranked.sort(
+    (a, b) =>
+      Number(b.official) - Number(a.official) ||
+      priority[a.type] - priority[b.type] ||
+      b.size - a.size,
+  );
+
+  return ranked.slice(0, 3).map(({ key, name, type }) => ({ key, name, type }));
+}
+
 /**
  * A detail payload, parsed field by field.
  *
@@ -317,16 +383,21 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
       : undefined,
     cast: cast
       ? cast
-          .map((member) => {
+          .map((member): CastMember | null => {
             if (!member || typeof member !== "object") return null;
             const record = member as Record<string, unknown>;
             const name = asString(record.name);
             if (!name) return null;
-            return { name, character: asString(record.character) };
+            return {
+              name,
+              character: asString(record.character),
+              profilePath: asPath(record.profile_path),
+            };
           })
-          .filter((member): member is { name: string; character: string | null } => member !== null)
+          .filter((member): member is CastMember => member !== null)
           .slice(0, 6)
       : undefined,
+    trailers: toTrailers(item.videos),
     ...(external ? { externalIds: { tvdbId } } : {}),
   });
 }
@@ -338,7 +409,7 @@ export async function fetchTitleDetail(
 ): Promise<Partial<ShelfTitle>> {
   const body = await requestJson<unknown>(
     `/${mediaType}/${tmdbId}`,
-    { append_to_response: "credits,external_ids" },
+    { append_to_response: "credits,external_ids,videos" },
     credential,
     fetchImpl,
   );

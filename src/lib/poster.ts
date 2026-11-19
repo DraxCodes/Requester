@@ -7,7 +7,9 @@
  * caller can choose a file and a size, never an origin.
  */
 
-export const POSTER_SIZES = ["w45", "w92", "w154", "w185", "w300", "w342", "w500", "w780", "w1280", "original"] as const;
+export const POSTER_SIZES = ["w45", "w92", "w154", "w185", "w300", "w342", "w500", "w780", "w1280", "h632", "original"] as const;
+// `h632` is TMDB's documented 2x profile size; the proxy checks the segment
+// against this list rather than against a per-catalogue table.
 export type PosterSize = (typeof POSTER_SIZES)[number];
 
 const SIZES = new Set<string>(POSTER_SIZES);

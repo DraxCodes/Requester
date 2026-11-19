@@ -34,6 +34,10 @@ describe("the TMDB image allowlist", () => {
     expect(tmdbImageUrl(["t", "p", "original", "abc_123-4.webp"])).toBe(
       "https://image.tmdb.org/t/p/original/abc_123-4.webp",
     );
+    // Profile photos use TMDB's height-based 2x size.
+    expect(tmdbImageUrl(["t", "p", "h632", "abc123.jpg"])).toBe(
+      "https://image.tmdb.org/t/p/h632/abc123.jpg",
+    );
   });
 
   it("rejects a URL smuggled in as a segment or as the wrong shape", () => {
@@ -56,6 +60,9 @@ describe("the TMDB image allowlist", () => {
 
   it("builds a local poster URL and rejects a non-image path", () => {
     expect(posterUrl("/abc123.jpg", "w342")).toBe("/api/img/t/p/w342/abc123.jpg");
+    // Profile photos use TMDB's height-based 2x size; the proxy allows it like
+    // any other fixed size segment.
+    expect(posterUrl("/abc123.jpg", "h632")).toBe("/api/img/t/p/h632/abc123.jpg");
     expect(posterUrl(null)).toBeNull();
     expect(posterUrl("abc123.jpg")).toBeNull();
     expect(posterUrl("/abc.svg")).toBeNull();

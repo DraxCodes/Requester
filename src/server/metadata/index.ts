@@ -35,6 +35,7 @@ export type {
   ShelfState,
   ShelfTitle,
   TmdbCredential,
+  Trailer,
 } from "./types";
 
 /**

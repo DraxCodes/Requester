@@ -10,6 +10,24 @@ export type MediaType = "movie" | "tv";
 export type CastMember = {
   name: string;
   character: string | null;
+  /**
+   * TMDB `profile_path`, or null when the person has no photo. Optional because
+   * a cast list cached before this field existed has no key at all.
+   */
+  profilePath?: string | null;
+};
+
+/**
+ * One playable video, reduced to what the page needs.
+ *
+ * `key` is a public YouTube id, not a secret; it is validated to the id alphabet
+ * before it ever reaches an iframe URL. `type` is the TMDB type after filtering,
+ * so a renderer can branch without trusting the string's case.
+ */
+export type Trailer = {
+  key: string;
+  name: string;
+  type: "Trailer" | "Teaser" | "Clip";
 };
 
 /**
@@ -40,6 +58,8 @@ export type ShelfTitle = {
   status?: string | null;
   genres?: string[];
   cast?: CastMember[];
+  /** Up to three playable YouTube videos, best first. Empty means none. */
+  trailers?: Trailer[];
   /**
    * TMDB's external ids, fetched with the detail payload. Only one field is kept:
    * Sonarr identifies a series by TVDB id, and the app needs it to pick the right

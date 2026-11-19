@@ -73,8 +73,18 @@ const detailBody = {
   genres: [{ id: 878, name: "Science Fiction" }, { id: 12, name: "Adventure" }],
   credits: {
     cast: [
-      { name: "Timothée Chalamet", character: "Paul" },
+      { name: "Timothée Chalamet", character: "Paul", profile_path: "/paul.jpg" },
       { name: "Rebecca Ferguson", character: "Jessica" },
+    ],
+  },
+  videos: {
+    results: [
+      { key: "ww_Vz7-buOk", name: "Clip: Sand", site: "YouTube", type: "Clip", official: true, size: 1080 },
+      { key: "bad", name: "Not an id", site: "YouTube", type: "Trailer", official: true, size: 1080 },
+      { key: "JfVOs4VSpmA", name: "Official Trailer", site: "YouTube", type: "Trailer", official: true, size: 1080 },
+      { key: "dQw4w9WgXcQ", name: "Official Teaser", site: "YouTube", type: "Teaser", official: true, size: 2160 },
+      { key: "aaaaaaaaaaa", name: "Featurette", site: "YouTube", type: "Featurette", official: true, size: 1080 },
+      { key: "bbbbbbbbbbb", name: "Vimeo trailer", site: "Vimeo", type: "Trailer", official: true, size: 1080 },
     ],
   },
   external_ids: { imdb_id: "tt1160419", tvdb_id: 4242 },
@@ -383,7 +393,16 @@ describe("title detail", () => {
       tagline: "Beyond fear, destiny awaits.",
       genres: ["Science Fiction", "Adventure"],
     });
-    expect(result.title?.cast?.[0]).toEqual({ name: "Timothée Chalamet", character: "Paul" });
+    expect(result.title?.cast?.[0]).toEqual({
+      name: "Timothée Chalamet",
+      character: "Paul",
+      profilePath: "/paul.jpg",
+    });
+    expect(result.title?.trailers).toEqual([
+      { key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" },
+      { key: "dQw4w9WgXcQ", name: "Official Teaser", type: "Teaser" },
+      { key: "ww_Vz7-buOk", name: "Clip: Sand", type: "Clip" },
+    ]);
     // The TVDB id is what lets a series request survive a `tmdb:` lookup that
     // answers with more than one item. Only that id is kept.
     expect(result.title?.externalIds).toEqual({ tvdbId: 4242 });
@@ -391,7 +410,7 @@ describe("title detail", () => {
 
     const [url] = fetchMock.mock.calls[0] as [URL];
     expect(new URL(url.toString()).pathname.endsWith("/movie/438631")).toBe(true);
-    expect(url.searchParams.get("append_to_response")).toBe("credits,external_ids");
+    expect(url.searchParams.get("append_to_response")).toBe("credits,external_ids,videos");
   });
 
   it("sends a v4 token as a header on a detail read too", async () => {
@@ -500,6 +519,33 @@ describe("title detail", () => {
     expect(result.title?.externalIds).toEqual({ tvdbId: 4242 });
   });
 
+  it("keeps a cached trailer list when a later payload omits videos", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeTitle(
+      {
+        ...cardPayload,
+        runtimeMinutes: 155,
+        genres: ["Science Fiction"],
+        trailers: [{ key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" }],
+      },
+      new Date(Date.now() - SHELF_TTL_MS - 60_000),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        jsonResponse({ id: 438631, title: "Dune", runtime: 155, genres: [{ name: "Science Fiction" }] }),
+      ),
+    );
+
+    const result = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+
+    // Absent `videos` means the payload had nothing newer to say. An empty
+    // `results` array is the other case: a definitive "none", tested below.
+    expect(result.title?.trailers).toEqual([
+      { key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" },
+    ]);
+  });
+
   it("calls a 404 with nothing cached a missing title", async () => {
     saveTmdbCredential(V3_KEY);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({}, 404)));
@@ -530,7 +576,61 @@ describe("the detail parser", () => {
     expect(detail.runtimeMinutes).toBeNull();
     expect(detail.genres).toEqual([]);
     expect(detail.title).toBeUndefined();
-    expect(detail.cast).toEqual([{ name: "Real", character: null }]);
+    expect(detail.cast).toEqual([{ name: "Real", character: null, profilePath: null }]);
+  });
+
+  it("keeps only embeddable trailer-ish YouTube videos", () => {
+    const detail = parseTitleDetail(
+      {
+        videos: {
+          results: [
+            { key: "JfVOs4VSpmA", name: "Official Trailer", site: "YouTube", type: "Trailer" },
+            { key: "bad", name: "Malformed key", site: "YouTube", type: "Trailer" },
+            { key: "aaaaaaaaaaa", name: "Vimeo trailer", site: "Vimeo", type: "Trailer" },
+            { key: "bbbbbbbbbbb", name: "Featurette", site: "YouTube", type: "Featurette" },
+            { key: "ccccccccccc", site: "YouTube", type: "Teaser" },
+          ],
+        },
+      },
+      "movie",
+      1,
+    );
+
+    // A foreign site, an id that is not eleven YouTube characters, and a type
+    // that is not a trailer are all dropped. A missing name falls back to the
+    // type rather than inventing a title.
+    expect(detail.trailers).toEqual([
+      { key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" },
+      { key: "ccccccccccc", name: "Teaser", type: "Teaser" },
+    ]);
+  });
+
+  it("orders official first, then type, then resolution, and caps at three", () => {
+    const detail = parseTitleDetail(
+      {
+        videos: {
+          results: [
+            { key: "clip2160aaa", name: "Clip", site: "YouTube", type: "Clip", official: true, size: 2160 },
+            { key: "teaser1080a", name: "Teaser", site: "YouTube", type: "Teaser", official: true, size: 1080 },
+            { key: "unofficial1", name: "Fan trailer", site: "YouTube", type: "Trailer", official: false, size: 2160 },
+            { key: "trailer720a", name: "Trailer 720", site: "YouTube", type: "Trailer", official: true, size: 720 },
+            { key: "trailer1080", name: "Trailer 1080", site: "YouTube", type: "Trailer", official: true, size: 1080 },
+          ],
+        },
+      },
+      "movie",
+      1,
+    );
+
+    // The unofficial trailer loses to every official video, including a teaser;
+    // the two official trailers sort by size; the fourth playable video is cut.
+    expect(detail.trailers?.map((video) => video.key)).toEqual(["trailer1080", "trailer720a", "teaser1080a"]);
+  });
+
+  it("tells an absent video list from an empty one", () => {
+    expect(parseTitleDetail({}, "movie", 1).trailers).toBeUndefined();
+    expect(parseTitleDetail({ videos: {} }, "movie", 1).trailers).toBeUndefined();
+    expect(parseTitleDetail({ videos: { results: [] } }, "movie", 1).trailers).toEqual([]);
   });
 
   it("keeps series fields off a film and vice versa", () => {
