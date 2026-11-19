@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `8f920da`
+- Commit: `b3b6617` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -172,6 +172,8 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | no horizontal overflow on browse at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on browse at 900 light | 900 <= 900 |
 | PASS | a rail scrolls from its own focus | focused true, scrollLeft 0 → 152 |
+| PASS | at 900 a poster rail shows the same forward arrow and disabled back arrow | {"rail":true,"scrollLeft":0,"scrollable":true,"prev":{"disabled":true,"shown":true},"next":{"disabled":false,"shown":true}} |
+| PASS | a poster rail's forward arrow scrolls it | scrolled true, scrollLeft 960 |
 | PASS | the films filter drops the series rail and re-sources the popular one | 2 rails, 15 links / 12 links |
 | PASS | the films chip is the current one, and its link is the current URL | All / Films (current) / Series |
 | PASS | no horizontal overflow on the films filter at 375 dark | 375 <= 375 |
@@ -194,6 +196,7 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | cast is a rail of six cards, five proxy photos and one initials fallback | 6 cards, 5 photos, fallback ["MTMarisa TomeiAunt May"] |
 | PASS | every cast card holds a 4:5 box | 0.800 / 0.800 / 0.800 / 0.800 / 0.800 / 0.800 |
 | PASS | the cast rail overflows and its captions share a baseline | 824 > 343, tops 1063.6/1063.6/1063.6/1063.6/1063.6/1063.6 |
+| PASS | the cast rail's arrows are hidden where swipe is native | prev false, next false |
 | PASS | the trailer list names all three videos, in order, and fetches none yet | Official Trailer / Official Teaser Trailer / First 10 Minutes · requests 0 |
 | PASS | the cast rail scrolls from its own focus | focused true, scrollLeft 0 → 140 |
 | PASS | no horizontal overflow on a title page at 375 dark | 375 <= 375 |
@@ -203,6 +206,10 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | opening the first trailer fetches that video and shows one player | https://www.youtube-nocookie.com/embed/JfVOs4VSpmA · open 1 |
 | PASS | opening a second trailer closes the first | https://www.youtube-nocookie.com/embed/rt-2cxAiPJk · open false,true,false |
 | PASS | at 900 the cast rail still overflows, keeps every 4:5 box and one baseline | 1060 > 852, tops 883.5/883.5/883.5/883.5/883.5/883.5 |
+| PASS | at 900 the cast rail offers a forward arrow and no dead back arrow | {"rail":true,"scrollLeft":0,"scrollable":true,"prev":{"disabled":true,"shown":true},"next":{"disabled":false,"shown":true}} |
+| PASS | the cast rail's forward arrow scrolls and enables the back arrow | scrolled true, scrollLeft 208 |
+| PASS | the cast rail's back arrow returns to the start | scrollLeft 1 |
+| PASS | the cast rail's forward arrow is a ringed keyboard stop | {"isNext":true,"label":"Scroll Cast right","outline":true} |
 | PASS | at 900 opening the first trailer fetches it and shows one player | https://www.youtube-nocookie.com/embed/JfVOs4VSpmA · open true,false,false |
 | PASS | a title with one video gets one Watch the trailer control | Watch the trailer |
 | PASS | the single control opens its own player | https://www.youtube-nocookie.com/embed/CaimKeDcudo |
@@ -305,7 +312,7 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading, the rails and the chips | Results for “dune” — 0 rails, 0 chip groups |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23172 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 23619 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
