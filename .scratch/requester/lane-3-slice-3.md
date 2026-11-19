@@ -354,3 +354,20 @@ number 404s before any fetch; the cast rail still overflows at 900 after the shr
 build`, `npm test` and `npm run typecheck` are green; one `npm run capture` passes every
 assertion and writes the shots; `/code-review` is clean; and the `perception` gate scores **8 or
 above** against the council's thesis.
+
+## 11. Gate
+
+**Rubric:** `perception`. **Target:** 8. **Score:** **8/10 — Clean & Clear**. **Verdict:**
+`SHIP` (2026-11-19).
+
+Evidence: one `npm run capture` on the standalone build, **255 PASS / 0 FAIL**; `keyboard.md`
+records six ringed season rows and the season page's back link as the first stop inside `main`;
+floor: `npm run build` pass, `npm test` 21 files / 227 tests, `npm run typecheck` clean.
+
+Five nits keep it off 9, all accepted rather than fixed:
+
+1. Specials prints "0 episodes · 2020" directly above "TMDB lists no episodes for this season yet."
+2. The unaired boundary is a muted title; every date is muted, so the scanned date column shows no future edge at `sm`.
+3. The scope line is redundant under a single **Episodes** row.
+4. The unconfigured season and "No date yet" states are implemented but neither shot nor asserted.
+5. The stale note sits below all eight rows, off the first viewport at 375 — the title page's own pattern.
