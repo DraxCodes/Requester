@@ -12,4 +12,4 @@
  * page while `/api/health` returned 200 for the whole of task 3, because the
  * probe only proved the file opened.
  */
-export const EXPECTED_MIGRATION_COUNT = 3;
+export const EXPECTED_MIGRATION_COUNT = 4;

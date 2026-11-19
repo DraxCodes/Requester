@@ -1,4 +1,15 @@
-import type { CastMember, MediaType, RowId, ShelfTitle, TmdbCredential, Trailer } from "./types";
+import { formatSeasonName } from "@/lib/format";
+import type {
+  CastMember,
+  Episode,
+  MediaType,
+  RowId,
+  Season,
+  SeasonDetail,
+  ShelfTitle,
+  TmdbCredential,
+  Trailer,
+} from "./types";
 
 /**
  * The TMDB client.
@@ -340,6 +351,87 @@ function toTrailers(raw: unknown): Trailer[] | undefined {
 }
 
 /**
+ * The season list a series carries in its base detail payload.
+ *
+ * TMDB returns `seasons` on every `/tv/{id}` response, so the title page can
+ * name the series' structure without a second call. Episodes stay out: they are
+ * one call per season, and the season route is where that call belongs.
+ *
+ * `undefined` means the payload had no `seasons` (keep what the cache had);
+ * `[]` means it had an empty list (clear it) — the same rule `genres` follows.
+ */
+function toSeasons(raw: unknown): Season[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+
+  const seasons: Season[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const season = entry as Record<string, unknown>;
+    // A season number is an integer TMDB issued; anything else is a payload we
+    // cannot key a route or a cache row on, so it is dropped rather than fixed.
+    const number = asNumber(season.season_number);
+    if (number === null || !Number.isInteger(number) || number < 0) continue;
+
+    const airDate = asString(season.air_date);
+    seasons.push({
+      number,
+      name: asString(season.name) ?? formatSeasonName(number),
+      episodeCount: asNumber(season.episode_count) ?? 0,
+      airYear: airDate && /^\d{4}/.test(airDate) ? Number(airDate.slice(0, 4)) : null,
+    });
+  }
+
+  // Season 0 is reference, not the first season: it sorts last instead of
+  // leading the list of a show nobody has watched from the pilot.
+  const rank = (number: number) => (number === 0 ? Number.MAX_SAFE_INTEGER : number);
+  seasons.sort((a, b) => rank(a.number) - rank(b.number));
+  return seasons;
+}
+
+function isEpisode(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object";
+}
+
+/**
+ * One season's payload, parsed field by field.
+ *
+ * The episode list is what the season route exists for, so an entry without a
+ * usable number is dropped rather than rendered as an unnamed row. `runtime`
+ * and `air_date` are optional in TMDB's own data — an unaired episode has no
+ * runtime — and a missing one must not cost the whole list.
+ */
+export function parseSeasonDetail(raw: unknown, seasonNumber: number): SeasonDetail {
+  const item = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const rawEpisodes = Array.isArray(item.episodes) ? item.episodes : [];
+
+  const episodes: Episode[] = [];
+  for (const entry of rawEpisodes) {
+    if (!isEpisode(entry)) continue;
+    const number = asNumber(entry.episode_number);
+    if (number === null || !Number.isInteger(number) || number < 0) continue;
+
+    const airDate = asString(entry.air_date);
+    episodes.push({
+      number,
+      name: asString(entry.name) ?? `Episode ${number}`,
+      airDate: airDate && /^\d{4}-\d{2}-\d{2}$/.test(airDate) ? airDate : null,
+      runtimeMinutes: asNumber(entry.runtime),
+    });
+  }
+
+  // TMDB occasionally returns episodes out of order for a mid-season payload;
+  // the list is read in broadcast order or it is not a list.
+  episodes.sort((a, b) => a.number - b.number);
+
+  return {
+    seasonNumber,
+    name: asString(item.name) ?? formatSeasonName(seasonNumber),
+    overview: asString(item.overview),
+    episodes,
+  };
+}
+
+/**
  * A detail payload, parsed field by field.
  *
  * Every field is optional on the way out: TMDB omits `runtime` for an unreleased
@@ -375,6 +467,11 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
     runtimeMinutes: mediaType === "movie" ? asNumber(item.runtime) : undefined,
     seasonCount: mediaType === "tv" ? asNumber(item.number_of_seasons) : undefined,
     episodeCount: mediaType === "tv" ? asNumber(item.number_of_episodes) : undefined,
+    // Series only. `seasons` is already in the base payload, so this costs no
+    // extra call — and it is deliberately absent from `hasDetailPayload`, which
+    // would mass-refetch every cached series to gain a list the TTL was about
+    // to deliver anyway.
+    seasons: mediaType === "tv" ? toSeasons(item.seasons) : undefined,
     status: asString(item.status),
     genres: genres
       ? genres
@@ -414,4 +511,27 @@ export async function fetchTitleDetail(
     fetchImpl,
   );
   return parseTitleDetail(body, mediaType, tmdbId);
+}
+
+/**
+ * One season's episodes.
+ *
+ * A separate endpoint, not an `append_to_response`: the season list rides the
+ * title payload because TMDB puts it there for free, but episodes are one call
+ * per season, and a series with twenty seasons must not turn one page render
+ * into twenty requests. The caller has already proven the season number exists
+ * in the cached title, so this function cannot be walked by a URL.
+ */
+export async function fetchSeason(
+  credential: TmdbCredential,
+  { tmdbId, seasonNumber }: { tmdbId: number; seasonNumber: number },
+  fetchImpl: typeof fetch = fetch,
+): Promise<SeasonDetail> {
+  const body = await requestJson<unknown>(
+    `/tv/${tmdbId}/season/${seasonNumber}`,
+    {},
+    credential,
+    fetchImpl,
+  );
+  return parseSeasonDetail(body, seasonNumber);
 }

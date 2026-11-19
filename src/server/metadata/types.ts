@@ -31,6 +31,45 @@ export type Trailer = {
 };
 
 /**
+ * One season, as a title payload lists it.
+ *
+ * The season list is free: TMDB returns it inside the base `/tv/{id}` response,
+ * so the title page can name every season without a second call. Episodes are
+ * the expensive part and live in their own payload (`SeasonDetail`).
+ */
+export type Season = {
+  /** TMDB `season_number`. 0 is Specials and always sorts last. */
+  number: number;
+  /** TMDB `name`, or "Season N" / "Specials" when TMDB omits it. */
+  name: string;
+  episodeCount: number;
+  /** From `air_date`; null when TMDB has no date for the season. */
+  airYear: number | null;
+};
+
+/** One episode, reduced to what the season list scans. */
+export type Episode = {
+  number: number;
+  name: string;
+  /** TMDB `air_date`, `YYYY-MM-DD`, already validated. Null when absent. */
+  airDate: string | null;
+  runtimeMinutes: number | null;
+};
+
+/**
+ * One season's page payload, cached in its own row.
+ *
+ * `overview` is season-level, not per-episode: the season page shows it once
+ * above the list instead of repeating a clamped synopsis twenty times.
+ */
+export type SeasonDetail = {
+  seasonNumber: number;
+  name: string;
+  overview: string | null;
+  episodes: Episode[];
+};
+
+/**
  * One title, as a list payload or as an enriched detail payload.
  *
  * The card fields are always present. Everything below the comment is written
@@ -55,6 +94,8 @@ export type ShelfTitle = {
   /** Series only: TMDB `number_of_seasons` / `number_of_episodes`. */
   seasonCount?: number | null;
   episodeCount?: number | null;
+  /** Series only: every season, specials last. Empty means none listed. */
+  seasons?: Season[];
   status?: string | null;
   genres?: string[];
   cast?: CastMember[];
@@ -115,6 +156,13 @@ export type DetailState = "fresh" | "stale" | "unconfigured" | "notfound" | "err
 export type DetailResult = {
   title: ShelfTitle | null;
   state: DetailState;
+};
+
+export type SeasonState = "fresh" | "stale" | "unconfigured" | "error";
+
+export type SeasonResult = {
+  season: SeasonDetail | null;
+  state: SeasonState;
 };
 
 export type TmdbCredentialKind = "bearer" | "key";

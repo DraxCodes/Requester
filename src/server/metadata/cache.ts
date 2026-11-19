@@ -2,9 +2,9 @@ import { and, eq } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import type { RunResult } from "better-sqlite3";
 import { getDb } from "@/server/db";
-import { mediaCache, shelf } from "@/server/db/schema";
+import { mediaCache, seasonCache, shelf } from "@/server/db/schema";
 import type * as schema from "@/server/db/schema";
-import type { MediaType, RowId, ShelfTitle } from "./types";
+import type { MediaType, RowId, SeasonDetail, ShelfTitle } from "./types";
 
 /**
  * The TTL cache behind the shelf and the browse rows.
@@ -37,6 +37,15 @@ export type ShelfSnapshot = {
 
 export type CachedTitle = { title: ShelfTitle; fetchedAt: Date };
 
+export type CachedSeason = { season: SeasonDetail; fetchedAt: Date };
+
+/**
+ * Episodes move weekly at most, so the title's six hours are right for them
+ * too. The constant is separate because it is a different policy: a season row
+ * is replaced wholesale, while a title row merges.
+ */
+export const SEASON_TTL_MS = SHELF_TTL_MS;
+
 function isMediaType(value: unknown): value is MediaType {
   return value === "movie" || value === "tv";
 }
@@ -55,6 +64,21 @@ function isShelfTitle(value: unknown): value is ShelfTitle {
     isMediaType(item.mediaType) &&
     typeof item.title === "string" &&
     (item.posterPath === null || typeof item.posterPath === "string")
+  );
+}
+
+/**
+ * A season row is only usable when it still has the shape the page reads.
+ * Anything else is a miss, never a render: a half-parsed payload would put
+ * `undefined` in front of a person and call it data.
+ */
+function isSeasonDetail(value: unknown): value is SeasonDetail {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.seasonNumber === "number" &&
+    typeof item.name === "string" &&
+    Array.isArray(item.episodes)
   );
 }
 
@@ -108,6 +132,59 @@ export function readTitle(mediaType: MediaType, tmdbId: number): CachedTitle | n
 }
 
 /**
+ * One season's cached episodes, or null.
+ *
+ * Seasons are series-only, so the key is `(tmdbId, "tv", seasonNumber)`; the
+ * caller has already refused a film id and a season the title does not list.
+ */
+export function readSeason(tmdbId: number, seasonNumber: number): CachedSeason | null {
+  const row = getDb()
+    .select()
+    .from(seasonCache)
+    .where(
+      and(
+        eq(seasonCache.tmdbId, tmdbId),
+        eq(seasonCache.mediaType, "tv"),
+        eq(seasonCache.seasonNumber, seasonNumber),
+      ),
+    )
+    .get();
+  if (!row) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(row.payload);
+    return isSeasonDetail(parsed) ? { season: parsed, fetchedAt: row.fetchedAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Replaces one season row after a **successful** fetch.
+ *
+ * A throw or a non-200 must never reach this function: an empty episode list
+ * is a confirmed answer and clears the old one, while a failed request writes
+ * nothing and leaves the cached season serving. That split is the whole point
+ * of a separate row.
+ */
+export function writeSeason(tmdbId: number, season: SeasonDetail, fetchedAt: Date): void {
+  getDb()
+    .insert(seasonCache)
+    .values({
+      tmdbId,
+      mediaType: "tv",
+      seasonNumber: season.seasonNumber,
+      payload: JSON.stringify(season),
+      fetchedAt,
+    })
+    .onConflictDoUpdate({
+      target: [seasonCache.tmdbId, seasonCache.mediaType, seasonCache.seasonNumber],
+      set: { payload: JSON.stringify(season), fetchedAt },
+    })
+    .run();
+}
+
+/**
  * A detail payload is an enrichment, never a replacement.
  *
  * A list knows the card fields and nothing else; a detail response knows all of
@@ -153,6 +230,9 @@ export function mergeTitlePayload(
       : {}),
     ...(base?.cast !== undefined || defined.cast !== undefined
       ? { cast: defined.cast ?? base?.cast }
+      : {}),
+    ...(base?.seasons !== undefined || defined.seasons !== undefined
+      ? { seasons: defined.seasons ?? base?.seasons }
       : {}),
     ...(base?.trailers !== undefined || defined.trailers !== undefined
       ? { trailers: defined.trailers ?? base?.trailers }

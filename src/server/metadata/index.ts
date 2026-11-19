@@ -4,32 +4,50 @@ import {
   mergeTitlePayload,
   readCachedTitles,
   readRowSnapshot,
+  readSeason,
   readTitle,
+  SEASON_TTL_MS,
   SHELF_TTL_MS,
   writeRowSnapshot,
+  writeSeason,
   writeTitle,
 } from "./cache";
-import { fetchRow, fetchSearch, fetchTitleDetail, TmdbRequestError } from "./tmdb";
+import { fetchRow, fetchSearch, fetchSeason, fetchTitleDetail, TmdbRequestError } from "./tmdb";
 import type {
   BrowseSection,
   DetailResult,
   MediaType,
   RowId,
   SearchResult,
+  SeasonResult,
   ShelfResult,
   ShelfTitle,
 } from "./types";
 
 export { clearRowSnapshots } from "./cache";
-export { fetchRow, fetchSearch, fetchTitleDetail, fetchTrending, ROW_SPECS, TmdbRequestError } from "./tmdb";
+export {
+  fetchRow,
+  fetchSearch,
+  fetchSeason,
+  fetchTitleDetail,
+  fetchTrending,
+  parseSeasonDetail,
+  ROW_SPECS,
+  TmdbRequestError,
+} from "./tmdb";
 export type {
   BrowseSection,
   CastMember,
   DetailResult,
   DetailState,
+  Episode,
   MediaType,
   RowId,
   SearchResult,
+  Season,
+  SeasonDetail,
+  SeasonResult,
+  SeasonState,
   SectionId,
   ShelfResult,
   ShelfState,
@@ -282,5 +300,52 @@ export async function getTitleDetail({
     if (cached) return { title: cached.title, state: "stale" };
     const notFound = error instanceof TmdbRequestError && error.status === 404;
     return { title: null, state: notFound ? "notfound" : "error" };
+  }
+}
+
+/**
+ * One season's episodes.
+ *
+ * The caller proves the season number against the cached title before calling
+ * this, so the only path into TMDB here is an id the app already lists. A
+ * season row is replaced wholesale on success and left alone on failure: a
+ * TMDB error must not be able to empty a list the person could still read.
+ *
+ * A 6-hour row serves a reload without a call, so opening a season twice costs
+ * one upstream request, not two.
+ */
+export async function getSeason({
+  tmdbId,
+  seasonNumber,
+}: {
+  tmdbId: number;
+  seasonNumber: number;
+}): Promise<SeasonResult> {
+  const cached = readSeason(tmdbId, seasonNumber);
+  const fresh = cached !== null && Date.now() - cached.fetchedAt.getTime() < SEASON_TTL_MS;
+  if (fresh) return { season: cached.season, state: "fresh" };
+
+  const credential = readTmdbCredential();
+  if (!credential) {
+    return cached
+      ? { season: cached.season, state: "stale" }
+      : { season: null, state: "unconfigured" };
+  }
+
+  try {
+    const season = await fetchSeason(credential, { tmdbId, seasonNumber });
+    // Only a successful answer writes. An empty list is a success and is
+    // written; a throw never reaches this line.
+    writeSeason(tmdbId, season, new Date());
+    return { season, state: "fresh" };
+  } catch (error) {
+    process.stderr.write(
+      `[requester] TMDB season fetch failed (${tmdbId}/season/${seasonNumber}, ${describeFailure(error)}); ${
+        cached ? "showing what we had" : "nothing to show"
+      }.\n`,
+    );
+
+    if (cached) return { season: cached.season, state: "stale" };
+    return { season: null, state: "error" };
   }
 }

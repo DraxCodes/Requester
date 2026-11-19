@@ -1,14 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/server/db";
-import { appSetting, mediaCache, shelf } from "@/server/db/schema";
-import { getBrowseSections, getTitleDetail, searchTitles, sectionsOutlook, type ShelfTitle } from "@/server/metadata";
-import { SHELF_TTL_MS, writeRowSnapshot, writeTitle } from "@/server/metadata/cache";
+import { appSetting, mediaCache, seasonCache, shelf } from "@/server/db/schema";
+import {
+  getBrowseSections,
+  getSeason,
+  getTitleDetail,
+  searchTitles,
+  sectionsOutlook,
+  type SeasonDetail,
+  type ShelfTitle,
+} from "@/server/metadata";
+import {
+  mergeTitlePayload,
+  readSeason,
+  SEASON_TTL_MS,
+  SHELF_TTL_MS,
+  writeRowSnapshot,
+  writeSeason,
+  writeTitle,
+} from "@/server/metadata/cache";
 import {
   fetchSearch,
+  fetchSeason,
   MAX_SEARCH_PAGE,
+  parseSeasonDetail,
   parseTitleDetail,
   TmdbRequestError,
 } from "@/server/metadata/tmdb";
+import { toSeasonNumber } from "@/lib/media-route";
 import { saveTmdbCredential } from "@/server/settings";
 
 /**
@@ -106,6 +125,7 @@ beforeEach(() => {
   db.delete(appSetting).run();
   db.delete(shelf).run();
   db.delete(mediaCache).run();
+  db.delete(seasonCache).run();
   delete process.env.TMDB_API_KEY;
   vi.unstubAllGlobals();
 });
@@ -647,6 +667,248 @@ describe("the detail parser", () => {
     const error = new TmdbRequestError(404);
     expect(error.status).toBe(404);
     expect(error.name).toBe("TmdbRequestError");
+  });
+});
+
+/**
+ * The season half of the seam.
+ *
+ * Two payloads, two cache rows, two failure modes: the title's season list is
+ * free and must merge like every other detail field, while an episode list is
+ * one call per season and must never be emptied by an outage. The tests are
+ * split the same way the data is.
+ */
+describe("seasons", () => {
+  const cachedSeason: SeasonDetail = {
+    seasonNumber: 1,
+    name: "Season 1",
+    overview: null,
+    episodes: [{ number: 1, name: "Pilot", airDate: "2019-04-21", runtimeMinutes: 54 }],
+  };
+
+  it("maps the season list, sorts Specials last and drops a bad number", () => {
+    const detail = parseTitleDetail(
+      {
+        seasons: [
+          { season_number: 2, name: "Season 2", episode_count: 8, air_date: "2020-05-10" },
+          { season_number: 0, name: "Specials", episode_count: 3, air_date: "2018-12-24" },
+          { season_number: "x", name: "Bad", episode_count: 1 },
+          { season_number: 1, episode_count: 8, air_date: "2019-04-21" },
+        ],
+      },
+      "tv",
+      85077,
+    );
+
+    // Season 0 is reference, not season one; the unnamed season keeps TMDB's
+    // numbering rather than inventing a name.
+    expect(detail.seasons).toEqual([
+      { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 },
+      { number: 2, name: "Season 2", episodeCount: 8, airYear: 2020 },
+      { number: 0, name: "Specials", episodeCount: 3, airYear: 2018 },
+    ]);
+  });
+
+  it("keeps every season of a long-running series", () => {
+    const seasons = Array.from({ length: 21 }, (_, index) => ({
+      season_number: index + 1,
+      name: `Season ${index + 1}`,
+      episode_count: 10,
+    }));
+
+    // No cap: a twenty-season show is a list, not an error state.
+    expect(parseTitleDetail({ seasons }, "tv", 1).seasons).toHaveLength(21);
+  });
+
+  it("tells an absent season list from an empty one, and keeps it off a film", () => {
+    expect(parseTitleDetail({}, "tv", 1).seasons).toBeUndefined();
+    expect(parseTitleDetail({ seasons: {} }, "tv", 1).seasons).toBeUndefined();
+    expect(parseTitleDetail({ seasons: [] }, "tv", 1).seasons).toEqual([]);
+    expect(parseTitleDetail({ seasons: [{ season_number: 1 }] }, "movie", 1).seasons).toBeUndefined();
+  });
+
+  it("lets an empty list clear a stored one while an absent one keeps it", () => {
+    const base: ShelfTitle = {
+      ...cardPayload,
+      seasons: [{ number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 }],
+    };
+    const identity = { tmdbId: 438631, mediaType: "movie" as const };
+
+    expect(mergeTitlePayload(base, { seasons: [] }, identity).seasons).toEqual([]);
+    expect(mergeTitlePayload(base, {}, identity).seasons).toEqual(base.seasons);
+  });
+
+  it("does not treat seasons as the detail payload", async () => {
+    saveTmdbCredential(V3_KEY);
+    // Seasons, and nothing else a detail page needs: `seasons` must not make
+    // this look enriched, or every cached series would stay stuck as a card.
+    writeTitle(
+      {
+        ...cardPayload,
+        mediaType: "tv",
+        tmdbId: 85077,
+        seasons: [{ number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 }],
+      },
+      new Date(),
+    );
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ id: 85077, name: "The Chosen", number_of_seasons: 5 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getTitleDetail({ mediaType: "tv", tmdbId: 85077 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.state).toBe("fresh");
+    // The new payload had no seasons, so the stored list survived the merge.
+    expect(result.title?.seasons).toEqual([
+      { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 },
+    ]);
+  });
+
+  it("parses and orders episodes, and drops a malformed date", () => {
+    const season = parseSeasonDetail(
+      {
+        name: "Season 1",
+        overview: "A carpenter in Galilee.",
+        episodes: [
+          { episode_number: 2, name: "Second", air_date: "2019-04-28", runtime: 48 },
+          { episode_number: 1, name: "First", air_date: "not-a-date", runtime: 54 },
+          { episode_number: "x", name: "Bad" },
+          { episode_number: 3, air_date: "2019-05-05" },
+        ],
+      },
+      1,
+    );
+
+    expect(season).toEqual({
+      seasonNumber: 1,
+      name: "Season 1",
+      overview: "A carpenter in Galilee.",
+      episodes: [
+        { number: 1, name: "First", airDate: null, runtimeMinutes: 54 },
+        { number: 2, name: "Second", airDate: "2019-04-28", runtimeMinutes: 48 },
+        { number: 3, name: "Episode 3", airDate: "2019-05-05", runtimeMinutes: null },
+      ],
+    });
+  });
+
+  it("treats a non-array episode list as empty and falls back on the name", () => {
+    expect(parseSeasonDetail({ name: "Specials", episodes: {} }, 0)).toEqual({
+      seasonNumber: 0,
+      name: "Specials",
+      overview: null,
+      episodes: [],
+    });
+    expect(parseSeasonDetail({}, 3).name).toBe("Season 3");
+  });
+
+  it("requests one season by id, with the same credential shape as the title call", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ episodes: [] }));
+
+    await fetchSeason(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      { tmdbId: 85077, seasonNumber: 3 },
+      fetchMock,
+    );
+
+    const [url] = fetchMock.mock.calls[0] as [URL];
+    expect(new URL(url.toString()).pathname.endsWith("/tv/85077/season/3")).toBe(true);
+    expect(url.searchParams.get("api_key")).toBe(V3_KEY);
+    // A season read asks for nothing else: no append_to_response, no call per
+    // season on the title page.
+    expect(url.searchParams.get("append_to_response")).toBeNull();
+  });
+
+  it("sends a bearer token as a header on a season read too", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ episodes: [] }));
+
+    await fetchSeason(
+      { value: V4_TOKEN, kind: "bearer", source: "settings" },
+      { tmdbId: 85077, seasonNumber: 3 },
+      fetchMock,
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${V4_TOKEN}`);
+    expect(url.searchParams.get("api_key")).toBeNull();
+  });
+
+  it("treats an invalid cached season as a miss, never a render", () => {
+    getDb()
+      .insert(seasonCache)
+      .values({
+        tmdbId: 85077,
+        mediaType: "tv",
+        seasonNumber: 1,
+        payload: JSON.stringify({ seasonNumber: 1 }),
+        fetchedAt: new Date(),
+      })
+      .run();
+
+    expect(readSeason(85077, 1)).toBeNull();
+  });
+
+  it("leaves a cached season alone when a refresh throws", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeSeason(85077, cachedSeason, new Date(Date.now() - SEASON_TTL_MS - 60_000));
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+    const result = await getSeason({ tmdbId: 85077, seasonNumber: 1 });
+
+    expect(result.state).toBe("stale");
+    expect(result.season?.episodes).toHaveLength(1);
+    expect(readSeason(85077, 1)?.season).toEqual(cachedSeason);
+  });
+
+  it("writes a confirmed empty season, so it is not refetched forever", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ name: "Specials", episodes: [] })));
+
+    const result = await getSeason({ tmdbId: 85077, seasonNumber: 0 });
+
+    expect(result.state).toBe("fresh");
+    expect(result.season?.episodes).toEqual([]);
+    // A success with no episodes is a definitive answer, not a miss: writing it
+    // is what stops an unaired season from costing a call on every visit.
+    expect(readSeason(85077, 0)?.season.episodes).toEqual([]);
+  });
+
+  it("refetches an expired season and replaces it wholesale", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeSeason(85077, cachedSeason, new Date(Date.now() - SEASON_TTL_MS - 60_000));
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({
+        name: "Season 1",
+        episodes: [{ episode_number: 1, name: "Renamed", air_date: "2019-04-21", runtime: 54 }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getSeason({ tmdbId: 85077, seasonNumber: 1 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.state).toBe("fresh");
+    expect(result.season?.episodes.map((episode) => episode.name)).toEqual(["Renamed"]);
+  });
+});
+
+/**
+ * The first half of the season quota guard: the shape is refused before the
+ * metadata seam is touched. The second half — membership in the cached title's
+ * own list — is the page's, and the capture drives it end to end.
+ */
+describe("the season route guard", () => {
+  it("accepts only a small non-negative integer", () => {
+    expect(toSeasonNumber("0")).toBe(0);
+    expect(toSeasonNumber("1")).toBe(1);
+    expect(toSeasonNumber("999")).toBe(999);
+    expect(toSeasonNumber("abc")).toBeNull();
+    expect(toSeasonNumber("-1")).toBeNull();
+    expect(toSeasonNumber("1e3")).toBeNull();
+    expect(toSeasonNumber("1000")).toBeNull();
+    expect(toSeasonNumber("")).toBeNull();
   });
 });
 
