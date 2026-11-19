@@ -119,12 +119,50 @@ export const SHELF_FIXTURES = [
   { tmdbId: 550988, mediaType: "movie", title: "Free Guy", year: 2021, posterPath: "/xmbU4JTUm8rsdtn7Y3Fcm30GpeT.jpg" },
   { tmdbId: 512195, mediaType: "movie", title: "Red Notice", year: 2021, posterPath: "/zHxB7uqSrDwynNzj0LPJW1cHoCU.jpg" },
   { tmdbId: 475557, mediaType: "movie", title: "Joker", year: 2019, posterPath: "/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg" },
+  // Four series, so the mixed `/trending/all/week` row is really mixed: the All
+  // view's popular rail has to lose them when the filter switches to Films, and
+  // an all-film fixture set would photograph as the same rail twice.
+  { tmdbId: 2190, mediaType: "tv", title: "South Park", year: 1997, posterPath: "/k7n2EVge7G77eMr3brztRGG1fFU.jpg" },
+  { tmdbId: 259909, mediaType: "tv", title: "Dexter: Resurrection", year: 2025, posterPath: "/o2Oyi3boT100bY5kCP4MBiTeetO.jpg" },
+  { tmdbId: 85077, mediaType: "tv", title: "The Chosen", year: 2019, posterPath: "/nr0r7YTn1l84KLG1iCSO5ofHTvO.jpg" },
+  { tmdbId: 37854, mediaType: "tv", title: "One Piece", year: 1999, posterPath: "/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg" },
 ].map((title) => ({
   overview: "",
   backdropPath: null,
   voteAverage: null,
   ...title,
 }));
+
+/**
+ * The shelf's movie-only edition, behind the "Films" filter.
+ *
+ * The app fetches `/trending/movie/week` for this rail; the fixture set is the
+ * movie half of `SHELF_FIXTURES`, so the All and Films views differ by exactly
+ * the four series above — which is the claim the filter makes.
+ */
+export const TRENDING_MOVIE_FIXTURES = SHELF_FIXTURES.filter((title) => title.mediaType === "movie");
+
+/**
+ * "Popular series this week", behind the "Series" filter.
+ *
+ * Chosen once from a live `/trending/tv/week`, and deliberately disjoint from
+ * `SERIES_ON_AIR_FIXTURES`: those two rails are on screen together in the Series
+ * view, and a shared fixture set would photograph as one list twice.
+ */
+export const TRENDING_TV_FIXTURES = [
+  { tmdbId: 85077, title: "The Chosen", year: 2019, posterPath: "/nr0r7YTn1l84KLG1iCSO5ofHTvO.jpg" },
+  { tmdbId: 259909, title: "Dexter: Resurrection", year: 2025, posterPath: "/o2Oyi3boT100bY5kCP4MBiTeetO.jpg" },
+  { tmdbId: 37854, title: "One Piece", year: 1999, posterPath: "/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg" },
+  { tmdbId: 2190, title: "South Park", year: 1997, posterPath: "/k7n2EVge7G77eMr3brztRGG1fFU.jpg" },
+  { tmdbId: 131488, title: "The Empress", year: 2022, posterPath: "/9AWkNkZHwNLuM6H5u6dToioHMAI.jpg" },
+  { tmdbId: 335981, title: "Cunk on Cinema", year: 2026, posterPath: "/zrrRRvavkLQupkC6aEkdA8sX4E8.jpg" },
+  { tmdbId: 293610, title: "Doctor X: Mafia in White", year: 2026, posterPath: "/nDDVzQfv95PGwj9nV2fJvUrkcvU.jpg" },
+  { tmdbId: 288120, title: "Vienna Game", year: 2026, posterPath: "/eX6E7u6AicwNsMAZ2lm8zFM8lz2.jpg" },
+  { tmdbId: 332839, title: "The Law of Beasts", year: 2026, posterPath: "/u7hQSvHz05x3Z6avbLDDhGuKgE8.jpg" },
+  { tmdbId: 249565, title: "The Good Daughter", year: 2026, posterPath: "/qJPvyo9Pxz3MQndd3tKSocLz1Nt.jpg" },
+  { tmdbId: 1489, title: "Jimmy Kimmel Live!", year: 2003, posterPath: "/bGB6bEbG4qL22C1SFupkdAxYC9i.jpg" },
+  { tmdbId: 303044, title: "Campus Drivers", year: 2026, posterPath: "/kTgV6VLp70QOBpCZqvEuTWAA4Ng.jpg" },
+].map((title) => ({ ...title, mediaType: "tv", overview: "", backdropPath: null, voteAverage: null }));
 
 /**
  * The two extra browse rows.
@@ -210,11 +248,43 @@ export function seedShelf({ dbPath = DB_PATH, titles = SHELF_FIXTURES, fetchedAt
 export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
   const counts = {
     "trending-week": writeRow({ dbPath, rowId: "trending-week", titles: SHELF_FIXTURES, fetchedAt }),
+    // The two filtered editions of the popular rail. Without them the Films and
+    // Series views would ask TMDB through the capture's stub, fail, and show a
+    // rail whose note is the only thing the evidence proved.
+    "trending-movie-week": writeRow({
+      dbPath,
+      rowId: "trending-movie-week",
+      titles: TRENDING_MOVIE_FIXTURES,
+      fetchedAt,
+    }),
+    "trending-tv-week": writeRow({
+      dbPath,
+      rowId: "trending-tv-week",
+      titles: TRENDING_TV_FIXTURES,
+      fetchedAt,
+    }),
     "films-upcoming": writeRow({ dbPath, rowId: "films-upcoming", titles: FILMS_UPCOMING_FIXTURES, fetchedAt }),
     "series-on-air": writeRow({ dbPath, rowId: "series-on-air", titles: SERIES_ON_AIR_FIXTURES, fetchedAt }),
   };
 
   return { rows: Object.keys(counts).length, titles: Object.values(counts).reduce((total, n) => total + n, 0) };
+}
+
+/**
+ * Drop one row's snapshot, so the next read has to ask upstream.
+ *
+ * The capture's TMDB root points at a stub that answers search and detail and
+ * nothing else, so a row with no snapshot is a row that fails — which is how the
+ * "one rail failed while its siblings render" state is produced without an
+ * unreachable network. The titles stay in `media_cache`, so nothing else moves.
+ */
+export function clearRow({ dbPath = DB_PATH, rowId } = {}) {
+  const sqlite = new Database(dbPath);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("busy_timeout = 5000");
+  const result = sqlite.prepare("delete from shelf where id = ?").run(rowId);
+  sqlite.close();
+  return { cleared: result.changes };
 }
 
 /**
