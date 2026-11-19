@@ -2,8 +2,11 @@ import { Fragment, cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { posterUrl } from "@/lib/poster";
+import { formatRuntime } from "@/lib/format";
+import { toMediaType, toTmdbId } from "@/lib/media-route";
 import { RequestControl } from "@/components/request/request-control";
 import { CastRail } from "@/components/title/cast-rail";
+import { SeasonList } from "@/components/title/season-list";
 import { TrailerSection } from "@/components/title/trailer-section";
 import { getSessionUser } from "@/server/auth/session";
 import { getTitleDetail, type MediaType, type ShelfTitle } from "@/server/metadata";
@@ -28,25 +31,9 @@ export const dynamic = "force-dynamic";
 /**
  * Every media type, as a record keyed by the type rather than a list of strings.
  *
- * A `readonly string[]` compiles fine if `MediaType` ever gains a member, and
- * the new value would 404 on a route the type system says exists. Keyed by the
- * type, adding a member is a build error here instead — which is the one place
- * that has to decide whether a URL segment is a media type at all.
+ * Both URL parsers live in `src/lib/media-route.ts` so the title page and the
+ * season page cannot disagree about what a valid segment is.
  */
-const MEDIA_TYPES: Record<MediaType, true> = { movie: true, tv: true };
-
-function toMediaType(value: string): MediaType | null {
-  // `hasOwn`, not `in`: `"toString" in MEDIA_TYPES` is true, and casting it
-  // would send the prototype's name to TMDB as a media type.
-  return Object.hasOwn(MEDIA_TYPES, value) ? (value as MediaType) : null;
-}
-
-/** Ids are TMDB's integers; anything else is a URL someone typed, not a title. */
-function toTmdbId(value: string): number | null {
-  if (!/^\d{1,8}$/.test(value)) return null;
-  const id = Number(value);
-  return id > 0 ? id : null;
-}
 
 /** Per-request memo: `generateMetadata` and the page render the same title once. */
 const detailFor = cache((mediaType: MediaType, tmdbId: number) => getTitleDetail({ mediaType, tmdbId }));
@@ -64,13 +51,6 @@ export async function generateMetadata({
   const { title } = await detailFor(mediaType, tmdbId);
   if (!title) return { title: "Browse — Requester" };
   return { title: `${title.title}${title.year ? ` (${title.year})` : ""} — Requester` };
-}
-
-function formatRuntime(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${rest}m`;
-  return rest === 0 ? `${hours}h` : `${hours}h ${rest}m`;
 }
 
 /** Year, kind, length, score — the one line a person scans before reading anything. */
@@ -152,6 +132,7 @@ export default async function TitlePage({
   const blur = posterUrl(title.posterPath, "w92");
   const facts = factsFor(title);
   const cast = title.cast?.slice(0, 6) ?? [];
+  const seasons = title.seasons ?? [];
   const trailers = title.trailers ?? [];
   // SQLite only: the row this person may already have, or why they cannot ask.
   const requestState = getRequestState(mediaType, tmdbId);
@@ -244,11 +225,14 @@ export default async function TitlePage({
         </div>
       </article>
 
-      {/* Cast first, trailer second: the faces answer "who is in it" from the
-          same scroll position the article leaves you at, and the player is a
-          deliberate next step rather than something that competes with the
-          poster. Both are absent when the payload has nothing to show. */}
+      {/* Cast first, seasons second, trailer third: the faces answer "who is in
+          it" from the same scroll position the article leaves you at, the
+          season rows answer "what is in it" without competing with the chip,
+          and the player is a deliberate next step rather than something that
+          competes with the poster. Each block is absent when the payload has
+          nothing to show. */}
       <CastRail cast={cast} />
+      <SeasonList tmdbId={tmdbId} seasons={seasons} />
       <TrailerSection trailers={trailers} />
 
       {state === "stale" ? (

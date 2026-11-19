@@ -32,12 +32,13 @@ export function CastRail({ cast }: { cast: CastMember[] }) {
         {/*
           The width lives on the list, not the card, as it does on a poster rail:
           `w-max` is what lets the row overflow its scroller instead of shrinking
-          every card. Six at 10rem still overflow the page's 976px content width,
-          so the region always has something to scroll.
+          every card. Six at 9.5rem are 1012px against the 852px the page has at
+          900, so the region still scrolls and the arrows still earn their place;
+          at the page's 976px max width the sixth card still peeks.
         */}
         <ul
           role="list"
-          className="flex w-max gap-4 py-1 [&>li]:w-[7.75rem] [&>li]:snap-start sm:gap-5 sm:[&>li]:w-[10rem]"
+          className="flex w-max gap-4 py-1 [&>li]:w-[7rem] [&>li]:snap-start sm:gap-5 sm:[&>li]:w-[9.5rem]"
         >
           {cast.map((member, index) => (
             <CastCard key={`${member.name}-${index}`} member={member} />
@@ -84,12 +85,14 @@ function CastCard({ member }: { member: CastMember }) {
         )}
       </div>
 
-      {/* Two lines reserved on both rows, so a long name and a one-word character
-          still put every meta row on the same baseline across the rail. */}
+      {/* Two lines reserved on the name, one on the character: the name is the
+          identity and must not truncate, while the role is secondary and a
+          single reserved line keeps the rail a little shorter than the poster
+          rail above it. */}
       <h3 className="mt-2 line-clamp-2 min-h-[2lh] text-sm font-medium leading-snug text-foreground">
         {member.name}
       </h3>
-      <p className="mt-auto line-clamp-2 min-h-[2lh] pt-0.5 text-xs leading-snug text-muted">
+      <p className="mt-auto line-clamp-1 min-h-[1lh] pt-0.5 text-xs leading-snug text-muted">
         {member.character}
       </p>
     </li>
