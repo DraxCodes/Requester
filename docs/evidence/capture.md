@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `d296a6b`
+- Commit: `b234f84` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -34,6 +34,13 @@
 - `title-900-dark.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
 - `title-375-light.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
 - `title-900-light.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
+- `title-cast-375-dark.png`, `title-cast-900-light.png` (the cast rail close up)
+- `title-cast-fallback-375-dark.png`, `title-cast-fallback-900-light.png` (the initials fallback at the rail's end)
+- `title-trailers-375-dark.png`, `title-trailers-900-light.png` (the trailer disclosures, closed)
+- `title-trailer-open-375-dark.png`, `title-trailer-open-900-light.png` (the first player open)
+- `title-trailer-second-375-dark.png` (the second player open, the first closed)
+- `title-trailer-single-375-dark.png` (a title with one video)
+- `title-no-trailer-375-dark.png` (a title with no playable video)
 - `title-ask-375-dark.png` (a title page, ask chip)
 - `title-ask-900-dark.png` (a title page, ask chip)
 - `title-ask-375-light.png` (a title page, ask chip)
@@ -184,10 +191,22 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | a title page shows genres and cast | 3 genres |
 | PASS | a title page's poster holds 2:3 | 0.667 |
 | PASS | a title page has a way back to browse |  |
+| PASS | cast is a rail of six cards, five proxy photos and one initials fallback | 6 cards, 5 photos, fallback ["MTMarisa TomeiAunt May"] |
+| PASS | every cast card holds a 4:5 box | 0.800 / 0.800 / 0.800 / 0.800 / 0.800 / 0.800 |
+| PASS | the cast rail overflows and its captions share a baseline | 824 > 343, tops 1063.6/1063.6/1063.6/1063.6/1063.6/1063.6 |
+| PASS | the trailer list names all three videos, in order, and fetches none yet | Official Trailer / Official Teaser Trailer / First 10 Minutes · requests 0 |
+| PASS | the cast rail scrolls from its own focus | focused true, scrollLeft 0 → 140 |
 | PASS | no horizontal overflow on a title page at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on a title page at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on a title page at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on a title page at 900 light | 900 <= 900 |
+| PASS | opening the first trailer fetches that video and shows one player | https://www.youtube-nocookie.com/embed/JfVOs4VSpmA · open 1 |
+| PASS | opening a second trailer closes the first | https://www.youtube-nocookie.com/embed/rt-2cxAiPJk · open false,true,false |
+| PASS | at 900 the cast rail still overflows, keeps every 4:5 box and one baseline | 1060 > 852, tops 883.5/883.5/883.5/883.5/883.5/883.5 |
+| PASS | at 900 opening the first trailer fetches it and shows one player | https://www.youtube-nocookie.com/embed/JfVOs4VSpmA · open true,false,false |
+| PASS | a title with one video gets one Watch the trailer control | Watch the trailer |
+| PASS | the single control opens its own player | https://www.youtube-nocookie.com/embed/CaimKeDcudo |
+| PASS | a title with no video renders no trailer control | {"section":0,"iframes":0} |
 | PASS | a title URL with an unknown type is a 404 page | status 404 |
 | PASS | a title URL with a non-numeric id is a 404 page | status 404 |
 | PASS | no horizontal overflow on an unconfigured list at 375 dark | 375 <= 375 |
@@ -301,12 +320,13 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 16/16 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 54/54 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 5/5 |
+| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 4/4 |
 | PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 5/5 |
 | PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 10/10 |
 | PASS | every keyboard stop shows a focus ring on the request list, empty (`/requests`) | 5/5 |
 | PASS | every keyboard stop shows a focus ring on the request defaults form (`/requests`) | 10/10 |
+| PASS | the title keyboard pass reaches the cast rail and every trailer summary | cast reached · summaries Alexandra WhitmoreAlexandra Whitmore▾ / Official Trailer / Official Teaser Trailer / First 10 Minutes |
 | PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 54 |
 | PASS | the settings tab order reaches both integrations | 16 stops, page / form / radarr / sonarr |
 | PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
