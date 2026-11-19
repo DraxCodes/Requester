@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { chromium } from "playwright";
-import { clearRequests, seed, seedRequests, seedRows, seedShelf, readAdminUserId } from "./seed.mjs";
+import { clearRequests, clearRow, seed, seedRequests, seedRows, readAdminUserId } from "./seed.mjs";
 import { settleImages } from "./settle-images.mjs";
 import { startArrStub } from "./arr-stub.mjs";
 import {
@@ -452,11 +452,16 @@ try {
   );
   await page.screenshot({ path: join(EVIDENCE_DIR, "browse-unconfigured-375-dark.png"), fullPage: true });
 
-  // The wall. Fixtures supply the list and the titles; the posters are real
+  // The rails. Fixtures supply the lists and the titles; the posters are real
   // TMDB files fetched through the app's own proxy, so this exercises the
-  // bounded image path rather than a local placeholder.
-  const seededShelf = seedShelf({ dbPath: DB_PATH });
-  check("the verify shelf was seeded", seededShelf.titles >= 12, `${seededShelf.titles} titles`);
+  // bounded image path rather than a local placeholder. All five rows are seeded
+  // here, because home now draws the same rails browse does.
+  const seededRows = seedRows({ dbPath: DB_PATH });
+  check(
+    "the verify rows were seeded",
+    seededRows.rows === 5,
+    `${seededRows.rows} rows, ${seededRows.titles} titles`,
+  );
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => {
@@ -472,10 +477,11 @@ try {
   await page
     .waitForFunction(
       () => {
-        const posters = [...document.querySelectorAll("main ul img[data-poster-image]")];
+        const first = document.querySelector('main [data-rail="popular"]');
+        const posters = [...(first?.querySelectorAll("img[data-poster-image]") ?? [])];
         return (
           posters.length >= 12 &&
-          posters.filter((image) => image.complete && image.naturalWidth > 0).length >= 12
+          posters.slice(0, 4).every((image) => image.complete && image.naturalWidth > 0)
         );
       },
       { timeout: 30_000 },
@@ -483,39 +489,83 @@ try {
     .catch(() => {});
 
   const wall = await page.evaluate(() => {
-    const posters = [...document.querySelectorAll("main ul img[data-poster-image]")];
-    const ratios = posters
-      .map((image) => image.closest("li")?.querySelector("div"))
-      .map((box) => {
-        if (!box) return null;
-        const rect = box.getBoundingClientRect();
-        return rect.height > 0 ? rect.width / rect.height : null;
-      })
-      .filter((ratio) => ratio !== null);
+    const rails = [...document.querySelectorAll("main [data-rail]")].map((rail) => {
+      const posters = [...rail.querySelectorAll("img[data-poster-image]")];
+      const box = rail.getBoundingClientRect();
+      const cards = [...rail.querySelectorAll("li")].map((item) => {
+        const rect = item.getBoundingClientRect();
+        return { left: rect.left, right: rect.right };
+      });
+      return {
+        id: rail.getAttribute("data-rail"),
+        label: rail.closest("section")?.querySelector("h2")?.textContent?.trim() ?? "",
+        posters: posters.length,
+        decoded: posters.filter((image) => image.complete && image.naturalWidth > 0).length,
+        eager: posters.filter((image) => image.getAttribute("loading") === "eager").length,
+        lazy: posters.filter((image) => image.getAttribute("loading") === "lazy").length,
+        clientWidth: rail.clientWidth,
+        scrollWidth: rail.scrollWidth,
+        fullyVisible: cards.filter((card) => card.left >= box.left - 0.5 && card.right <= box.right + 0.5).length,
+        partlyVisible: cards.filter((card) => card.right > box.left + 1 && card.left < box.right - 1).length,
+        ratios: [...rail.querySelectorAll("li > a > div")].map((posterBox) => {
+          const rect = posterBox.getBoundingClientRect();
+          return rect.height > 0 ? rect.width / rect.height : null;
+        }),
+      };
+    });
+    const posters = [...document.querySelectorAll("main img[data-poster-image]")];
     return {
+      rails,
       posters: posters.length,
-      loaded: posters.filter((image) => image.complete && image.naturalWidth > 0).length,
-      ratios,
       eager: posters.filter((image) => image.getAttribute("loading") === "eager").length,
       lazy: posters.filter((image) => image.getAttribute("loading") === "lazy").length,
+      ratios: rails.flatMap((rail) => rail.ratios).filter((ratio) => ratio !== null),
       shifts: (window.__layoutShifts ?? []).reduce((total, value) => total + value, 0),
       sources: posters.slice(0, 2).map((image) => image.getAttribute("src")),
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
     };
   });
 
-  check("the wall shows at least 12 posters", wall.posters >= 12, String(wall.posters));
+  check(
+    "the home page shows the three rails, named",
+    wall.rails.map((rail) => rail.id).join("|") === "popular|cinemas|airing" &&
+      wall.rails.map((rail) => rail.label).join("|") ===
+        "Popular this week|Films in cinemas soon|Airing this week",
+    wall.rails.map((rail) => `${rail.id}:${rail.label}`).join(" / "),
+  );
+  check(
+    "every rail renders its titles",
+    wall.rails.length === 3 &&
+      wall.rails.map((rail) => rail.posters).join("/") === "19/12/12",
+    wall.rails.map((rail) => `${rail.posters}`).join(" / "),
+  );
   check(
     "every poster sits in a 2:3 box",
     wall.ratios.length === wall.posters && wall.ratios.every((ratio) => Math.abs(ratio - 2 / 3) < 0.01),
     `${wall.ratios.length} boxes`,
   );
   check(
-    "posters below the first row load lazily",
+    "the first rail decodes the posters it shows",
+    (wall.rails[0]?.decoded ?? 0) >= 2,
+    `${wall.rails[0]?.decoded ?? 0} decoded`,
+  );
+  check(
+    "a rail is wider than the screen, and the page is not",
+    wall.rails.every((rail) => rail.scrollWidth > rail.clientWidth) && wall.overflow <= 1,
+    `${wall.rails.map((rail) => `${rail.scrollWidth}>${rail.clientWidth}`).join(" / ")}, page overflow ${wall.overflow}`,
+  );
+  check(
+    "the third poster is cut off, so the rail reads as a rail",
+    (wall.rails[0]?.fullyVisible ?? 0) >= 2 && (wall.rails[0]?.partlyVisible ?? 0) >= 3,
+    `${wall.rails[0]?.fullyVisible} whole, ${wall.rails[0]?.partlyVisible} in view`,
+  );
+  check(
+    "posters below the first rail load lazily",
     wall.eager === 4 && wall.lazy >= wall.posters - 4,
     `${wall.eager} eager / ${wall.lazy} lazy`,
   );
-  check("posters load through the app's proxy", wall.loaded >= 12, `${wall.loaded}/${wall.posters} loaded`);
-  check("no layout shift while the wall loads", wall.shifts < 0.01, `CLS ${wall.shifts.toFixed(3)}`);
+  check("posters load through the app's proxy", wall.rails[0]?.decoded >= 2, `${wall.sources.join(", ")}`);
+  check("no layout shift while the rails load", wall.shifts < 0.01, `CLS ${wall.shifts.toFixed(3)}`);
   check(
     "the poster src is a local proxy path",
     wall.sources.every((source) => source?.startsWith("/api/img/")),
@@ -524,44 +574,47 @@ try {
 
   const posterSrc = wall.sources[0];
 
-  // Flaw 1's done-when, measured rather than eyeballed: inside one grid row every
+  // Flaw 1's done-when, measured rather than eyeballed: inside one rail every
   // card must put `2021 · Film` on the same baseline, whatever its title's line
-  // count. Cards in one row share a poster top edge, so that is the row key.
+  // count. A rail is a single row now, so the assertion is per rail rather than
+  // per grid row.
   async function captionRows() {
     return page.evaluate(() => {
-      const rows = new Map();
-      for (const item of document.querySelectorAll("main ul li")) {
-        const poster = item.querySelector("div");
-        const meta = item.querySelector("p");
-        if (!poster || !meta) continue;
-        const key = Math.round(poster.getBoundingClientRect().top);
-        const top = meta.getBoundingClientRect().top;
-        rows.set(key, [...(rows.get(key) ?? []), top]);
-      }
-      let worst = 0;
-      let cards = 0;
-      for (const tops of rows.values()) {
-        cards += tops.length;
-        worst = Math.max(worst, Math.max(...tops) - Math.min(...tops));
-      }
-      return rows.size === 0 ? null : { rows: rows.size, cards, worst: Math.round(worst * 10) / 10 };
+      const rails = [...document.querySelectorAll("main [data-rail]")].map((rail) => {
+        const tops = [...rail.querySelectorAll("li")].map((item) => {
+          const poster = item.querySelector("div");
+          const meta = item.querySelector("p");
+          if (!poster || !meta) return null;
+          return meta.getBoundingClientRect().top;
+        }).filter((top) => top !== null);
+        return {
+          cards: tops.length,
+          worst: tops.length > 0 ? Math.max(...tops) - Math.min(...tops) : 0,
+        };
+      });
+      if (rails.length === 0) return null;
+      return {
+        rails: rails.length,
+        cards: rails.reduce((total, rail) => total + rail.cards, 0),
+        worst: Math.round(Math.max(...rails.map((rail) => rail.worst)) * 10) / 10,
+      };
     });
   }
 
   const captions375 = await captionRows();
   check(
-    "poster captions share one baseline at 375",
-    Boolean(captions375) && captions375.rows >= 4 && captions375.worst <= 0.5,
-    captions375 ? `${captions375.rows} rows, ${captions375.cards} cards, worst ${captions375.worst}px` : "no cards",
+    "poster captions share one baseline in each rail at 375",
+    Boolean(captions375) && captions375.rails === 3 && captions375.cards >= 36 && captions375.worst <= 0.5,
+    captions375 ? `${captions375.rails} rails, ${captions375.cards} cards, worst ${captions375.worst}px` : "no cards",
   );
 
   await page.setViewportSize({ width: 900, height: 900 });
   await page.waitForTimeout(150);
   const captions900 = await captionRows();
   check(
-    "poster captions share one baseline at 900",
-    Boolean(captions900) && captions900.rows >= 3 && captions900.worst <= 0.5,
-    captions900 ? `${captions900.rows} rows, ${captions900.cards} cards, worst ${captions900.worst}px` : "no cards",
+    "poster captions share one baseline in each rail at 900",
+    Boolean(captions900) && captions900.rails === 3 && captions900.worst <= 0.5,
+    captions900 ? `${captions900.rails} rails, ${captions900.cards} cards, worst ${captions900.worst}px` : "no cards",
   );
   await page.setViewportSize({ width: 375, height: 812 });
 
@@ -596,55 +649,79 @@ try {
 
   const wallShots = await captureMatrix(page, "shelf", "on the poster wall");
 
-  // Lane 1, the browse rows. One fixture set per row so the three headings are
-  // not three photographs of one list; each row is its own cache row, so a row
-  // appearing empty here means the id in `seed.mjs` and the id in `tmdb.ts` have
-  // drifted apart — which is exactly what this assertion is for.
-  const seededRows = seedRows({ dbPath: DB_PATH });
-  check(
-    "the verify browse rows were seeded",
-    seededRows.rows === 3,
-    `${seededRows.rows} rows, ${seededRows.titles} titles`,
-  );
-
+  // Lane 3, the browse rails. One fixture set per rail, and the two filtered
+  // editions of the popular rail, so a rail appearing empty here means the id in
+  // `seed.mjs` and the row id in `tmdb.ts` have drifted apart — which is exactly
+  // what these assertions are for.
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
-  const browse = await page.evaluate(() => {
-    const sections = [...document.querySelectorAll("main section")].map((section) => {
-      const boxes = [...section.querySelectorAll("li > a > div")].map((box) => {
-        const rect = box.getBoundingClientRect();
-        return rect.height > 0 ? rect.width / rect.height : null;
+
+  /** Everything the rails assertions need, read from the DOM at the current width. */
+  async function railState(path) {
+    await page.goto(`${BASE_URL}${path}`, { waitUntil: "networkidle" });
+    return page.evaluate(() => {
+      const rails = [...document.querySelectorAll("main [data-rail]")].map((rail) => {
+        const section = rail.closest("section");
+        const box = rail.getBoundingClientRect();
+        const cards = [...rail.querySelectorAll("li")].map((item) => {
+          const anchor = item.querySelector("a");
+          const rect = item.getBoundingClientRect();
+          return { href: anchor?.getAttribute("href") ?? "", left: rect.left, right: rect.right };
+        });
+        return {
+          id: rail.getAttribute("data-rail"),
+          label: section?.querySelector("h2")?.textContent?.trim() ?? "",
+          note: section?.querySelector("p")?.textContent?.trim() ?? "",
+          cards: cards.length,
+          hrefs: cards.map((card) => card.href),
+          posters: rail.querySelectorAll("img[data-poster-image]").length,
+          // Only the poster counts, not the w92 blur behind it: the placeholder
+          // is a different image and a different decision.
+          eager: rail.querySelectorAll("img[data-poster-image][loading='eager']").length,
+          clientWidth: rail.clientWidth,
+          scrollWidth: rail.scrollWidth,
+          fullyVisible: cards.filter((card) => card.left >= box.left - 0.5 && card.right <= box.right + 0.5)
+            .length,
+          partlyVisible: cards.filter((card) => card.right > box.left + 1 && card.left < box.right - 1)
+            .length,
+          ratios: [...rail.querySelectorAll("li > a > div")].map((posterBox) => {
+            const rect = posterBox.getBoundingClientRect();
+            return rect.height > 0 ? rect.width / rect.height : null;
+          }),
+        };
       });
+      const chips = [...document.querySelectorAll('nav[aria-label="Filter by type"] a')].map((link) => ({
+        label: link.textContent?.trim() ?? "",
+        href: link.getAttribute("href"),
+        current: link.getAttribute("aria-current"),
+      }));
+      const form = document.querySelector('form[role="search"]');
       return {
-        label: section.querySelector("h2")?.textContent?.trim() ?? "",
-        posters: section.querySelectorAll("img[data-poster-image]").length,
-        // Only the poster counts, not the w92 blur behind it: the placeholder
-        // is a different image and a different decision.
-        eager: section.querySelectorAll("img[data-poster-image][loading='eager']").length,
-        boxes: boxes.filter((ratio) => ratio !== null),
+        heading: document.querySelector("h1")?.textContent?.trim() ?? "",
+        rails,
+        chips,
+        ratios: rails.flatMap((rail) => rail.ratios).filter((ratio) => ratio !== null),
+        boxCount: rails.reduce((total, rail) => total + rail.ratios.length, 0),
+        boxesHold: rails.every((rail) => rail.ratios.every((ratio) => Math.abs(ratio - 2 / 3) < 0.01)),
+        formMethod: form?.getAttribute("method") ?? "",
+        formAction: form?.getAttribute("action") ?? "",
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
-    const form = document.querySelector('form[role="search"]');
-    return {
-      sections,
-      boxCount: sections.reduce((total, section) => total + section.boxes.length, 0),
-      boxesHold: sections.every((section) => section.boxes.every((ratio) => Math.abs(ratio - 2 / 3) < 0.01)),
-      hrefs: [...document.querySelectorAll("main ul li a")].map((link) => link.getAttribute("href")),
-      formMethod: form?.getAttribute("method") ?? "",
-      formAction: form?.getAttribute("action") ?? "",
-    };
-  });
+  }
+
+  const browse = await railState("/browse");
 
   check(
-    "browse shows the three named rows",
-    browse.sections.map((section) => section.label).join("|") ===
+    "browse shows the three named rails",
+    browse.rails.map((rail) => rail.label).join("|") ===
       "Popular this week|Films in cinemas soon|Airing this week",
-    browse.sections.map((section) => section.label).join(" / "),
+    browse.rails.map((rail) => rail.label).join(" / "),
   );
   check(
-    "every browse row renders its titles",
-    browse.sections.length === 3 && browse.sections.every((section) => section.posters >= 12),
-    browse.sections.map((section) => `${section.posters}`).join(" / "),
+    "every browse rail renders its titles",
+    browse.rails.length === 3 &&
+      browse.rails.map((rail) => rail.cards).join("/") === "19/12/12",
+    browse.rails.map((rail) => `${rail.cards}`).join(" / "),
   );
   check(
     "every browse poster sits in a 2:3 box",
@@ -653,14 +730,31 @@ try {
   );
   check(
     "browse cards link to their title pages",
-    browse.hrefs.length >= 36 && browse.hrefs.every((href) => /^\/browse\/(movie|tv)\/\d+$/.test(href ?? "")),
-    `${browse.hrefs.length} links, first ${browse.hrefs[0]}`,
+    browse.rails.reduce((total, rail) => total + rail.hrefs.length, 0) === 43 &&
+      browse.rails.every((rail) => rail.hrefs.every((href) => /^\/browse\/(movie|tv)\/\d+$/.test(href))),
+    `${browse.rails.reduce((total, rail) => total + rail.hrefs.length, 0)} links`,
   );
   check(
-    "only the first row loads posters eagerly",
-    browse.sections[0]?.eager === 4 &&
-      browse.sections.slice(1).every((section) => section.eager === 0),
-    browse.sections.map((section) => `${section.eager}`).join(" / "),
+    "only the first rail loads posters eagerly",
+    browse.rails[0]?.eager === 4 && browse.rails.slice(1).every((rail) => rail.eager === 0),
+    browse.rails.map((rail) => `${rail.eager}`).join(" / "),
+  );
+  check(
+    "a rail is wider than the screen and the page is not",
+    browse.rails.every((rail) => rail.scrollWidth > rail.clientWidth) && browse.overflow <= 1,
+    `${browse.rails.map((rail) => `${rail.scrollWidth}>${rail.clientWidth}`).join(" / ")}, overflow ${browse.overflow}`,
+  );
+  check(
+    "the third poster is cut off, so the rail reads as a rail",
+    (browse.rails[0]?.fullyVisible ?? 0) >= 2 && (browse.rails[0]?.partlyVisible ?? 0) >= 3,
+    `${browse.rails[0]?.fullyVisible} whole, ${browse.rails[0]?.partlyVisible} in view`,
+  );
+  check(
+    "browse offers three kinds and marks the current one",
+    browse.chips.map((chip) => chip.label).join("|") === "All|Films|Series" &&
+      browse.chips.filter((chip) => chip.current === "true").length === 1 &&
+      browse.chips[0]?.current === "true",
+    browse.chips.map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`).join(" / "),
   );
   check(
     "browse search is a plain GET form",
@@ -669,6 +763,155 @@ try {
   );
 
   const browseShots = await captureMatrix(page, "browse", "on browse", "/browse");
+
+  // A rail scrolls from its own focus, so a keyboard user does not have to enter
+  // twenty-four cards to see the twentieth. The ring itself is the keyboard
+  // pass's job; this is the scrolling.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
+  const railFocused = await page.evaluate(() => {
+    const rail = document.querySelector('main [data-rail="cinemas"]');
+    rail?.focus();
+    return { focused: document.activeElement === rail, before: rail?.scrollLeft ?? 0 };
+  });
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(250);
+  const railScrolled = await page.evaluate(
+    () => document.querySelector('main [data-rail="cinemas"]')?.scrollLeft ?? 0,
+  );
+  check(
+    "a rail scrolls from its own focus",
+    railFocused.focused && railScrolled > railFocused.before,
+    `focused ${railFocused.focused}, scrollLeft ${railFocused.before} → ${railScrolled}`,
+  );
+
+  // The focus-and-scrolled frame, in both themes at one width each: the ring on
+  // a big box is the one thing a static rail never shows.
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await page.screenshot({ path: join(EVIDENCE_DIR, "browse-rail-focus-375-dark.png") });
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+    const rail = document.querySelector('main [data-rail="cinemas"]');
+    rail?.focus();
+  });
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "browse-rail-focus-900-light.png") });
+
+  // The two cuts. The heading and the chips say what changed; the data has to
+  // keep the claim, so every card's link is checked against the filter.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const films = await railState("/browse?type=films");
+  check(
+    "the films filter drops the series rail and re-sources the popular one",
+    films.rails.map((rail) => rail.label).join("|") === "Popular films this week|Films in cinemas soon" &&
+      films.rails.map((rail) => rail.cards).join("/") === "15/12" &&
+      films.rails.every((rail) => rail.hrefs.every((href) => href.startsWith("/browse/movie/"))),
+    `${films.rails.length} rails, ${films.rails.map((rail) => `${rail.hrefs.length} links`).join(" / ")}`,
+  );
+  check(
+    "the films chip is the current one, and its link is the current URL",
+    films.chips.filter((chip) => chip.current === "true").length === 1 &&
+      films.chips.find((chip) => chip.current === "true")?.href === "/browse?type=films",
+    films.chips.map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`).join(" / "),
+  );
+  const filmsShots = await captureMatrix(page, "browse-films", "on the films filter", "/browse?type=films");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const series = await railState("/browse?type=series");
+  check(
+    "the series filter drops the cinema rail and re-sources the popular one",
+    series.rails.map((rail) => rail.label).join("|") === "Popular series this week|Airing this week" &&
+      series.rails.map((rail) => rail.cards).join("/") === "12/12" &&
+      series.rails.every((rail) => rail.hrefs.every((href) => href.startsWith("/browse/tv/"))),
+    `${series.rails.length} rails, ${series.rails.map((rail) => `${rail.hrefs.length} links`).join(" / ")}`,
+  );
+  const seriesShots = await captureMatrix(page, "browse-series", "on the series filter", "/browse?type=series");
+
+  const unknownResponse = await page.goto(`${BASE_URL}/browse?type=banana`, { waitUntil: "networkidle" });
+  const unknown = await page.evaluate(() => ({
+    rails: [...document.querySelectorAll("main [data-rail]")].map((rail) => rail.getAttribute("data-rail")),
+    current: [...document.querySelectorAll('nav[aria-label="Filter by type"] a')]
+      .filter((link) => link.getAttribute("aria-current") === "true")
+      .map((link) => link.textContent?.trim() ?? ""),
+  }));
+  check(
+    "an edited ?type= renders All instead of 404ing",
+    unknownResponse?.status() === 200 &&
+      unknown.rails.join("|") === "popular|cinemas|airing" &&
+      unknown.current.join("") === "All",
+    `status ${unknownResponse?.status()}, ${unknown.rails.join(" / ")}, current ${unknown.current.join(" ")}`,
+  );
+
+  // Home's search narrows every rail, and a rail with no match leaves rather
+  // than standing there empty: one match is one card and one rail.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/?q=dune`, { waitUntil: "networkidle" });
+  const narrowed = await page.evaluate(() => ({
+    rails: [...document.querySelectorAll("main [data-rail]")].map((rail) => rail.getAttribute("data-rail")),
+    cards: [...document.querySelectorAll("main [data-rail] li")].length,
+    line: document.querySelector("main")?.textContent?.includes("1 title match “dune”.") ?? false,
+    chips: document.querySelectorAll('nav[aria-label="Filter by type"] a').length,
+  }));
+  check(
+    "home's search narrows across every rail and drops the ones that miss",
+    narrowed.rails.join("|") === "popular" && narrowed.cards === 1 && narrowed.line && narrowed.chips === 3,
+    `${narrowed.rails.join(" / ")} — ${narrowed.cards} cards, line ${narrowed.line}, chips ${narrowed.chips}`,
+  );
+
+  // A search that matches nothing is not an empty shelf: the lists are still
+  // there behind the query, so the empty panel must not replace them.
+  await page.goto(`${BASE_URL}/?q=zzzzz`, { waitUntil: "networkidle" });
+  const homeNone = await page.evaluate(() => ({
+    line: document.body.innerText.includes("Nothing matches “zzzzz”"),
+    rails: document.querySelectorAll("main [data-rail]").length,
+    posters: document.querySelectorAll("main img[data-poster-image]").length,
+    emptyPanel: /The lists are empty|TMDB fills these lists|lists couldn’t reach TMDB/.test(
+      document.body.innerText,
+    ),
+    subtitle: document.querySelector("main h1 + p")?.textContent?.trim() ?? "",
+    clear: [...document.querySelectorAll("main a")].some((link) =>
+      link.textContent?.includes("Clear the search"),
+    ),
+  }));
+  check(
+    "a home search with no match says so without calling the lists empty",
+    homeNone.line &&
+      homeNone.rails === 0 &&
+      homeNone.posters === 0 &&
+      !homeNone.emptyPanel &&
+      homeNone.subtitle.startsWith("Popular on TMDB this week") &&
+      homeNone.clear,
+    `line ${homeNone.line}, rails ${homeNone.rails}, empty panel ${homeNone.emptyPanel}, subtitle “${homeNone.subtitle}”, clear ${homeNone.clear}`,
+  );
+
+  // The filter on home's own URL, which is the same component on a different
+  // path: two rails, and the Series chip is current.
+  const homeSeries = await railState("/?type=series");
+  check(
+    "home honours the filter on its own URL",
+    homeSeries.rails.map((rail) => rail.label).join("|") === "Popular series this week|Airing this week" &&
+      homeSeries.chips.find((chip) => chip.current === "true")?.href === "/?type=series",
+    homeSeries.rails.map((rail) => rail.label).join(" / "),
+  );
+  await page.goto(`${BASE_URL}/?type=films`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await page.screenshot({ path: join(EVIDENCE_DIR, "shelf-films-375-dark.png"), fullPage: true });
+
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(`${BASE_URL}/?type=films`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.screenshot({ path: join(EVIDENCE_DIR, "shelf-films-900-light.png"), fullPage: true });
 
   // A title page from the seeded detail payload: no credential and no upstream
   // call, so the layout is what is being photographed.
@@ -1399,6 +1642,42 @@ try {
   check("the key saved and came back masked to its last four", savedKey);
   seedRows({ dbPath: DB_PATH });
 
+  // One rail that reached no endpoint while its siblings did: the state rails
+  // add, and the one a heading alone would have hidden. A credential exists by
+  // now, so the dropped row snapshot sends the read upstream — to the stub,
+  // which does not answer list endpoints, so the rail fails the way a dead
+  // endpoint fails rather than looking unconfigured.
+  await page.setViewportSize({ width: 375, height: 812 });
+  clearRow({ dbPath: DB_PATH, rowId: "series-on-air" });
+  await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
+  const partial = await page.evaluate(() =>
+    [...document.querySelectorAll("main section")].map((section) => ({
+      label: section.querySelector("h2")?.textContent?.trim() ?? "",
+      cards: section.querySelectorAll("li").length,
+      note: section.querySelector("p")?.textContent?.trim() ?? "",
+    })),
+  );
+  check(
+    "one failed rail keeps its heading and says why, beside the rails that worked",
+    partial.length === 3 &&
+      (partial[0]?.cards ?? 0) >= 12 &&
+      partial[2]?.cards === 0 &&
+      partial[2]?.note.includes("didn’t answer"),
+    `${partial.map((section) => `${section.label}:${section.cards}`).join(" / ")} — “${partial[2]?.note}”`,
+  );
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await page.screenshot({ path: join(EVIDENCE_DIR, "browse-partial-375-dark.png"), fullPage: true });
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.screenshot({ path: join(EVIDENCE_DIR, "browse-partial-900-light.png"), fullPage: true });
+  seedRows({ dbPath: DB_PATH });
+  await page.setViewportSize({ width: 375, height: 812 });
+
   const searchResponse = await page.goto(`${BASE_URL}/browse?q=dune`, { waitUntil: "networkidle" });
   const search = await page.evaluate(() => {
     const form = document.querySelector('form[role="search"]');
@@ -1409,6 +1688,8 @@ try {
         link.textContent?.includes("Browse the lists"),
       )?.getAttribute("href"),
       posters: document.querySelectorAll("main img[data-poster-image]").length,
+      rails: document.querySelectorAll("main [data-rail]").length,
+      chips: document.querySelectorAll('nav[aria-label="Filter by type"]').length,
       hrefs: [...document.querySelectorAll("main ul li a")].map((link) => link.getAttribute("href")),
       pager: [...document.querySelectorAll("main nav a")].map((link) => link.getAttribute("href")),
       pageLine: [...document.querySelectorAll("main p")]
@@ -1443,9 +1724,12 @@ try {
     `${search.pageLine}; ${search.pager.join(", ")}`,
   );
   check(
-    "a search owns the page heading instead of the browse one",
-    search.headings.length === 1 && search.headings[0] === "Results for “dune”",
-    search.headings.join(" | "),
+    "a search owns the page heading, the rails and the chips",
+    search.headings.length === 1 &&
+      search.headings[0] === "Results for “dune”" &&
+      search.rails === 0 &&
+      search.chips === 0,
+    `${search.headings.join(" | ")} — ${search.rails} rails, ${search.chips} chip groups`,
   );
   check(
     "results offer a labelled way back to the rows",
@@ -1598,9 +1882,12 @@ try {
   // Keyboard pass: every stop must show a ring, in reading order, on the two
   // screens that carry interactive controls.
   const keyboard = [
-    { title: "The shelf (`/`)", stops: await keyboardPass(page, "/") },
+    // Three rails are ~55 stops once each region and every card is counted, so
+    // the cap has to be high enough to reach the wrap; otherwise the pass
+    // records the first forty stops and reports a clean page it never finished.
+    { title: "The shelf (`/`)", stops: await keyboardPass(page, "/", 100) },
     { title: "Settings (`/settings`)", stops: await keyboardPass(page, "/settings") },
-    { title: "Browse rows (`/browse`)", stops: await keyboardPass(page, "/browse", 60) },
+    { title: "Browse rows (`/browse`)", stops: await keyboardPass(page, "/browse", 100) },
     { title: "Browse results (`/browse?q=dune`)", stops: await keyboardPass(page, "/browse?q=dune") },
     { title: "A title (`/browse/movie/634649`)", stops: await keyboardPass(page, "/browse/movie/634649") },
     {
@@ -1629,6 +1916,17 @@ try {
       `${ring.ringed}/${ring.total}`,
     );
   }
+
+  // A pass that hits the cap stops early and reports a clean half-page. Three
+  // rails are 43 card links plus 3 regions, 3 chips, the search pair and the
+  // header, so anything under 49 stops on the two list pages is a truncated
+  // pass, not a short page.
+  const railPageStops = [keyboard[0].stops.length, keyboard[2].stops.length];
+  check(
+    "the keyboard pass reaches every rail and chip on both list pages",
+    railPageStops.every((count) => count >= 49),
+    `shelf ${railPageStops[0]}, browse ${railPageStops[1]}`,
+  );
 
   // The two integrations have identically labelled fields. Recording by identity
   // is only worth it if the record proves both groups were reached.
@@ -1729,8 +2027,13 @@ try {
       "## Screenshots",
       "",
       ...emptyShots.map((name) => `- \`${name}\` (empty state)`),
-      ...wallShots.map((name) => `- \`${name}\` (poster wall)`),
-      ...browseShots.map((name) => `- \`${name}\` (browse rows)`),
+      ...wallShots.map((name) => `- \`${name}\` (home, three rails)`),
+      ...browseShots.map((name) => `- \`${name}\` (browse, three rails)`),
+      ...filmsShots.map((name) => `- \`${name}\` (browse, the films filter)`),
+      ...seriesShots.map((name) => `- \`${name}\` (browse, the series filter)`),
+      "- `browse-rail-focus-375-dark.png`, `browse-rail-focus-900-light.png` (a rail focused and scrolled)",
+      "- `browse-partial-375-dark.png`, `browse-partial-900-light.png` (one rail failed, beside the ones that worked)",
+      "- `shelf-films-375-dark.png`, `shelf-films-900-light.png` (the filter on home's own URL)",
       ...titleShots.map((name) => `- \`${name}\` (a title page, ask chip; same shot as \`title-ask-*\`, kept for its old name)`),
       ...askShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
       ...stateShots.map(

@@ -130,19 +130,29 @@ await page.screenshot({ path: join(outDir, "settings-live-900-dark.png"), fullPa
 
 await page.setViewportSize({ width: 375, height: 812 });
 await page.goto(`${base}/`, { waitUntil: "networkidle" });
+// Home is three rails now. Only the first is above the fold, and the posters in
+// it past the viewport are natively lazy, so the wait is for the rail's titles
+// plus its four eager posters — not for every image on the page, which a
+// no-scroll viewport never requests.
 await page.waitForFunction(
   () => {
-    const images = Array.from(document.querySelectorAll("[data-poster-image]"));
-    return images.length >= 12 && images.every((img) => img.complete && img.naturalWidth > 0);
+    const rail = document.querySelector('main [data-rail="popular"]');
+    const images = Array.from(rail?.querySelectorAll("[data-poster-image]") ?? []);
+    return (
+      images.length >= 12 &&
+      images.slice(0, 4).every((img) => img.complete && img.naturalWidth > 0)
+    );
   },
   undefined,
   { timeout: 60000 },
 );
 
 // Read the cards, not the page text: a card is the only honest source for
-// "which poster carries which title", and a text filter cannot say that.
+// "which poster carries which title", and a text filter cannot say that. The
+// popular rail is the live list the shelf is promising; the other two rails sit
+// below the fold and load only when scrolled.
 run.wall = await page.evaluate(() =>
-  Array.from(document.querySelectorAll("[data-poster-image]")).map((img) => {
+  Array.from(document.querySelectorAll('main [data-rail="popular"] [data-poster-image]')).map((img) => {
     const card = img.closest("li");
     const box = img.parentElement.getBoundingClientRect();
     return {
@@ -155,21 +165,27 @@ run.wall = await page.evaluate(() =>
   }),
 );
 const wall = run.wall;
+const loaded = wall.filter((card) => card.loaded);
 const titles = wall.map((card) => card.title).filter(Boolean);
 const fixtureHits = titles.filter((title) => FIXTURES.has(title));
 
-check("the wall shows at least 12 posters", wall.length >= 12, `${wall.length} posters`);
+check("the popular rail shows at least 12 posters", wall.length >= 12, `${wall.length} posters`);
 check(
-  "every poster loaded through the app's proxy",
-  wall.every((card) => card.loaded && card.path.startsWith("/api/img/")),
-  `${wall.filter((card) => card.loaded).length}/${wall.length}`,
+  "every loaded poster came through the app's proxy",
+  loaded.length >= 4 && loaded.every((card) => card.path.startsWith("/api/img/")),
+  `${loaded.length}/${wall.length} loaded`,
 );
 check(
-  "every poster sits in a 2:3 box",
-  wall.every((card) => Math.abs(card.aspect - 2 / 3) < 0.01),
-  `${wall.length} boxes`,
+  "every loaded poster sits in a 2:3 box",
+  loaded.length >= 4 && loaded.every((card) => Math.abs(card.aspect - 2 / 3) < 0.01),
+  `${loaded.length} boxes`,
 );
-check("the shelf names its source in copy", await page.getByText("Popular on TMDB this week.").count() === 1);
+check(
+  "the shelf names its sources in copy",
+  (await page
+    .getByText("Popular on TMDB this week, plus what’s in cinemas soon and what’s still airing.")
+    .count()) === 1,
+);
 check(
   "none of the titles come from the capture fixtures",
   fixtureHits.length === 0 && titles.length === wall.length,

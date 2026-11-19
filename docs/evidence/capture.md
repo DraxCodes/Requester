@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `93cb4ae` + uncommitted changes
+- Commit: `06db81e` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -11,14 +11,25 @@
 - `empty-900-dark.png` (empty state)
 - `empty-375-light.png` (empty state)
 - `empty-900-light.png` (empty state)
-- `shelf-375-dark.png` (poster wall)
-- `shelf-900-dark.png` (poster wall)
-- `shelf-375-light.png` (poster wall)
-- `shelf-900-light.png` (poster wall)
-- `browse-375-dark.png` (browse rows)
-- `browse-900-dark.png` (browse rows)
-- `browse-375-light.png` (browse rows)
-- `browse-900-light.png` (browse rows)
+- `shelf-375-dark.png` (home, three rails)
+- `shelf-900-dark.png` (home, three rails)
+- `shelf-375-light.png` (home, three rails)
+- `shelf-900-light.png` (home, three rails)
+- `browse-375-dark.png` (browse, three rails)
+- `browse-900-dark.png` (browse, three rails)
+- `browse-375-light.png` (browse, three rails)
+- `browse-900-light.png` (browse, three rails)
+- `browse-films-375-dark.png` (browse, the films filter)
+- `browse-films-900-dark.png` (browse, the films filter)
+- `browse-films-375-light.png` (browse, the films filter)
+- `browse-films-900-light.png` (browse, the films filter)
+- `browse-series-375-dark.png` (browse, the series filter)
+- `browse-series-900-dark.png` (browse, the series filter)
+- `browse-series-375-light.png` (browse, the series filter)
+- `browse-series-900-light.png` (browse, the series filter)
+- `browse-rail-focus-375-dark.png`, `browse-rail-focus-900-light.png` (a rail focused and scrolled)
+- `browse-partial-375-dark.png`, `browse-partial-900-light.png` (one rail failed, beside the ones that worked)
+- `shelf-films-375-dark.png`, `shelf-films-900-light.png` (the filter on home's own URL)
 - `title-375-dark.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
 - `title-900-dark.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
 - `title-375-light.png` (a title page, ask chip; same shot as `title-ask-*`, kept for its old name)
@@ -119,15 +130,19 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the empty shelf at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the empty shelf at 900 light | 900 <= 900 |
 | PASS | browse with no credential names the cause once and who can fix it | Find something to watch — cause true, repeats 1, settings true |
-| PASS | the verify shelf was seeded | 15 titles |
-| PASS | the wall shows at least 12 posters | 15 |
-| PASS | every poster sits in a 2:3 box | 15 boxes |
-| PASS | posters below the first row load lazily | 4 eager / 11 lazy |
-| PASS | posters load through the app's proxy | 15/15 loaded |
-| PASS | no layout shift while the wall loads | CLS 0.000 |
+| PASS | the verify rows were seeded | 5 rows, 70 titles |
+| PASS | the home page shows the three rails, named | popular:Popular this week / cinemas:Films in cinemas soon / airing:Airing this week |
+| PASS | every rail renders its titles | 19 / 12 / 12 |
+| PASS | every poster sits in a 2:3 box | 43 boxes |
+| PASS | the first rail decodes the posters it shows | 13 decoded |
+| PASS | a rail is wider than the screen, and the page is not | 2872>343 / 1808>343 / 1808>343, page overflow 0 |
+| PASS | the third poster is cut off, so the rail reads as a rail | 2 whole, 3 in view |
+| PASS | posters below the first rail load lazily | 4 eager / 39 lazy |
+| PASS | posters load through the app's proxy | /api/img/t/p/w342/1g0dhYtq4irTY1GPXvft6k4YLjm.jpg, /api/img/t/p/w342/4j0PNHkMr5ax3IA8tjtxcmPU3QT.jpg |
+| PASS | no layout shift while the rails load | CLS 0.000 |
 | PASS | the poster src is a local proxy path | /api/img/t/p/w342/1g0dhYtq4irTY1GPXvft6k4YLjm.jpg, /api/img/t/p/w342/4j0PNHkMr5ax3IA8tjtxcmPU3QT.jpg |
-| PASS | poster captions share one baseline at 375 | 8 rows, 15 cards, worst 0px |
-| PASS | poster captions share one baseline at 900 | 4 rows, 15 cards, worst 0px |
+| PASS | poster captions share one baseline in each rail at 375 | 3 rails, 43 cards, worst 0px |
+| PASS | poster captions share one baseline in each rail at 900 | 3 rails, 43 cards, worst 0px |
 | PASS | the proxy serves an image with a long private immutable cache | 200 image/jpeg private, max-age=31536000, immutable |
 | PASS | the proxy serves nothing without a session | status 404 |
 | PASS | the image proxy rejects a non-TMDB path | status 400 |
@@ -136,17 +151,35 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the poster wall at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the poster wall at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the poster wall at 900 light | 900 <= 900 |
-| PASS | the verify browse rows were seeded | 3 rows, 39 titles |
-| PASS | browse shows the three named rows | Popular this week / Films in cinemas soon / Airing this week |
-| PASS | every browse row renders its titles | 15 / 12 / 12 |
-| PASS | every browse poster sits in a 2:3 box | 39 boxes |
-| PASS | browse cards link to their title pages | 39 links, first /browse/movie/634649 |
-| PASS | only the first row loads posters eagerly | 4 / 0 / 0 |
+| PASS | browse shows the three named rails | Popular this week / Films in cinemas soon / Airing this week |
+| PASS | every browse rail renders its titles | 19 / 12 / 12 |
+| PASS | every browse poster sits in a 2:3 box | 43 boxes |
+| PASS | browse cards link to their title pages | 43 links |
+| PASS | only the first rail loads posters eagerly | 4 / 0 / 0 |
+| PASS | a rail is wider than the screen and the page is not | 2872>343 / 1808>343 / 1808>343, overflow 0 |
+| PASS | the third poster is cut off, so the rail reads as a rail | 2 whole, 3 in view |
+| PASS | browse offers three kinds and marks the current one | All (current) / Films / Series |
 | PASS | browse search is a plain GET form | get /browse |
 | PASS | no horizontal overflow on browse at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on browse at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on browse at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on browse at 900 light | 900 <= 900 |
+| PASS | a rail scrolls from its own focus | focused true, scrollLeft 0 → 152 |
+| PASS | the films filter drops the series rail and re-sources the popular one | 2 rails, 15 links / 12 links |
+| PASS | the films chip is the current one, and its link is the current URL | All / Films (current) / Series |
+| PASS | no horizontal overflow on the films filter at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the films filter at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the films filter at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the films filter at 900 light | 900 <= 900 |
+| PASS | the series filter drops the cinema rail and re-sources the popular one | 2 rails, 12 links / 12 links |
+| PASS | no horizontal overflow on the series filter at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the series filter at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the series filter at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the series filter at 900 light | 900 <= 900 |
+| PASS | an edited ?type= renders All instead of 404ing | status 200, popular / cinemas / airing, current All |
+| PASS | home's search narrows across every rail and drops the ones that miss | popular — 1 cards, line true, chips 3 |
+| PASS | a home search with no match says so without calling the lists empty | line true, rails 0, empty panel false, subtitle “Popular on TMDB this week, plus what’s in cinemas soon and what’s still airing. Browse all”, clear true |
+| PASS | home honours the filter on its own URL | Popular series this week / Airing this week |
 | PASS | a title page names the title, the year and the length | Spider-Man: No Way Home — 2021·Film·2h 28m·Released |
 | PASS | a title page shows genres and cast | 3 genres |
 | PASS | a title page's poster holds 2:3 | 0.667 |
@@ -246,13 +279,14 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | Escape closes the menu and returns focus to the identity | open false, focus on summary true |
 | PASS | the menu fits at 900 in the light theme too | 2 items, overflow 0 |
 | PASS | the key saved and came back masked to its last four |  |
+| PASS | one failed rail keeps its heading and says why, beside the rails that worked | Popular this week:19 / Films in cinemas soon:12 / Airing this week:0 — “TMDB didn’t answer just now.” |
 | PASS | search names the query and renders the stub's titles | Results for “dune” — 2 posters |
 | PASS | search drops people and malformed results | filtered |
 | PASS | search results link to their title pages | /browse/movie/438631, /browse/tv/84773 |
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
-| PASS | a search owns the page heading instead of the browse one | Results for “dune” |
+| PASS | a search owns the page heading, the rails and the chips | Results for “dune” — 0 rails, 0 chip groups |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23162 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 23172 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
@@ -263,9 +297,9 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | the signed-in name is legible and complete at 375 | {"width":56,"height":16,"clipped":false,"title":"Alexandra Whitmore","pastRight":-16,"opensMenu":true} |
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
-| PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 21/21 |
+| PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 55/55 |
 | PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 16/16 |
-| PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 44/44 |
+| PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 54/54 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 5/5 |
 | PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 4/4 |
@@ -273,6 +307,7 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 10/10 |
 | PASS | every keyboard stop shows a focus ring on the request list, empty (`/requests`) | 5/5 |
 | PASS | every keyboard stop shows a focus ring on the request defaults form (`/requests`) | 10/10 |
+| PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 54 |
 | PASS | the settings tab order reaches both integrations | 16 stops, page / form / radarr / sonarr |
 | PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
 | PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Settings / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse |

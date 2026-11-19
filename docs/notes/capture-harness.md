@@ -19,10 +19,14 @@ evidence, and the seam names it as `verify.capture`. Shared constants live in
    before matching; the regex expects exactly 64 hex characters alone on a line. Changing
    the banner format breaks the run, not the app.
 6. **Drives the first run** in headless Chromium and asserts, then writes the evidence.
-7. **Seeds the wall** into the same disposable database after the empty-state shots, using
-   `seedShelf()` from `scripts/seed.mjs`. The fixtures are real TMDB poster paths, so the
-   images still come through the app's proxy over the network; only the list and titles are
-   fixed. No TMDB API key is needed for a capture.
+7. **Seeds the rails** into the same disposable database after the empty-state shots, using
+   `seedRows()` from `scripts/seed.mjs`. It writes **five** rows — the three on `/browse` plus
+   `trending-movie-week` and `trending-tv-week`, the kind-filtered editions — and returns the
+   row count, which the run asserts is 5 so a drifted row id cannot pass as a short page. The
+   fixtures are real TMDB poster paths, so the images still come through the app's proxy over
+   the network; only the list and titles are fixed. No TMDB API key is needed for a capture.
+   Later, saving the fake key clears every row snapshot, so the run re-seeds straight after it;
+   `clearRow()` drops one row to produce the partial-rail state.
 
 ## The assertions are the point
 
@@ -42,11 +46,27 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - The wordmark is a link home and Settings carries `aria-current="page"` on its own page.
 - Search reports a busy state while it runs, and the zero-result copy appears after.
 - The wall shows at least 12 posters, every box is 2:3 within 0.01, and CLS stays under
-  0.01 while the images load.
-- Poster captions share one baseline inside every row at 375 and at 900: cards are grouped
+  0.01 while the images load. (Historically; the surface is now three rails — see the rail
+  claims below.)
+- The shelf and browse each show three named rails with exactly `19 / 12 / 12` titles, and
+  the Films and Series cuts show `15 / 12` and `12 / 12` with every card's link matching the
+  cut (`/browse/movie/…` or `/browse/tv/…`). The filter is proven on the data, not the
+  heading.
+- Every rail is wider than its scrollport while the page itself does not overflow, and the
+  third card is partly visible, so the row reads as a rail rather than a crop.
+- A rail is focusable as a region, and ArrowRight scrolls it without entering all 43 cards.
+- Only the first rail's first four posters are eager; every other poster is lazy, and the
+  first rail decodes at least two through an `/api/img/` path.
+- A search on `/` narrows across every rail and drops the ones that miss; a search that
+  matches nothing says so without claiming the lists are empty.
+- One failed rail keeps its heading and its "TMDB didn't answer" note beside the rails that
+  worked; exactly one page-level retry is offered.
+- `?type=banana` renders All with a 200; a search on `/browse` owns the page and hides both
+  rails and chips.
+- Poster captions share one baseline inside every rail at 375 and at 900: cards are grouped
   by their poster's top edge and each group's meta rows must land within 0.5px.
-- The first four posters are eager and the rest lazy, and every full poster loaded through
-  a local `/api/img/` path.
+- Only the first rail's first four posters are eager and the rest lazy, and every loaded
+  poster came through a local `/api/img/` path.
 - The proxy returns an image with `cache-control: private, … immutable`, refuses an anonymous
   browser context with 404, and rejects a non-TMDB path and a traversal path with 400.
 - A failed Radarr connection test answers with a sentence, not a stack, and does not echo
@@ -57,8 +77,9 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   plaintext appears nowhere in the page.
 - `/settings` states the encryption promise exactly once, and all three cards name the empty
   key state the same way ("Current key not set").
-- Every keyboard stop on `/` and on `/settings` shows a focus ring, and the settings pass
-  reaches both `radarr` and `sonarr` contexts.
+- Every keyboard stop on `/`, `/browse` and `/settings` shows a focus ring, the two list
+  pages record at least 49 stops each (a capped pass is a truncated pass), and the settings
+  pass reaches both `radarr` and `sonarr` contexts.
 - Signing out and back in returns to the shelf.
 
 ## Traps inside the harness
@@ -130,8 +151,13 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 
 `docs/evidence/`: `setup-{375,900}-{dark,light}.png` (the install screen),
 `setup-done-375-dark.png` (the one-time card), `empty-{375,900}-{dark,light}.png`,
-`shelf-{375,900}-{dark,light}.png` (the poster wall),
-`browse-{375,900}-{dark,light}.png` (the discovery rows), `title-{375,900}-{dark,light}.png`
+`shelf-{375,900}-{dark,light}.png` (home, three rails),
+`shelf-films-375-dark.png`, `shelf-films-900-light.png` (home under the Films cut),
+`browse-{375,900}-{dark,light}.png` (all three rails),
+`browse-films-{375,900}-{dark,light}.png` and `browse-series-{375,900}-{dark,light}.png`
+(both cuts, both widths and themes), `browse-rail-focus-{375-dark,900-light}.png` (a rail
+focused and scrolled), `browse-partial-{375-dark,900-light}.png` (one rail failed beside
+the ones that worked), `title-{375,900}-{dark,light}.png`
 (a title page), `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
 (zero matches, catalogue search),
 `settings-{375,900}-{dark,light}.png`, `settings-test-375-dark.png` (the connection
