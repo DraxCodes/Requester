@@ -271,6 +271,42 @@ async function castState(page) {
 }
 
 /**
+ * A rail's arrow controls as drawn. `shown` reads the computed display because
+ * the buttons exist at 375 but are hidden by `sm:flex`; counting nodes would
+ * call that a mobile control.
+ */
+async function railArrowState(page, railId) {
+  return page.evaluate((id) => {
+    const rail = document.querySelector(`[data-rail="${id}"]`);
+    const prev = document.querySelector(`[data-rail-prev="${id}"]`);
+    const next = document.querySelector(`[data-rail-next="${id}"]`);
+    const shown = (node) => node !== null && getComputedStyle(node).display !== "none";
+    return {
+      rail: rail !== null,
+      scrollLeft: rail?.scrollLeft ?? -1,
+      scrollable: rail ? rail.scrollWidth > rail.clientWidth : false,
+      prev: prev ? { disabled: prev.disabled, shown: shown(prev) } : null,
+      next: next ? { disabled: next.disabled, shown: shown(next) } : null,
+    };
+  }, railId);
+}
+
+async function waitForRailScroll(page, railId, direction, from = 1) {
+  return page
+    .waitForFunction(
+      ({ id, dir, origin }) => {
+        const rail = document.querySelector(`[data-rail="${id}"]`);
+        if (!rail) return false;
+        return dir === "forward" ? rail.scrollLeft > origin + 1 : rail.scrollLeft <= 1;
+      },
+      { id: railId, dir: direction, origin: from },
+      { timeout: 5_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+}
+
+/**
  * A local stand-in for TMDB's search endpoint.
  *
  * Search and detail are the two lane-1 surfaces that read upstream, and the
@@ -875,6 +911,19 @@ try {
   await page.screenshot({ path: join(EVIDENCE_DIR, "browse-rail-focus-375-dark.png") });
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto(`${BASE_URL}/browse`, { waitUntil: "networkidle" });
+  await page
+    .waitForSelector('[data-rail-next="cinemas"]', { state: "attached", timeout: 5_000 })
+    .catch(() => null);
+  const browseArrows = await railArrowState(page, "cinemas");
+  check(
+    "at 900 a poster rail shows the same forward arrow and disabled back arrow",
+    browseArrows.scrollable &&
+      browseArrows.prev?.shown === true &&
+      browseArrows.next?.shown === true &&
+      browseArrows.prev.disabled === true &&
+      browseArrows.next.disabled === false,
+    JSON.stringify(browseArrows),
+  );
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "light";
     const rail = document.querySelector('main [data-rail="cinemas"]');
@@ -884,6 +933,20 @@ try {
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(250);
   await page.screenshot({ path: join(EVIDENCE_DIR, "browse-rail-focus-900-light.png") });
+
+  const browseBeforeClick = (await railArrowState(page, "cinemas")).scrollLeft;
+  await page.click('[data-rail-next="cinemas"]');
+  const browseForward = await waitForRailScroll(page, "cinemas", "forward", browseBeforeClick);
+  await page.waitForTimeout(500);
+  const browseAfterForward = await railArrowState(page, "cinemas");
+  check(
+    "a poster rail's forward arrow scrolls it",
+    browseForward &&
+      browseAfterForward.scrollLeft > 1 &&
+      browseAfterForward.prev?.disabled === false,
+    `scrolled ${browseForward}, scrollLeft ${browseAfterForward.scrollLeft}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "browse-rail-arrows-900-light.png") });
 
   // The two cuts. The heading and the chips say what changed; the data has to
   // keep the claim, so every card's link is checked against the filter.
@@ -1014,6 +1077,10 @@ try {
   });
   const cast = await castState(page);
   const titleTrailers = await trailerState(page);
+  await page
+    .waitForSelector('[data-rail-next="cast"]', { state: "attached", timeout: 5_000 })
+    .catch(() => null);
+  const castArrowsAt375 = await railArrowState(page, "cast");
 
   check(
     "a title page names the title, the year and the length",
@@ -1058,6 +1125,11 @@ try {
       cast.rail.scrollWidth > cast.rail.clientWidth &&
       cast.metaTops.every((top) => Math.abs(top - cast.metaTops[0]) <= 0.5),
     `${cast.rail?.scrollWidth} > ${cast.rail?.clientWidth}, tops ${cast.metaTops.join("/")}`,
+  );
+  check(
+    "the cast rail's arrows are hidden where swipe is native",
+    castArrowsAt375.prev?.shown === false && castArrowsAt375.next?.shown === false,
+    `prev ${castArrowsAt375.prev?.shown}, next ${castArrowsAt375.next?.shown}`,
   );
   check(
     "the trailer list names all three videos, in order, and fetches none yet",
@@ -1188,6 +1260,83 @@ try {
   await page.locator("[data-cast-section]").screenshot({
     path: join(EVIDENCE_DIR, "title-cast-900-light.png"),
   });
+
+  // The arrows are the desktop affordance the clipped card only hints at: a
+  // forward control at the start, a back control once the rail has moved.
+  const castArrows = await railArrowState(page, "cast");
+  check(
+    "at 900 the cast rail offers a forward arrow and no dead back arrow",
+    castArrows.scrollable &&
+      castArrows.prev?.shown === true &&
+      castArrows.next?.shown === true &&
+      castArrows.prev.disabled === true &&
+      castArrows.next.disabled === false,
+    JSON.stringify(castArrows),
+  );
+  await page.click('[data-rail-next="cast"]');
+  const castForward = await waitForRailScroll(page, "cast", "forward");
+  // The scroll begins immediately but the back arrow only enables once the
+  // scroll position leaves the start; wait for the state, not a guessed delay.
+  await page
+    .waitForFunction(
+      () => document.querySelector('[data-rail-prev="cast"]')?.disabled === false,
+      { timeout: 5_000 },
+    )
+    .catch(() => null);
+  await page.waitForTimeout(400);
+  const castAfterForward = await railArrowState(page, "cast");
+  check(
+    "the cast rail's forward arrow scrolls and enables the back arrow",
+    castForward &&
+      castAfterForward.scrollLeft > 1 &&
+      castAfterForward.prev?.disabled === false &&
+      castAfterForward.next?.shown === true,
+    `scrolled ${castForward}, scrollLeft ${castAfterForward.scrollLeft}`,
+  );
+  await page.locator("[data-cast-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-cast-arrows-900-light.png"),
+  });
+  await page.click('[data-rail-prev="cast"]');
+  const castBack = await waitForRailScroll(page, "cast", "back");
+  check(
+    "the cast rail's back arrow returns to the start",
+    castBack,
+    `scrollLeft ${(await railArrowState(page, "cast")).scrollLeft}`,
+  );
+
+  // The same settle rule as the forward click: the scroll position reaches 0
+  // before React has re-disabled the back arrow, and Tab in that gap lands on a
+  // control that is about to disappear.
+  await page
+    .waitForFunction(
+      () => document.querySelector('[data-rail-prev="cast"]')?.disabled === true,
+      { timeout: 5_000 },
+    )
+    .catch(() => null);
+
+  // The arrows are visible controls, so one must be a keyboard stop with the
+  // same ring as every other control. At the start the disabled back arrow is
+  // skipped; Tab from the region lands on the forward arrow.
+  await page.evaluate(() => document.querySelector('[data-rail="cast"]')?.focus());
+  await page.keyboard.press("Tab");
+  const arrowFocus = await page.evaluate(() => {
+    const active = document.activeElement;
+    const style = active ? getComputedStyle(active) : null;
+    return {
+      isNext: active?.getAttribute("data-rail-next") === "cast",
+      label: active?.getAttribute("aria-label") ?? "",
+      outline: style !== null && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0,
+    };
+  });
+  check(
+    "the cast rail's forward arrow is a ringed keyboard stop",
+    arrowFocus.isNext && arrowFocus.label === "Scroll Cast right" && arrowFocus.outline,
+    JSON.stringify(arrowFocus),
+  );
+  await page.locator("[data-cast-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-cast-arrow-focus-900-light.png"),
+  });
+
   await page.evaluate(() => {
     const rail = document.querySelector('[data-rail="cast"]');
     if (rail) rail.scrollLeft = rail.scrollWidth;
@@ -2368,10 +2517,13 @@ try {
       ...filmsShots.map((name) => `- \`${name}\` (browse, the films filter)`),
       ...seriesShots.map((name) => `- \`${name}\` (browse, the series filter)`),
       "- `browse-rail-focus-375-dark.png`, `browse-rail-focus-900-light.png` (a rail focused and scrolled)",
+      "- `browse-rail-arrows-900-light.png` (a poster rail's edge arrows, mid-scroll)",
       "- `browse-partial-375-dark.png`, `browse-partial-900-light.png` (one rail failed, beside the ones that worked)",
       "- `shelf-films-375-dark.png`, `shelf-films-900-light.png` (the filter on home's own URL)",
       ...titleShots.map((name) => `- \`${name}\` (a title page, ask chip; same shot as \`title-ask-*\`, kept for its old name)`),
       "- `title-cast-375-dark.png`, `title-cast-900-light.png` (the cast rail close up)",
+      "- `title-cast-arrows-900-light.png` (the cast rail after a forward click; the back arrow is live)",
+      "- `title-cast-arrow-focus-900-light.png` (the forward arrow with its keyboard focus ring)",
       "- `title-cast-fallback-375-dark.png`, `title-cast-fallback-900-light.png` (the initials fallback at the rail's end)",
       "- `title-trailers-375-dark.png`, `title-trailers-900-light.png` (the trailer disclosures, closed)",
       "- `title-trailer-open-375-dark.png`, `title-trailer-open-900-light.png` (the first player open)",

@@ -86,6 +86,9 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   order; nothing reaches `youtube-nocookie.com` until a disclosure opens; opening a
   second closes the first; one video is one "Watch the trailer" control; no video
   is no control.
+- A rail's arrows are hidden at 375, shown at 900 with the back arrow disabled at
+  the start, the forward arrow scrolls, the back arrow then enables, and a poster
+  rail uses the same control.
 - Signing out and back in returns to the shelf.
 
 ## Traps inside the harness
@@ -141,6 +144,11 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - **The player's console is not the app's console.** YouTube logs its own errors
   into the page; `consoleErrors` filters by `youtube-nocookie.com` / `youtube.com`
   origin, never by message text, so an app error that mentions the word still fails.
+- **A smooth scroll has not finished when `click()` resolves.** Waiting for
+  `scrollLeft > 1` passed at 3px, before the back arrow had enabled, and the
+  assertion at the destination failed. Wait for the state that changes at the
+  destination (`[data-rail-prev="<id>"]` no longer disabled), then a short pause
+  only so the screenshot catches a settled frame.
 - **A full-page screenshot from the top never requests the lazy images.** `loading="lazy"`
   posters below the fold are not fetched, so the PNG shows the w92 blur placeholder and the
   evidence proves the network, not the layout. `settleImages()` flips `img.loading` to `eager`
@@ -172,12 +180,14 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 `browse-{375,900}-{dark,light}.png` (all three rails),
 `browse-films-{375,900}-{dark,light}.png` and `browse-series-{375,900}-{dark,light}.png`
 (both cuts, both widths and themes), `browse-rail-focus-{375-dark,900-light}.png` (a rail
-focused and scrolled), `browse-partial-{375-dark,900-light}.png` (one rail failed beside
+focused and scrolled), `browse-rail-arrows-900-light.png` (a poster rail's edge arrows,
+mid-scroll), `browse-partial-{375-dark,900-light}.png` (one rail failed beside
 the ones that worked), `title-{375,900}-{dark,light}.png`
 (a title page), `title-cast-{375-dark,900-light}.png`,
-`title-cast-fallback-{375-dark,900-light}.png` and
-`title-trailers-{375-dark,900-light}.png` (the cast rail, the initials fallback and
-the closed trailer list close up), `title-trailer-open-{375-dark,900-light}.png`,
+`title-cast-fallback-{375-dark,900-light}.png`,
+`title-cast-arrows-900-light.png`, `title-cast-arrow-focus-900-light.png` and
+`title-trailers-{375-dark,900-light}.png` (the cast rail, the initials fallback, the
+rail's arrows and their focus ring, and the closed trailer list close up), `title-trailer-open-{375-dark,900-light}.png`,
 `title-trailer-second-375-dark.png`, `title-trailer-single-375-dark.png` and
 `title-no-trailer-375-dark.png` (the player states), `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
 (zero matches, catalogue search),
