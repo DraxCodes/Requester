@@ -64,9 +64,25 @@ export const SHELF_FIXTURES = [
     status: "Released",
     genres: ["Action", "Adventure", "Science Fiction"],
     cast: [
-      { name: "Tom Holland", character: "Peter Parker" },
-      { name: "Zendaya", character: "MJ" },
-      { name: "Benedict Cumberbatch", character: "Doctor Strange" },
+      { name: "Tom Holland", character: "Peter Parker", profilePath: "/xKBAaPIa1c7tzZD3Y0MhBLv4hPE.jpg" },
+      { name: "Zendaya", character: "MJ", profilePath: "/1qup8tSt95HLbcy2c2xrx4iJNxv.jpg" },
+      {
+        name: "Benedict Cumberbatch",
+        character: "Doctor Strange",
+        profilePath: "/wz3MRiMmoz6b5X3oSzMRC9nLxY1.jpg",
+      },
+      { name: "Jacob Batalon", character: "Ned Leeds", profilePath: "/53YhaL4xw4Sb1ssoHkeSSBaO29c.jpg" },
+      { name: "Jon Favreau", character: "Happy Hogan", profilePath: "/8MtRRnEHaBSw8Ztdl8saXiw1egP.jpg" },
+      // No photo on purpose: the sixth card is the initials fallback, and the
+      // capture asserts both states in one rail.
+      { name: "Marisa Tomei", character: "Aunt May" },
+    ],
+    // Three real, embeddable videos in TMDB's type vocabulary, so the evidence
+    // photographs the multi-video shape and opens a player that actually plays.
+    trailers: [
+      { key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" },
+      { key: "rt-2cxAiPJk", name: "Official Teaser Trailer", type: "Teaser" },
+      { key: "ww_Vz7-buOk", name: "First 10 Minutes", type: "Clip" },
     ],
     overview:
       "Peter Parker's identity is revealed, and the fallout sends him to Doctor Strange for help — which tears the multiverse open.",
@@ -81,6 +97,9 @@ export const SHELF_FIXTURES = [
     // only thing the capture is looking at (lane 2's states reuse these titles).
     runtimeMinutes: 102,
     genres: ["Animation", "Family"],
+    // One playable video: the single-control shape, asserted separately from the
+    // three-disclosure one.
+    trailers: [{ key: "CaimKeDcudo", name: "Official Trailer", type: "Trailer" }],
   },
   {
     tmdbId: 438631,
