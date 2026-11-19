@@ -1,4 +1,5 @@
 import type { BrowseSection } from "@/server/metadata";
+import { ScrollRail } from "@/components/ui/scroll-rail";
 import { PosterCard } from "./poster-card";
 
 /**
@@ -46,17 +47,15 @@ export function PosterRail({ section, priority = false }: { section: BrowseSecti
       {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}
 
       {section.titles.length > 0 ? (
-        // Focusable on purpose: a keyboard user needs a way to scroll a rail
-        // without entering all twenty-four cards first, and a scroll container
-        // is only arrow-key scrollable once it can hold focus. The cards stay
-        // individually focusable, and the browser scrolls a focused card into
-        // view, so nothing is unreachable.
-        <div
-          role="region"
-          aria-labelledby={headingId}
-          tabIndex={0}
-          data-rail={section.id}
-          className="mt-4 snap-x snap-mandatory overflow-x-auto sm:mt-5 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]"
+        // The region is the keyboard's rail: focusable on purpose, so a keyboard
+        // user can arrow-scroll without entering all twenty-four cards first.
+        // The arrow buttons are a pointer affordance on top of that, added by
+        // `ScrollRail`; the cards stay individually focusable either way.
+        <ScrollRail
+          railId={section.id}
+          label={section.label}
+          labelledBy={headingId}
+          className="mt-4 sm:mt-5"
         >
           {/*
             `w-max` rather than a fixed width: without it the flex row would
@@ -78,7 +77,7 @@ export function PosterRail({ section, priority = false }: { section: BrowseSecti
               />
             ))}
           </ul>
-        </div>
+        </ScrollRail>
       ) : null}
     </section>
   );

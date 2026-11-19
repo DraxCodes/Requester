@@ -1,4 +1,5 @@
 import { posterUrl } from "@/lib/poster";
+import { ScrollRail } from "@/components/ui/scroll-rail";
 import type { CastMember } from "@/server/metadata";
 
 /**
@@ -27,13 +28,7 @@ export function CastRail({ cast }: { cast: CastMember[] }) {
         Cast
       </h2>
 
-      <div
-        role="region"
-        aria-labelledby="rail-cast"
-        tabIndex={0}
-        data-rail="cast"
-        className="mt-4 snap-x snap-mandatory overflow-x-auto sm:mt-5 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]"
-      >
+      <ScrollRail railId="cast" label="Cast" labelledBy="rail-cast" className="mt-4 sm:mt-5">
         {/*
           The width lives on the list, not the card, as it does on a poster rail:
           `w-max` is what lets the row overflow its scroller instead of shrinking
@@ -48,7 +43,7 @@ export function CastRail({ cast }: { cast: CastMember[] }) {
             <CastCard key={`${member.name}-${index}`} member={member} />
           ))}
         </ul>
-      </div>
+      </ScrollRail>
     </section>
   );
 }
