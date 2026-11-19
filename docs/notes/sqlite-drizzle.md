@@ -53,6 +53,25 @@ server, and uses `@next/env` so the migration sees the same `DATABASE_PATH` Next
 probe compares the applied rows in `__drizzle_migrations` with `EXPECTED_MIGRATION_COUNT`
 (`src/server/db/migrations.ts`) and answers 503 when the database is behind.
 
+**A long-running `dev:live` does not pick up a new migration — restart it.** The migration runs once,
+before the server listens (`scripts/dev-live.mjs`), and Next only hot-reloads the app code. Pull a
+commit that adds a migration (or generate one yourself) and the running server keeps serving the old
+schema until you stop and restart `npm run dev:live`; the first query against the new table then fails
+with `SqliteError: no such table: <name>`. The health probe will say 503, but only if you ask it — the
+page itself answers 500 and the log line names the table. This is exactly how the dev view went stale
+on 2026-11-19: `data/dev/requester.db` held 3 of 4 migrations and `/browse/tv/<id>/season/1` 500'd on
+`season_cache`. Restart, do not "fix" the database by hand:
+
+```powershell
+Get-NetTCPConnection -LocalPort 3001 -State Listen | Select-Object -ExpandProperty OwningProcess
+taskkill /PID <pid> /T /F      # the tree: dev-live -> next bin shim -> next-server
+npm run dev:live               # loads .env*, migrates, then serves
+```
+
+`taskkill /T` matters on Windows: the listener PID is the grandchild, and killing only it leaves
+`dev-live` alive but serverless. Verify with `select count(*) from __drizzle_migrations` (should equal
+`EXPECTED_MIGRATION_COUNT`) and by opening the page, not by trusting the health probe.
+
 The operator-facing rules — the refusal message, the startup log line, the manual steps — are in
 `docs/ops/live-dev.md` § "Schema changes", so they are not repeated here.
 
