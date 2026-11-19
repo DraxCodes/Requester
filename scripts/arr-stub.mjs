@@ -78,7 +78,7 @@ export async function startArrStub({
   folders = kind === "radarr" ? RADARR_FOLDERS : SONARR_FOLDERS,
 } = {}) {
   const calls = [];
-  const headers = [];
+  
   let behaviour = { movies: {}, series: {}, duplicate: false, postDelayMs };
 
   function configure(next) {
@@ -111,7 +111,6 @@ export async function startArrStub({
     // Path and query only: the key is never needed in a log or an assertion
     // message, and the capture checks that it travelled as a header.
     calls.push(`${request.method} ${path}${url.search}`);
-    headers.push({ path, headers: request.headers });
 
     if (request.method === "GET" && path === "/api/v3/qualityprofile") {
       json(response, 200, profiles);
@@ -273,12 +272,7 @@ export async function startArrStub({
   return {
     url: `http://127.0.0.1:${port}`,
     calls,
-    headers,
     configure,
-    reset() {
-      behaviour.duplicate = false;
-      behaviour.postDelayMs = postDelayMs;
-    },
     close() {
       return new Promise((resolve) => server.close(resolve));
     },

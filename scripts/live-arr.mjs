@@ -206,135 +206,158 @@ if (!confirm) {
     movieKeys: movieBody ? Object.keys(movieBody) : [],
     movieAddOptions: movieBody ? asRecord(movieBody.addOptions) : null,
   };
-  finish(0);
+  // A dry run that failed a read-only check must not exit 0: an operator may
+  // gate the real run on this exit code.
+  finish(run.checks.some((entry) => !entry.ok) ? 1 : 0);
 }
 
-const movieAdd = movieBody ? await arr("radarr", "/movie", { method: "POST", body: movieBody }) : null;
-const movieId = num(asRecord(movieAdd?.body).id);
-check(
-  "the app's film body is accepted (201) with an id",
-  movieAdd?.status === 201 && movieId !== null,
-  `status ${movieAdd?.status ?? "none"}, id ${movieId ?? "none"}`,
-);
-if (movieId !== null) run.fixtures.push({ type: "radarr", id: movieId, tmdb: movieTmdb });
-
-if (movieId !== null) {
-  const stored = asRecord((await arr("radarr", `/movie/${movieId}`)).body);
+// Anything from here writes. The try/finally is the promise in
+// docs/evidence/live-arr.md: a run that throws, or times out, still deletes the
+// fixtures it added and still writes the log that says what it touched.
+let seriesTvdbId = null;
+try {
+  const movieAdd = movieBody ? await arr("radarr", "/movie", { method: "POST", body: movieBody }) : null;
+  const movieId = num(asRecord(movieAdd?.body).id);
   check(
-    "the stored film carries the admin's pair",
-    num(stored.qualityProfileId) === radarrDefaults.qualityProfileId && stored.rootFolderPath === radarrDefaults.rootFolder,
-    `profile ${stored.qualityProfileId ?? "?"}, folder ${stored.rootFolderPath ?? "?"}`,
+    "the app's film body is accepted (201) with an id",
+    movieAdd?.status === 201 && movieId !== null,
+    `status ${movieAdd?.status ?? "none"}, id ${movieId ?? "none"}`,
   );
-  check("the film is monitored and has no file yet", stored.monitored === true && stored.hasFile !== true);
+  if (movieId !== null) run.fixtures.push({ type: "radarr", id: movieId, tmdb: movieTmdb });
 
-  const repeat = movieBody ? await arr("radarr", "/movie", { method: "POST", body: movieBody }) : null;
-  check(
-    "a repeat film add is arr's ExistsValidator 400",
-    repeat?.status === 400 && JSON.stringify(Array.isArray(repeat.body) ? repeat.body : []).includes("MovieExistsValidator"),
-    `status ${repeat?.status ?? "none"}`,
-  );
-  const library = asArray((await arr("radarr", `/movie?tmdbId=${movieTmdb}`)).body);
-  check("the repeat left exactly one film record", library.length === 1 && num(asRecord(library[0]).id) === movieId, `${library.length} record(s)`);
+  if (movieId !== null) {
+    const stored = asRecord((await arr("radarr", `/movie/${movieId}`)).body);
+    check(
+      "the stored film carries the admin's pair",
+      num(stored.qualityProfileId) === radarrDefaults.qualityProfileId && stored.rootFolderPath === radarrDefaults.rootFolder,
+      `profile ${stored.qualityProfileId ?? "?"}, folder ${stored.rootFolderPath ?? "?"}`,
+    );
+    check("the film is monitored and has no file yet", stored.monitored === true && stored.hasFile !== true);
 
-  if (search) {
-    const started = Date.now();
-    let queued = false;
-    while (Date.now() - started < queueWaitMs) {
-      const queue = asRecord((await arr("radarr", `/queue?page=1&pageSize=10&includeMovie=true&movieIds=${movieId}`)).body);
-      if ((num(queue.totalRecords) ?? 0) > 0) {
-        queued = true;
-        break;
+    const repeat = movieBody ? await arr("radarr", "/movie", { method: "POST", body: movieBody }) : null;
+    check(
+      "a repeat film add is arr's ExistsValidator 400",
+      repeat?.status === 400 && JSON.stringify(Array.isArray(repeat.body) ? repeat.body : []).includes("MovieExistsValidator"),
+      `status ${repeat?.status ?? "none"}`,
+    );
+    const library = asArray((await arr("radarr", `/movie?tmdbId=${movieTmdb}`)).body);
+    check("the repeat left exactly one film record", library.length === 1 && num(asRecord(library[0]).id) === movieId, `${library.length} record(s)`);
+
+    if (search) {
+      const started = Date.now();
+      let queued = false;
+      while (Date.now() - started < queueWaitMs) {
+        const queue = asRecord((await arr("radarr", `/queue?page=1&pageSize=10&includeMovie=true&movieIds=${movieId}`)).body);
+        if ((num(queue.totalRecords) ?? 0) > 0) {
+          queued = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      run.queueMs = Date.now() - started;
+      check("the queue row appears and is found by the arr id", queued, `after ${run.queueMs} ms`);
+    } else {
+      skip("the queue row", "search is off: a row cannot download");
     }
-    run.queueMs = Date.now() - started;
-    check("the queue row appears and is found by the arr id", queued, `after ${run.queueMs} ms`);
-  } else {
-    skip("the queue row", "search is off: a row cannot download");
   }
+
+  // -- the series --------------------------------------------------------------
+
+  const seriesLookup = asArray(
+    (await arr("sonarr", `/series/lookup?term=${encodeURIComponent(`tmdb:${seriesTmdb}`)}`)).body,
+  );
+  const candidates = seriesLookup.map(asRecord).filter((entry) => typeof entry.title === "string" && num(entry.tvdbId) !== null);
+  // Without a cached tvdbId the app takes the first row; --tvdb lets the operator
+  // pin the ambiguity case and prove the match, which is what the app does.
+  const seriesDraft = (tvdb === null ? candidates[0] : candidates.find((entry) => num(entry.tvdbId) === tvdb)) ?? null;
+  check(
+    "Sonarr's tmdb: lookup returns the series",
+    seriesDraft !== null,
+    tvdb === null ? `${candidates.length} candidate(s)` : `${candidates.length} candidate(s), matched tvdb ${tvdb}`,
+  );
+
+  const seriesBody = seriesDraft
+    ? seriesAddBody(seriesDraft, {
+        qualityProfileId: sonarrDefaults.qualityProfileId,
+        rootFolder: sonarrDefaults.rootFolder,
+        languageProfileId,
+      })
+    : null;
+  if (seriesBody && !search) seriesBody.addOptions = { ...asRecord(seriesBody.addOptions), searchForMissingEpisodes: false };
+
+  const seriesAdd = seriesBody ? await arr("sonarr", "/series", { method: "POST", body: seriesBody }) : null;
+  const seriesId = num(asRecord(seriesAdd?.body).id);
+  check(
+    "the app's series body is accepted (201) with an id",
+    seriesAdd?.status === 201 && seriesId !== null,
+    `status ${seriesAdd?.status ?? "none"}, id ${seriesId ?? "none"}`,
+  );
+  if (seriesId !== null) run.fixtures.push({ type: "sonarr", id: seriesId, tmdb: seriesTmdb });
+
+  if (seriesId !== null && seriesDraft) {
+    const stored = asRecord((await arr("sonarr", `/series/${seriesId}`)).body);
+    check(
+      "the stored series carries the admin's pair and the matched tvdbId",
+      num(stored.qualityProfileId) === sonarrDefaults.qualityProfileId &&
+        stored.rootFolderPath === sonarrDefaults.rootFolder &&
+        num(stored.tvdbId) === num(seriesDraft.tvdbId),
+      `profile ${stored.qualityProfileId ?? "?"}, folder ${stored.rootFolderPath ?? "?"}, tvdbId ${stored.tvdbId ?? "?"}`,
+    );
+    const statistics = asRecord(stored.statistics);
+    check(
+      "a new series has no episode files yet",
+      (num(statistics.episodeFileCount) ?? 0) === 0,
+      `${statistics.episodeFileCount ?? 0}/${statistics.totalEpisodeCount ?? 0}`,
+    );
+
+    const repeat = seriesBody ? await arr("sonarr", "/series", { method: "POST", body: seriesBody }) : null;
+    check(
+      "a repeat series add is arr's ExistsValidator 400",
+      repeat?.status === 400 && JSON.stringify(Array.isArray(repeat.body) ? repeat.body : []).includes("SeriesExistsValidator"),
+      `status ${repeat?.status ?? "none"}`,
+    );
+    const library = asArray((await arr("sonarr", `/series?tvdbId=${num(seriesDraft.tvdbId)}`)).body);
+    check("the repeat left exactly one series record", library.length === 1 && num(asRecord(library[0]).id) === seriesId, `${library.length} record(s)`);
+    seriesTvdbId = num(seriesDraft.tvdbId);
+  }
+} catch (error) {
+  check("the run finished without an exception", false, String(error?.message ?? error));
+} finally {
+  await cleanupFixtures(seriesTvdbId);
 }
-
-// -- the series --------------------------------------------------------------
-
-const seriesLookup = asArray(
-  (await arr("sonarr", `/series/lookup?term=${encodeURIComponent(`tmdb:${seriesTmdb}`)}`)).body,
-);
-const candidates = seriesLookup.map(asRecord).filter((entry) => typeof entry.title === "string" && num(entry.tvdbId) !== null);
-// Without a cached tvdbId the app takes the first row; --tvdb lets the operator
-// pin the ambiguity case and prove the match, which is what the app does.
-const seriesDraft = (tvdb === null ? candidates[0] : candidates.find((entry) => num(entry.tvdbId) === tvdb)) ?? null;
-check(
-  "Sonarr's tmdb: lookup returns the series",
-  seriesDraft !== null,
-  tvdb === null ? `${candidates.length} candidate(s)` : `${candidates.length} candidate(s), matched tvdb ${tvdb}`,
-);
-
-const seriesBody = seriesDraft
-  ? seriesAddBody(seriesDraft, {
-      qualityProfileId: sonarrDefaults.qualityProfileId,
-      rootFolder: sonarrDefaults.rootFolder,
-      languageProfileId,
-    })
-  : null;
-if (seriesBody && !search) seriesBody.addOptions = { ...asRecord(seriesBody.addOptions), searchForMissingEpisodes: false };
-
-const seriesAdd = seriesBody ? await arr("sonarr", "/series", { method: "POST", body: seriesBody }) : null;
-const seriesId = num(asRecord(seriesAdd?.body).id);
-check(
-  "the app's series body is accepted (201) with an id",
-  seriesAdd?.status === 201 && seriesId !== null,
-  `status ${seriesAdd?.status ?? "none"}, id ${seriesId ?? "none"}`,
-);
-if (seriesId !== null) run.fixtures.push({ type: "sonarr", id: seriesId, tmdb: seriesTmdb });
-
-if (seriesId !== null && seriesDraft) {
-  const stored = asRecord((await arr("sonarr", `/series/${seriesId}`)).body);
-  check(
-    "the stored series carries the admin's pair and the matched tvdbId",
-    num(stored.qualityProfileId) === sonarrDefaults.qualityProfileId &&
-      stored.rootFolderPath === sonarrDefaults.rootFolder &&
-      num(stored.tvdbId) === num(seriesDraft.tvdbId),
-    `profile ${stored.qualityProfileId ?? "?"}, folder ${stored.rootFolderPath ?? "?"}, tvdbId ${stored.tvdbId ?? "?"}`,
-  );
-  const statistics = asRecord(stored.statistics);
-  check(
-    "a new series has no episode files yet",
-    (num(statistics.episodeFileCount) ?? 0) === 0,
-    `${statistics.episodeFileCount ?? 0}/${statistics.totalEpisodeCount ?? 0}`,
-  );
-
-  const repeat = seriesBody ? await arr("sonarr", "/series", { method: "POST", body: seriesBody }) : null;
-  check(
-    "a repeat series add is arr's ExistsValidator 400",
-    repeat?.status === 400 && JSON.stringify(Array.isArray(repeat.body) ? repeat.body : []).includes("SeriesExistsValidator"),
-    `status ${repeat?.status ?? "none"}`,
-  );
-  const library = asArray((await arr("sonarr", `/series?tvdbId=${num(seriesDraft.tvdbId)}`)).body);
-  check("the repeat left exactly one series record", library.length === 1 && num(asRecord(library[0]).id) === seriesId, `${library.length} record(s)`);
-}
-
-// -- cleanup -----------------------------------------------------------------
-
-for (const fixture of run.fixtures.splice(0)) {
-  const path = fixture.type === "radarr" ? `/movie/${fixture.id}` : `/series/${fixture.id}`;
-  const deleted = await arr(fixture.type, `${path}?deleteFiles=true&addImportExclusion=false`, { method: "DELETE" });
-  check(
-    `the ${fixture.type === "radarr" ? "film" : "series"} fixture is deleted with its files`,
-    deleted.status === 200 || deleted.status === 204,
-    `status ${deleted.status}`,
-  );
-}
-
-const radarrGone = asArray((await arr("radarr", `/movie?tmdbId=${movieTmdb}`)).body);
-const sonarrGone = asArray((await arr("sonarr", `/series?tvdbId=${num(seriesDraft?.tvdbId) ?? 0}`)).body);
-check(
-  "both fixtures are gone from their libraries",
-  radarrGone.length === 0 && sonarrGone.length === 0,
-  `${radarrGone.length} film(s), ${sonarrGone.length} series`,
-);
 
 run.finishedAt = new Date().toISOString();
 finish(run.checks.some((entry) => !entry.ok) ? 1 : 0);
+
+// -- cleanup -----------------------------------------------------------------
+// Called from the finally above: a run that throws or times out still deletes
+// the fixtures it created, and still writes the log that records what it
+// touched. Cleanup's own failure is recorded, not thrown, so the report is
+// written either way.
+
+async function cleanupFixtures(tvdbId) {
+  try {
+    for (const fixture of run.fixtures.splice(0)) {
+      const path = fixture.type === "radarr" ? `/movie/${fixture.id}` : `/series/${fixture.id}`;
+      const deleted = await arr(fixture.type, `${path}?deleteFiles=true&addImportExclusion=false`, { method: "DELETE" });
+      check(
+        `the ${fixture.type === "radarr" ? "film" : "series"} fixture is deleted with its files`,
+        deleted.status === 200 || deleted.status === 204,
+        `status ${deleted.status}`,
+      );
+    }
+
+    const radarrGone = asArray((await arr("radarr", `/movie?tmdbId=${movieTmdb}`)).body);
+    const sonarrGone = asArray((await arr("sonarr", `/series?tvdbId=${tvdbId ?? 0}`)).body);
+    check(
+      "both fixtures are gone from their libraries",
+      radarrGone.length === 0 && sonarrGone.length === 0,
+      `${radarrGone.length} film(s), ${sonarrGone.length} series`,
+    );
+  } catch (error) {
+    check("cleanup finished without an exception", false, String(error?.message ?? error));
+  }
+}
 
 // -- report ------------------------------------------------------------------
 

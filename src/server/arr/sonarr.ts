@@ -11,8 +11,6 @@ import type { ArrDefaults } from "./defaults";
 import { seriesAddBody } from "./payload";
 import type { AddResult, LookupResult, TitleSnapshot } from "./radarr";
 
-export { seriesAddBody } from "./payload";
-
 /**
  * Sonarr, and the one thing it does differently.
  *

@@ -167,6 +167,8 @@ async function chipState(page) {
       width: box ? Math.round(box.width * 10) / 10 : null,
       height: box ? Math.round(box.height * 10) / 10 : null,
       busy: root.querySelector("button")?.getAttribute("aria-busy") ?? null,
+      role: control?.getAttribute("role") ?? "",
+      live: control?.getAttribute("aria-live") ?? "",
       text: root.innerText.trim(),
       sentences: [...root.querySelectorAll("p")].map((p) => p.textContent?.trim() ?? ""),
       links: [...root.querySelectorAll("a")].map((a) => a.getAttribute("href")),
@@ -320,6 +322,16 @@ try {
 
   const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
   const page = await context.newPage();
+  // Evidence is judged as a still. Transitions (the wordmark's colour among
+  // them) make a frame taken 16 ms after a theme switch ambiguous, so they are
+  // off for the whole run; the layout and colours are the ones the build ships.
+  await page.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = "*,*::before,*::after{transition:none!important;animation:none!important}";
+      document.head.append(style);
+    });
+  });
   const consoleErrors = [];
   page.on("console", (message) => {
     if (message.type() !== "error") return;
@@ -712,6 +724,18 @@ try {
     `status ${badId?.status()}`,
   );
 
+  // Requests before any integration exists: the one state whose only next
+  // action is Settings. Shot here, because later in the run both apps exist.
+  const unconfiguredShots = await captureMatrix(page, "requests-unconfigured", "on an unconfigured list", "/requests");
+  const unconfiguredList = await page.evaluate(() =>
+    document.body.innerText.includes("Requests aren’t connected yet."),
+  );
+  check(
+    "an unconfigured list names the missing connection and points at settings",
+    unconfiguredList,
+    unconfiguredList ? "card shown" : "card missing",
+  );
+
   // Settings: the same screen that writes the keys, and a connection test whose
   // answer is a sentence. An unreachable port is used so no real arr is needed.
   await page.setViewportSize({ width: 375, height: 812 });
@@ -894,7 +918,7 @@ try {
     return {
       heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
       forms,
-      empty: document.body.innerText.includes("No requests yet."),
+      empty: document.body.innerText.includes("Find a film or a series you want"),
     };
   });
   check(
@@ -914,7 +938,8 @@ try {
       sonarrStub.calls.some((call) => call.includes("/rootfolder")),
     `${radarrStub.calls.length} radarr, ${sonarrStub.calls.length} sonarr calls`,
   );
-  await page.screenshot({ path: join(EVIDENCE_DIR, "requests-setup-375-dark.png"), fullPage: true });
+  const requestsSetupShots = await captureMatrix(page, "requests-setup", "on the setup step", "/requests");
+  const setupStops = await keyboardPass(page, "/requests");
 
   // The chip's unset state, on the page where a person meets it: one sentence,
   // and a way to the fix for the admin who can act on it.
@@ -932,7 +957,7 @@ try {
       unsetChip.accentControls === 0,
     unsetChip?.text.replace(/\n/g, " / "),
   );
-  await page.screenshot({ path: join(EVIDENCE_DIR, "requests-unset-375-dark.png"), fullPage: true });
+  const unsetShots = await captureMatrix(page, "requests-unset", "on the unset chip", "/browse/movie/634649");
 
   // Choose the pair through the form, the way an admin does. A fresh load between
   // the two saves: saving one re-renders the page, and a select filled during
@@ -969,7 +994,7 @@ try {
   const paired = await page.evaluate(() => ({
     text: document.body.innerText,
     forms: document.querySelectorAll("main form").length,
-    empty: document.body.innerText.includes("No requests yet."),
+    empty: document.body.innerText.includes("Find a film or a series you want"),
   }));
   check(
     "the chosen pair is saved, shown once, and the form is gone",
@@ -980,7 +1005,8 @@ try {
       paired.empty,
     `${paired.forms} forms; pair visible ${paired.text.includes("Saving to")}`,
   );
-  await page.screenshot({ path: join(EVIDENCE_DIR, "requests-empty-375-dark.png"), fullPage: true });
+  const requestsEmptyShots = await captureMatrix(page, "requests-empty", "on the empty list", "/requests");
+  const emptyStops = await keyboardPass(page, "/requests");
 
   // The ask state, then the flip. The stub holds the POST so the busy word has a
   // moment of its own; every measurement is of the painted box.
@@ -1061,6 +1087,21 @@ try {
     `tag ${afterFlip?.tag}, filled controls ${afterFlip?.accentControls}, focused ${afterFlip?.focused}`,
   );
   check(
+    "the flip is announced: the word lands in a polite live region",
+    afterFlip !== null &&
+      afterFlip.role === "status" &&
+      afterFlip.live === "polite" &&
+      afterFlip.label === "On its way",
+    `role ${afterFlip?.role || "none"}, aria-live ${afterFlip?.live || "none"}, “${afterFlip?.label ?? ""}”`,
+  );
+  check(
+    "the tap reached arr: the stub saw the lookup, the POST and the read-back",
+    radarrStub.calls.some((call) => call.startsWith("GET /api/v3/movie/lookup")) &&
+      radarrStub.calls.some((call) => call.startsWith("POST /api/v3/movie")) &&
+      radarrStub.calls.some((call) => call.startsWith("GET /api/v3/movie?tmdbId=")),
+    radarrStub.calls.filter((call) => call.includes("/movie")).join(" / "),
+  );
+  check(
     "the chip never says released or ended",
     !["released", "ended"].some((word) => (afterFlip?.label ?? "").toLowerCase().includes(word)),
     afterFlip?.label,
@@ -1072,15 +1113,26 @@ try {
   await page.goto(`${BASE_URL}/browse/movie/566525`, { waitUntil: "networkidle" });
   const before900 = await chipState(page);
   await page.click("[data-request-control] button");
+  const sawBusy900 = await page
+    .waitForFunction(
+      () => document.querySelector("[data-request-control] button")?.getAttribute("aria-busy") === "true",
+      { timeout: 5_000 },
+    )
+    .then(() => true)
+    .catch(() => false);
+  const during900 = await chipState(page);
   const flipped900 = await waitForChip(page, "On its way", 20_000);
   const after900 = await chipState(page);
   check(
-    "the flip holds its box at 900 too",
+    "the flip holds its box at 900 too, before, during and after the tap",
     flipped900 &&
+      sawBusy900 &&
       after900 !== null &&
+      during900 !== null &&
       Math.abs(after900.width - before900.width) <= 1 &&
+      Math.abs(during900.width - before900.width) <= 1 &&
       after900.tag === "p",
-    `“${after900?.label}” · before ${before900?.width}px, after ${after900?.width}px`,
+    `“${after900?.label}” · before ${before900?.width}px, during ${during900?.width}px, after ${after900?.width}px`,
   );
 
   // Four states and a series, seeded the way the store writes them; each title's
@@ -1155,6 +1207,13 @@ try {
         chip?.text.replace(/\n/g, " / "),
       );
     }
+    if (state.key === "downloading") {
+      check(
+        "a downloading row asked the queue, not just the movie",
+        radarrStub.calls.some((call) => call.startsWith(`GET /api/v3/queue`)),
+        radarrStub.calls.filter((call) => call.includes("/queue")).join(" / ") || "no queue call",
+      );
+    }
     if (state.key === "series-ready") {
       check(
         "a series reads ready only when its episodes are all there",
@@ -1178,13 +1237,17 @@ try {
       word: row.querySelector("[data-request-control] button, [data-request-control] [role='status']")?.innerText?.trim() ?? "",
       button: Boolean(row.querySelector("[data-request-control] button")),
       poster: Boolean(row.querySelector("img")),
+      posterWidth: row.querySelector("img")?.getBoundingClientRect().width ?? 0,
+      top: row.getBoundingClientRect().top,
     }));
     const text = document.body.innerText;
+    const listBox = document.querySelector("main ul[role='list']");
     return {
       rows,
       pair: text.includes("Saving to") ? text.split("Saving to")[1]?.split("\n")[0]?.trim() ?? "" : "",
       sentence: text.split("Couldn’t reach Radarr").length - 1,
-      columns: getComputedStyle(document.querySelector("main ul[role='list']")).gridTemplateColumns,
+      columns: getComputedStyle(listBox).gridTemplateColumns,
+      display: getComputedStyle(listBox).display,
     };
   });
   check(
@@ -1207,6 +1270,13 @@ try {
       list.pair.includes("Sonarr /storage/TvShows") &&
       list.sentence === 1,
     `pair “${list.pair}”, ${list.sentence} failure sentence(s)`,
+  );
+  check(
+    "the list is one column of rows, not a poster wall",
+    list.display === "block" &&
+      list.columns === "none" &&
+      list.rows.every((row, index) => row.posterWidth <= 64 && (index === 0 || row.top > list.rows[index - 1].top)),
+    `display ${list.display}, columns ${list.columns}, widest poster ${Math.max(...list.rows.map((row) => row.posterWidth))}px`,
   );
 
   const requestShots = await captureMatrix(page, "requests", "on the request list", "/requests");
@@ -1239,6 +1309,7 @@ try {
     retried && retryText.includes("On its way") && !retryText.includes("Couldn’t reach Radarr"),
     retryText.replace(/\n/g, " / "),
   );
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: join(EVIDENCE_DIR, "requests-retry-375-dark.png"), fullPage: true });
 
   // The account menu: the identity opens it, it holds exactly two items, Escape
@@ -1533,10 +1604,16 @@ try {
     { title: "Browse results (`/browse?q=dune`)", stops: await keyboardPass(page, "/browse?q=dune") },
     { title: "A title (`/browse/movie/634649`)", stops: await keyboardPass(page, "/browse/movie/634649") },
     {
+      title: "A title that is ready (`/browse/movie/527774`)",
+      stops: await keyboardPass(page, "/browse/movie/527774"),
+    },
+    {
       title: "A title asking for it (`/browse/movie/624860`)",
       stops: await keyboardPass(page, "/browse/movie/624860"),
     },
     { title: "The request list (`/requests`)", stops: requestsStops },
+    { title: "The request list, empty (`/requests`)", stops: emptyStops },
+    { title: "The request defaults form (`/requests`)", stops: setupStops },
   ];
 
   const rings = keyboard.map((section) => ({
@@ -1570,11 +1647,23 @@ try {
     askStops.filter((stop) => stop.tag === "button" && stop.label.includes("Ask for it")).length === 1,
     askStops.map((stop) => `${stop.tag}:${stop.label}`).join(" / "),
   );
-  const inertStops = keyboard.find((section) => section.title === "A title (`/browse/movie/634649`)")?.stops ?? [];
+  const inertStops = keyboard.find((section) => section.title.includes("that is ready"))?.stops ?? [];
+  // The keyboard array ends on another screen, so the page is re-opened here to
+  // prove the chip was actually inert — otherwise "no stop labelled Ready to
+  // watch" is true of a page that never showed the word.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/movie/527774`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const inertChip = await chipState(page);
   check(
     "an inert chip is not a keyboard stop",
-    !inertStops.some((stop) => /On its way|Ready to watch|Downloading/.test(stop.label)),
-    inertStops.map((stop) => stop.label).join(" / "),
+    inertChip !== null &&
+      inertChip.tag === "p" &&
+      inertChip.label === "Ready to watch" &&
+      !inertStops.some((stop) => /On its way|Ready to watch|Downloading/.test(stop.label)),
+    `chip ${inertChip?.tag}:${inertChip?.label} · stops ${inertStops.map((stop) => stop.label).join(" / ")}`,
   );
   const listStops = keyboard.find((section) => section.title.includes("request list"))?.stops ?? [];
   check(
@@ -1642,7 +1731,7 @@ try {
       ...emptyShots.map((name) => `- \`${name}\` (empty state)`),
       ...wallShots.map((name) => `- \`${name}\` (poster wall)`),
       ...browseShots.map((name) => `- \`${name}\` (browse rows)`),
-      ...titleShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
+      ...titleShots.map((name) => `- \`${name}\` (a title page, ask chip; same shot as \`title-ask-*\`, kept for its old name)`),
       ...askShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
       ...stateShots.map(
         (name) => `- \`${name}\` (a title page, ${name.replace(/^title-/, "").replace(/-\d+-\w+\.png$/, "")} chip)`,
@@ -1661,9 +1750,10 @@ try {
       "- `search-error-375-dark.png` (a failed search)",
       "- `browse-unconfigured-375-dark.png` (browse before a key exists)",
       "- `title-busy-375-dark.png` (the busy word, in the chip's own box)",
-      "- `requests-setup-375-dark.png` (the admin's one setup step)",
-      "- `requests-unset-375-dark.png` (a title page before the pair is chosen)",
-      "- `requests-empty-375-dark.png` (nothing asked for yet)",
+      ...unconfiguredShots.map((name) => `- \`${name}\` (the list before any integration exists)`),
+      ...requestsSetupShots.map((name) => `- \`${name}\` (the admin's one setup step)`),
+      ...unsetShots.map((name) => `- \`${name}\` (a title page before the pair is chosen)`),
+      ...requestsEmptyShots.map((name) => `- \`${name}\` (nothing asked for yet)`),
       "- `requests-retry-375-dark.png` (a failed row repaired from the list)",
       "- `account-menu-375-dark.png`, `account-menu-900-light.png` (the account menu open)",
       "",

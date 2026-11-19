@@ -172,9 +172,12 @@ export default async function RequestsPage({
       {isAdmin && !editing && missing.length === 0 && configured.length > 0 ? (
         <p className="mt-6 text-sm text-muted">
           <span className="text-foreground">Saving to</span>{" "}
-          {configured
-            .map((type) => `${integrationLabel(type)} ${storedDefaults(type)?.rootFolder ?? ""}`)
-            .join(" · ")}
+          {configured.map((type, index) => (
+            <span key={type} className="whitespace-nowrap">
+              {index > 0 ? " · " : ""}
+              {integrationLabel(type)} {storedDefaults(type)?.rootFolder ?? ""}
+            </span>
+          ))}
           {" · "}
           <Link href="/requests?setup=1" className="rounded text-foreground underline underline-offset-4 hover:text-accent">
             Change
@@ -189,8 +192,7 @@ export default async function RequestsPage({
 
         {items.length === 0 ? (
           <div className="mt-4 rounded-[var(--radius)] border border-dashed border-border p-5">
-            <p className="text-sm text-foreground">No requests yet.</p>
-            <p className="mt-1 text-sm leading-relaxed text-muted">
+            <p className="text-sm leading-relaxed text-muted">
               Find a film or a series you want, and ask for it from its page.
             </p>
             <Link

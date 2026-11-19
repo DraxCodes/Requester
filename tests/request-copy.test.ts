@@ -57,7 +57,7 @@ describe("one sentence per failure", () => {
     );
   });
 
-  it("never puts a status code or the word API on a surface a person reads", () => {
+  it("never puts a status code, HTTP, oops or a success cliche on a surface a person reads", () => {
     for (const failure of failures) {
       for (const isAdmin of [true, false]) {
         for (const type of ["radarr", "sonarr"] as const) {

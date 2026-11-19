@@ -11,8 +11,6 @@ import {
 import type { ArrDefaults } from "./defaults";
 import { movieAddBody } from "./payload";
 
-export { movieAddBody } from "./payload";
-
 /**
  * Radarr, in four questions and one answer.
  *
