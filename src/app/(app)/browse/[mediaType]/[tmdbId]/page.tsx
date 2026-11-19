@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { posterUrl } from "@/lib/poster";
 import { RequestControl } from "@/components/request/request-control";
+import { CastRail } from "@/components/title/cast-rail";
+import { TrailerSection } from "@/components/title/trailer-section";
 import { getSessionUser } from "@/server/auth/session";
 import { getTitleDetail, type MediaType, type ShelfTitle } from "@/server/metadata";
 import { getRequestState, toView } from "@/server/requests";
@@ -150,6 +152,7 @@ export default async function TitlePage({
   const blur = posterUrl(title.posterPath, "w92");
   const facts = factsFor(title);
   const cast = title.cast?.slice(0, 6) ?? [];
+  const trailers = title.trailers ?? [];
   // SQLite only: the row this person may already have, or why they cannot ask.
   const requestState = getRequestState(mediaType, tmdbId);
 
@@ -238,20 +241,15 @@ export default async function TitlePage({
               ))}
             </ul>
           ) : null}
-
-          {cast.length > 0 ? (
-            <p className="mt-6 max-w-[62ch] text-sm leading-relaxed text-muted">
-              <span className="font-medium text-foreground">With</span>{" "}
-              {cast.map((member, index) => (
-                <Fragment key={`${member.name}-${index}`}>
-                  {index > 0 ? ", " : null}
-                  {member.name}
-                </Fragment>
-              ))}
-            </p>
-          ) : null}
         </div>
       </article>
+
+      {/* Cast first, trailer second: the faces answer "who is in it" from the
+          same scroll position the article leaves you at, and the player is a
+          deliberate next step rather than something that competes with the
+          poster. Both are absent when the payload has nothing to show. */}
+      <CastRail cast={cast} />
+      <TrailerSection trailers={trailers} />
 
       {state === "stale" ? (
         <p className="mt-10 text-sm text-muted">
