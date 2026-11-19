@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { chromium } from "playwright";
-import { clearRequests, clearRow, seed, seedRequests, seedRows, readAdminUserId } from "./seed.mjs";
+import { clearRequests, clearRow, seed, seedRequests, seedRows, seedSeasons, SEASON_FIXTURES, readAdminUserId } from "./seed.mjs";
 import { settleImages } from "./settle-images.mjs";
 import { startArrStub } from "./arr-stub.mjs";
 import {
@@ -157,6 +157,13 @@ async function keyboardPass(page, path, max = 40) {
         // Rail regions are named by `aria-labelledby`, whose text is the heading
         // plus every card; the data attribute names the rail without that noise.
         dataRail: node.getAttribute("data-rail"),
+        // Season rows and the season page's back link carry their own markers so
+        // the stop record can name them without reading a whole list's text.
+        dataSeason: node.getAttribute("data-season-row"),
+        dataSeasonBack: node.hasAttribute("data-season-back"),
+        // Whether the stop is page content rather than chrome, so "the first
+        // content stop" is a claim about the page and not about the header.
+        inMain: node.closest("main") !== null,
         outlineStyle: style.outlineStyle,
         outlineWidth: style.outlineWidth,
       };
@@ -236,6 +243,76 @@ async function trailerState(page) {
       src: details.querySelector("iframe")?.getAttribute("src") ?? null,
     })),
   );
+}
+
+/**
+ * The seasons block as drawn, with its place in the page.
+ *
+ * `castBeforeSeasons` is read from document order, not from the source: S2 put
+ * the rows after the cast rail, and a markup reorder that nobody noticed would
+ * otherwise pass a shot-by-eye check.
+ */
+async function seasonSectionState(page) {
+  return page.evaluate(() => {
+    const section = document.querySelector("[data-season-section]");
+    if (!section) return { section: false };
+    const list = section.querySelector("[data-season-list]");
+    const rows = [...section.querySelectorAll("[data-season-row]")].map((node) => {
+      const spans = node.querySelectorAll("span");
+      return {
+        number: node.getAttribute("data-season-row"),
+        label: spans[0]?.textContent?.trim() ?? "",
+        meta: spans[1]?.textContent?.trim() ?? "",
+        href: node.getAttribute("href") ?? "",
+      };
+    });
+    const cast = document.querySelector("[data-cast-section]");
+    const trailer = document.querySelector("[data-trailer-section]");
+    const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+    return {
+      section: true,
+      heading: section.querySelector("h2")?.textContent?.trim() ?? null,
+      rows,
+      scope: section.querySelector("[data-season-scope]")?.textContent?.trim() ?? null,
+      display: list ? getComputedStyle(list).display : null,
+      castBeforeSeasons: cast ? before(cast, section) : null,
+      seasonsBeforeTrailer: trailer ? before(section, trailer) : null,
+    };
+  });
+}
+
+/** One season page's content, read from what the browser drew. */
+async function seasonPageState(page) {
+  return page.evaluate(() => {
+    const rows = [...document.querySelectorAll("[data-episode]")].map((node) => {
+      const paragraphs = [...node.querySelectorAll("p")];
+      const title = paragraphs[0] ?? null;
+      return {
+        number: node.getAttribute("data-episode"),
+        name: title?.textContent?.trim() ?? "",
+        // The unaired state is a colour, not only an attribute: a class that
+        // never reached the element would pass an attribute-only check.
+        color: title ? getComputedStyle(title).color : null,
+        unaired: node.hasAttribute("data-episode-unaired"),
+        meta: paragraphs[1]?.textContent?.trim() ?? "",
+      };
+    });
+
+    return {
+      heading: document.querySelector("h1")?.textContent?.trim() ?? null,
+      meta: document.querySelector("[data-season-meta]")?.textContent?.trim() ?? null,
+      overview: document.querySelector("[data-season-overview]")?.textContent?.trim() ?? null,
+      backText: document.querySelector("[data-season-back]")?.textContent?.trim() ?? null,
+      backHref: document.querySelector("[data-season-back]")?.getAttribute("href") ?? null,
+      rows,
+      empty: document.querySelector("[data-season-empty]")?.textContent?.trim() ?? null,
+      error: document.querySelector("[data-season-error]")?.textContent?.trim() ?? null,
+      chip: document.querySelectorAll("[data-request-control]").length,
+      stale: document.body.innerText.includes("Showing what we saved earlier"),
+      tryAgain: [...document.querySelectorAll("a")].some((node) => node.textContent?.trim() === "Try again"),
+    };
+  });
 }
 
 /**
@@ -347,8 +424,53 @@ const SEARCH_STUB = {
   ],
 };
 
+/**
+ * Season payloads the stub can answer.
+ *
+ * Only the seasons the capture fetches live here. A season with a cached row
+ * never reaches the stub, which is the point: the counter below is how "a warm
+ * page made no call" becomes an assertion instead of a hope.
+ *
+ * Season 2 of The Chosen is the one the run opens cold, so its payload is the
+ * one that must look like a real answer.
+ */
+const SEASON_STUB = {
+  "85077:2": {
+    name: "Season 2",
+    overview: "The group grows, the opposition notices, and the sermons start to cost something.",
+    episodes: [
+      { episode_number: 1, name: "Thunder", air_date: "2021-04-04", runtime: 55 },
+      { episode_number: 2, name: "I Saw You", air_date: "2021-04-11", runtime: 48 },
+      { episode_number: 3, name: "Matthew 4:24", air_date: "2021-04-18", runtime: 51 },
+      { episode_number: 4, name: "The Perfect Opportunity", air_date: "2021-04-25", runtime: 47 },
+      { episode_number: 5, name: "Spirit", air_date: "2021-05-02", runtime: 52 },
+      { episode_number: 6, name: "Unlawful", air_date: "2021-05-09", runtime: 44 },
+      { episode_number: 7, name: "Reckoning", air_date: "2021-05-16", runtime: 56 },
+      { episode_number: 8, name: "Beyond Mountains", air_date: "2021-05-23", runtime: 61 },
+    ],
+  },
+};
+
+/**
+ * Every TMDB path the stub was asked for.
+ *
+ * The season evidence claims a warm title render makes no call and a season
+ * view makes exactly one, so the stub keeps the receipt. Filtering by path
+ * shape (not by substring) matters: `/3/tv/on_the_air` is a list call, not a
+ * season call, and a loose match would count it.
+ */
+const tmdbRequests = [];
+const seasonRequests = () =>
+  tmdbRequests.filter((path) => /^\/3\/tv\/\d+\/season\/\d+$/.test(path));
+const detailRequests = () => tmdbRequests.filter((path) => /^\/3\/tv\/\d+$/.test(path));
+
+/** Seasons the stub should fail, flipped between navigations by the capture. */
+const failedSeasons = new Set();
+
 const stub = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  tmdbRequests.push(url.pathname);
+
   if (url.pathname === "/3/search/multi") {
     const query = (url.searchParams.get("query") ?? "").trim().toLowerCase();
     // One query is answered with a failure so the error panel is photographed
@@ -364,6 +486,25 @@ const stub = createServer((request, response) => {
         : SEARCH_STUB;
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
+    return;
+  }
+
+  const season = url.pathname.match(/^\/3\/tv\/(\d+)\/season\/(\d+)$/);
+  if (season) {
+    const key = `${season[1]}:${season[2]}`;
+    if (failedSeasons.has(key)) {
+      response.writeHead(500, { "content-type": "application/json" });
+      response.end(JSON.stringify({ status_message: "Internal error." }));
+      return;
+    }
+    const body = SEASON_STUB[key];
+    if (!body) {
+      response.writeHead(404, { "content-type": "application/json" });
+      response.end(JSON.stringify({ status_message: "The resource you requested could not be found." }));
+      return;
+    }
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ...body, season_number: Number(season[2]) }));
     return;
   }
 
@@ -2111,6 +2252,266 @@ try {
   check("the key saved and came back masked to its last four", savedKey);
   seedRows({ dbPath: DB_PATH });
 
+  // ---------------------------------------------------------------------
+  // Lane 3, slice 3 — TV seasons and episodes.
+  //
+  // Three claims carry this slice: the season list costs no call, a season
+  // costs exactly one, and a failure never deletes what is cached. The stub's
+  // request log is what makes the first two assertions instead of hopes.
+  // A credential exists by now, which is what lets an uncached season be
+  // fetched at all.
+  // ---------------------------------------------------------------------
+  await page.setViewportSize({ width: 375, height: 812 });
+  const seasonCallsBefore = seasonRequests().length;
+  const detailCallsBefore = detailRequests().length;
+  await page.goto(`${BASE_URL}/browse/tv/85077`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+
+  const seasonBlock = await seasonSectionState(page);
+  check(
+    "a series page lists its seasons after the cast rail",
+    seasonBlock.section === true &&
+      seasonBlock.heading === "Seasons" &&
+      seasonBlock.castBeforeSeasons === true &&
+      seasonBlock.seasonsBeforeTrailer === true,
+    JSON.stringify({
+      heading: seasonBlock.heading,
+      castBefore: seasonBlock.castBeforeSeasons,
+      beforeTrailer: seasonBlock.seasonsBeforeTrailer,
+    }),
+  );
+  const seasonRows = seasonBlock.rows ?? [];
+  check(
+    "every season row names its season and links to its own page",
+    seasonRows.length === 6 &&
+      seasonRows.every((row) => row.href === `/browse/tv/85077/season/${row.number}`) &&
+      seasonRows[0]?.label === "Season 1" &&
+      seasonRows[0]?.meta === "8 episodes · 2019",
+    seasonRows.map((row) => `${row.label}: ${row.meta}`).join(" / "),
+  );
+  check(
+    "specials sort last and keep their own name",
+    seasonRows[seasonRows.length - 1]?.number === "0" &&
+      seasonRows[seasonRows.length - 1]?.label === "Specials",
+    seasonRows.map((row) => row.label).join(" / "),
+  );
+  check(
+    "the season rows say a request covers the whole series",
+    seasonBlock.scope === "Asking for a series requests every season.",
+    seasonBlock.scope ?? "missing",
+  );
+  check(
+    "a warm series page makes no TMDB call at all",
+    seasonRequests().length === seasonCallsBefore && detailRequests().length === detailCallsBefore,
+    `${seasonRequests().length - seasonCallsBefore} season, ${detailRequests().length - detailCallsBefore} detail`,
+  );
+  await page.locator("[data-season-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-seasons-375-dark.png"),
+  });
+  // The app has never photographed a hover state; this block adds one, so the
+  // affordance is evidence rather than a CSS claim.
+  await page.hover('[data-season-row="1"]');
+  await page.locator("[data-season-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-seasons-hover-375-dark.png"),
+  });
+
+  const tvTitleShots = await captureMatrix(page, "title-tv", "on a series page", "/browse/tv/85077");
+  // The matrix leaves the browser on the last cell: 900 in the light theme.
+  const wideSeasons = await seasonSectionState(page);
+  check(
+    "at 900 a long season list becomes two columns",
+    wideSeasons.display === "grid",
+    wideSeasons.display ?? "none",
+  );
+  await page.locator("[data-season-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-seasons-900-light.png"),
+  });
+  await page.hover('[data-season-row="2"]');
+  await page.locator("[data-season-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-seasons-hover-900-light.png"),
+  });
+
+  // One season is a row, not a heading over a row.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/tv/259909`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+  const singleSeason = await seasonSectionState(page);
+  check(
+    "a one-season series drops the heading and labels its row Episodes",
+    singleSeason.section === true &&
+      singleSeason.heading === null &&
+      singleSeason.rows?.length === 1 &&
+      singleSeason.rows[0]?.label === "Episodes" &&
+      singleSeason.rows[0]?.meta === "10 episodes · 2025",
+    JSON.stringify({ heading: singleSeason.heading, rows: singleSeason.rows }),
+  );
+  await page.locator("[data-season-section]").screenshot({
+    path: join(EVIDENCE_DIR, "title-season-single-375-dark.png"),
+  });
+
+  // A film has no season list at all, whatever the payload says.
+  await page.goto(`${BASE_URL}/browse/movie/438631`, { waitUntil: "networkidle" });
+  check(
+    "a film has no seasons block",
+    (await page.locator("[data-season-section]").count()) === 0,
+    "no section",
+  );
+
+  // An uncached season: exactly one call, and a reload is served from the row.
+  const seasonTwoCalls = () =>
+    seasonRequests().filter((path) => path === "/3/tv/85077/season/2").length;
+  const seasonTwoBefore = seasonTwoCalls();
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/2`, { waitUntil: "networkidle" });
+  const seasonTwoAfter = seasonTwoCalls();
+  check(
+    "the first visit to a season fetches it exactly once",
+    seasonTwoAfter === seasonTwoBefore + 1,
+    `${seasonTwoBefore} → ${seasonTwoAfter}`,
+  );
+  await page.reload({ waitUntil: "networkidle" });
+  check(
+    "a second visit serves the cached season without a call",
+    seasonTwoCalls() === seasonTwoAfter,
+    `${seasonTwoAfter} → ${seasonTwoCalls()}`,
+  );
+
+  // The populated season, read from what the browser drew.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/1`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+  const seasonOne = await seasonPageState(page);
+  check(
+    "a season page names the season, its count and its series",
+    seasonOne.heading === "Season 1" &&
+      seasonOne.meta === "8 episodes · 2019" &&
+      seasonOne.backHref === "/browse/tv/85077" &&
+      (seasonOne.backText ?? "").includes("The Chosen"),
+    JSON.stringify({ heading: seasonOne.heading, meta: seasonOne.meta, back: seasonOne.backText }),
+  );
+  check(
+    "the season page lists every episode in order with its date and runtime",
+    seasonOne.rows.length === 8 &&
+      seasonOne.rows[0]?.number === "1" &&
+      seasonOne.rows[0]?.name === "I Have Called You by Name" &&
+      seasonOne.rows[0]?.meta === "21 Apr 2019 · 54m" &&
+      seasonOne.rows[7]?.number === "8" &&
+      seasonOne.rows[7]?.name === "I Am He",
+    `${seasonOne.rows.length} rows, first “${seasonOne.rows[0]?.name}” ${seasonOne.rows[0]?.meta}`,
+  );
+  check(
+    "the season page carries the season synopsis and no request chip",
+    (seasonOne.overview ?? "").startsWith("A carpenter in Roman-occupied Galilee") &&
+      seasonOne.chip === 0,
+    `overview ${seasonOne.overview ? "present" : "missing"}, chip ${seasonOne.chip}`,
+  );
+
+  const seasonShots = await captureMatrix(page, "season", "on a season page", "/browse/tv/85077/season/1");
+
+  // An empty season says so; it does not render an empty list.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/0`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const emptySeason = await seasonPageState(page);
+  check(
+    "an empty season says so instead of rendering an empty list",
+    emptySeason.rows.length === 0 &&
+      emptySeason.empty === "TMDB lists no episodes for this season yet." &&
+      emptySeason.heading === "Specials",
+    JSON.stringify({ rows: emptySeason.rows.length, empty: emptySeason.empty, heading: emptySeason.heading }),
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "season-empty-375-dark.png"), fullPage: true });
+
+  // Unaired episodes keep their date and lose their emphasis.
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/5`, { waitUntil: "networkidle" });
+  const airing = await seasonPageState(page);
+  const aired = airing.rows.find((row) => !row.unaired);
+  const future = airing.rows.filter((row) => row.unaired);
+  check(
+    "unaired episodes keep their date and are muted",
+    airing.rows.length === 8 &&
+      future.length === 2 &&
+      aired !== undefined &&
+      future.every((row) => row.color !== aired.color && row.meta.length > 0),
+    `${future.length} unaired of ${airing.rows.length}; “${future[0]?.meta}”`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "season-unaired-375-dark.png"), fullPage: true });
+
+  // Nothing cached and TMDB down: a retry, not a blank page.
+  failedSeasons.add("85077:3");
+  const coldFail = await page.goto(`${BASE_URL}/browse/tv/85077/season/3`, { waitUntil: "networkidle" });
+  const coldState = await seasonPageState(page);
+  check(
+    "a season that fails with nothing cached offers a retry",
+    coldFail?.status() === 200 && coldState.error !== null && coldState.tryAgain,
+    `status ${coldFail?.status()}, error ${coldState.error ? "shown" : "missing"}, retry ${coldState.tryAgain}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "season-error-375-dark.png"), fullPage: true });
+
+  // Something cached and TMDB down: the list survives, and says it is old.
+  // The seeded row is fresh, so it has to be aged past the 6-hour TTL first —
+  // otherwise `getSeason` serves it without asking and there is no failure to
+  // survive.
+  const seasonOneFixture = SEASON_FIXTURES.find(
+    (row) => row.tmdbId === 85077 && row.season.seasonNumber === 1,
+  );
+  seedSeasons({
+    dbPath: DB_PATH,
+    rows: [seasonOneFixture],
+    fetchedAt: new Date(Date.now() - 7 * 60 * 60 * 1000),
+  });
+  failedSeasons.add("85077:1");
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/1`, { waitUntil: "networkidle" });
+  const staleSeason = await seasonPageState(page);
+  check(
+    "a failed refresh keeps the cached episodes and says they are old",
+    staleSeason.stale && staleSeason.rows.length === 8,
+    `stale ${staleSeason.stale}, ${staleSeason.rows.length} rows`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "season-stale-375-dark.png"), fullPage: true });
+  failedSeasons.delete("85077:1");
+  failedSeasons.delete("85077:3");
+
+  // A season URL is refused before it can become a fetch or a cache row.
+  const seasonCallsBeforeBad = seasonRequests().length;
+  const filmSeason = await page.goto(`${BASE_URL}/browse/movie/85077/season/1`, { waitUntil: "networkidle" });
+  const unlistedSeason = await page.goto(`${BASE_URL}/browse/tv/85077/season/9`, { waitUntil: "networkidle" });
+  const badSeason = await page.goto(`${BASE_URL}/browse/tv/85077/season/abc`, { waitUntil: "networkidle" });
+  check(
+    "a film, an unlisted season and a non-numeric season are all 404s",
+    filmSeason?.status() === 404 && unlistedSeason?.status() === 404 && badSeason?.status() === 404,
+    `${filmSeason?.status()} / ${unlistedSeason?.status()} / ${badSeason?.status()}`,
+  );
+  check(
+    "a rejected season URL never reaches TMDB",
+    seasonRequests().length === seasonCallsBeforeBad,
+    `${seasonRequests().length - seasonCallsBeforeBad} calls`,
+  );
+
+  // The cast rail shrank in this slice; the arrows and the overflow still hold.
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(`${BASE_URL}/browse/movie/634649`, { waitUntil: "networkidle" });
+  await settleImages(page);
+  const shrunkCast = await castState(page);
+  check(
+    "the shrunk cast rail still overflows at 900 with six 4:5 boxes",
+    shrunkCast.cards === 6 &&
+      shrunkCast.rail !== null &&
+      shrunkCast.rail.scrollWidth > shrunkCast.rail.clientWidth &&
+      shrunkCast.aspects.every((aspect) => aspect !== null && Math.abs(aspect - 4 / 5) < 0.01),
+    `${shrunkCast.rail?.scrollWidth} > ${shrunkCast.rail?.clientWidth}`,
+  );
+
   // One rail that reached no endpoint while its siblings did: the state rails
   // add, and the one a heading alone would have hidden. A credential exists by
   // now, so the dropped row snapshot sends the read upstream — to the stub,
@@ -2367,6 +2768,11 @@ try {
       title: "A title asking for it (`/browse/movie/624860`)",
       stops: await keyboardPass(page, "/browse/movie/624860"),
     },
+    { title: "A series (`/browse/tv/85077`)", stops: await keyboardPass(page, "/browse/tv/85077") },
+    {
+      title: "A season (`/browse/tv/85077/season/1`)",
+      stops: await keyboardPass(page, "/browse/tv/85077/season/1"),
+    },
     { title: "The request list (`/requests`)", stops: requestsStops },
     { title: "The request list, empty (`/requests`)", stops: emptyStops },
     { title: "The request defaults form (`/requests`)", stops: setupStops },
@@ -2400,6 +2806,36 @@ try {
       parseFloat(castStop.outlineWidth) > 0 &&
       trailerLabels.every((label) => trailerStops.some((stop) => stop.label === label)),
     `cast ${castStop ? "reached" : "missing"} · summaries ${trailerStops.map((stop) => stop.label).join(" / ")}`,
+  );
+
+  // The seasons block is part of the tab order, not a block you can only read:
+  // every row is a link with its own stop, and the series page's pass has to
+  // reach all six of them (five seasons plus Specials).
+  const seriesStops = keyboard.find((section) => section.title.startsWith("A series (`"))?.stops ?? [];
+  const seasonRowStops = seriesStops.filter((stop) => stop.dataSeason !== null);
+  check(
+    "the series keyboard pass reaches all six season rows",
+    seasonRowStops.length === 6 &&
+      seasonRowStops.every((stop) => stop.outlineStyle !== "none" && parseFloat(stop.outlineWidth) > 0),
+    `${seasonRowStops.length} rows: ${seasonRowStops.map((stop) => stop.dataSeason).join(" / ")}`,
+  );
+
+  // The season page's only way back is the link naming the series, so it has to
+  // be a stop with a ring rather than a styled word.
+  const seasonPageStops =
+    keyboard.find((section) => section.title.startsWith("A season (`"))?.stops ?? [];
+  const backStop = seasonPageStops.find((stop) => stop.dataSeasonBack === true);
+  // "First" means first *in the page*, not first after the browser's own chrome:
+  // the back link sits below the header, so header controls legitimately come
+  // before it. Comparing the first `main` stop is the claim the spec makes.
+  const firstMainStop = seasonPageStops.find((stop) => stop.inMain === true);
+  check(
+    "the season page's back link is the first content stop, with a ring",
+    backStop !== undefined &&
+      backStop === firstMainStop &&
+      backStop.outlineStyle !== "none" &&
+      parseFloat(backStop.outlineWidth) > 0,
+    backStop ? `${backStop.tag}:${backStop.label}` : "missing",
   );
 
   // A pass that hits the cap stops early and reports a clean half-page. Three
@@ -2530,6 +2966,15 @@ try {
       "- `title-trailer-second-375-dark.png` (the second player open, the first closed)",
       "- `title-trailer-single-375-dark.png` (a title with one video)",
       "- `title-no-trailer-375-dark.png` (a title with no playable video)",
+      ...tvTitleShots.map((name) => `- \`${name}\` (a series page, with its season list)`),
+      "- `title-seasons-375-dark.png`, `title-seasons-hover-375-dark.png` (the season list close up, and a hovered row)",
+      "- `title-seasons-900-light.png`, `title-seasons-hover-900-light.png` (the two-column season list at 900)",
+      "- `title-season-single-375-dark.png` (a one-season series: one row, no heading)",
+      ...seasonShots.map((name) => `- \`${name}\` (a season page)`),
+      "- `season-empty-375-dark.png` (a season TMDB has no episodes for)",
+      "- `season-unaired-375-dark.png` (a season with unaired episodes, muted)",
+      "- `season-error-375-dark.png` (TMDB down, nothing cached)",
+      "- `season-stale-375-dark.png` (TMDB down, cached episodes kept)",
       ...askShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
       ...stateShots.map(
         (name) => `- \`${name}\` (a title page, ${name.replace(/^title-/, "").replace(/-\d+-\w+\.png$/, "")} chip)`,

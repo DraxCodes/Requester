@@ -142,8 +142,52 @@ export const SHELF_FIXTURES = [
   // view's popular rail has to lose them when the filter switches to Films, and
   // an all-film fixture set would photograph as the same rail twice.
   { tmdbId: 2190, mediaType: "tv", title: "South Park", year: 1997, posterPath: "/k7n2EVge7G77eMr3brztRGG1fFU.jpg" },
-  { tmdbId: 259909, mediaType: "tv", title: "Dexter: Resurrection", year: 2025, posterPath: "/o2Oyi3boT100bY5kCP4MBiTeetO.jpg" },
-  { tmdbId: 85077, mediaType: "tv", title: "The Chosen", year: 2019, posterPath: "/nr0r7YTn1l84KLG1iCSO5ofHTvO.jpg" },
+  {
+    tmdbId: 259909,
+    mediaType: "tv",
+    title: "Dexter: Resurrection",
+    year: 2025,
+    posterPath: "/o2Oyi3boT100bY5kCP4MBiTeetO.jpg",
+    // The single-season shape: one row, labelled "Episodes", no heading.
+    seasonCount: 1,
+    episodeCount: 10,
+    genres: ["Drama", "Crime"],
+    seasons: [{ number: 1, name: "Season 1", episodeCount: 10, airYear: 2025 }],
+  },
+  {
+    tmdbId: 85077,
+    mediaType: "tv",
+    title: "The Chosen",
+    year: 2019,
+    posterPath: "/nr0r7YTn1l84KLG1iCSO5ofHTvO.jpg",
+    // The season evidence opens this page. The list is written in display
+    // order — specials last — because a cached payload bypasses the parser:
+    // TMDB's own order is fixed at parse time, and the seed is the payload.
+    //
+    // The cast carries no profile paths on purpose: the verify database never
+    // fetched these people, so the initials fallback is the honest state and it
+    // still proves the cast rail sits above the seasons block.
+    seasonCount: 5,
+    episodeCount: 40,
+    genres: ["Drama", "Family"],
+    cast: [
+      { name: "Jonathan Roumie", character: "Jesus" },
+      { name: "Elizabeth Tabish", character: "Mary Magdalene" },
+      { name: "Shahar Isaac", character: "Simon Peter" },
+    ],
+    seasons: [
+      { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 },
+      { number: 2, name: "Season 2", episodeCount: 8, airYear: 2021 },
+      { number: 3, name: "Season 3", episodeCount: 8, airYear: 2022 },
+      { number: 4, name: "Season 4", episodeCount: 8, airYear: 2024 },
+      { number: 5, name: "Season 5", episodeCount: 8, airYear: 2026 },
+      // Season 0 is reference, not season one, so it sorts last.
+      { number: 0, name: "Specials", episodeCount: 0, airYear: 2020 },
+    ],
+    // One playable video, so the trailer section exists: "seasons come before
+    // the trailer" is a claim about DOM order and needs a page that has both.
+    trailers: [{ key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" }],
+  },
   { tmdbId: 37854, mediaType: "tv", title: "One Piece", year: 1999, posterPath: "/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg" },
 ].map((title) => ({
   overview: "",
@@ -222,6 +266,74 @@ export const SERIES_ON_AIR_FIXTURES = [
   { tmdbId: 254630, title: "12 12 12", year: 2026, posterPath: "/8q6BvFQuKM1Rud4E9NQDaMGy9EL.jpg" },
 ].map((title) => ({ ...title, mediaType: "tv", overview: "", backdropPath: null, voteAverage: null }));
 
+/**
+ * Season payloads, for the season page's evidence.
+ *
+ * These are what `/tv/{id}/season/{n}` returns, already parsed into the app's
+ * own shape — the seed writes cached payloads, so nothing re-parses them. Three
+ * are cached here because their states are photographed: an empty season
+ * (specials), a populated one, and a currently-airing one with unaired
+ * episodes. Seasons 2 and 3 are deliberately **not** cached: the first proves
+ * the one-call fetch path, the second the cold failure.
+ *
+ * The air dates are relative to the run so "unaired" cannot expire: a fixture
+ * dated next week is still next week in two years.
+ */
+const DAY_MS = 24 * 60 * 60 * 1000;
+function daysFromNow(offset) {
+  return new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
+}
+
+export const SEASON_FIXTURES = [
+  {
+    tmdbId: 85077,
+    season: {
+      seasonNumber: 0,
+      name: "Specials",
+      overview: "Round tables, readings and behind-the-scenes specials.",
+      episodes: [],
+    },
+  },
+  {
+    tmdbId: 85077,
+    season: {
+      seasonNumber: 1,
+      name: "Season 1",
+      overview:
+        "A carpenter in Roman-occupied Galilee gathers a handful of ordinary people, and nothing about them stays ordinary.",
+      episodes: [
+        { number: 1, name: "I Have Called You by Name", airDate: "2019-04-21", runtimeMinutes: 54 },
+        { number: 2, name: "Shabbat", airDate: "2019-04-21", runtimeMinutes: 42 },
+        { number: 3, name: "Jesus Loves the Little Children", airDate: "2019-04-21", runtimeMinutes: 50 },
+        { number: 4, name: "The Rock on Which It Is Built", airDate: "2019-04-21", runtimeMinutes: 49 },
+        { number: 5, name: "The Wedding Gift", airDate: "2019-04-21", runtimeMinutes: 47 },
+        { number: 6, name: "Indescribable Compassion", airDate: "2019-04-21", runtimeMinutes: 53 },
+        { number: 7, name: "Invitations", airDate: "2019-04-21", runtimeMinutes: 51 },
+        { number: 8, name: "I Am He", airDate: "2019-04-21", runtimeMinutes: 56 },
+      ],
+    },
+  },
+  {
+    tmdbId: 85077,
+    season: {
+      seasonNumber: 5,
+      name: "Season 5",
+      overview: "The road to Jerusalem, and the week that changes everything.",
+      episodes: [
+        { number: 1, name: "The Entry", airDate: daysFromNow(-35), runtimeMinutes: 52 },
+        { number: 2, name: "The Temple", airDate: daysFromNow(-28), runtimeMinutes: 49 },
+        { number: 3, name: "The Anointing", airDate: daysFromNow(-21), runtimeMinutes: 51 },
+        { number: 4, name: "The Table", airDate: daysFromNow(-14), runtimeMinutes: 55 },
+        { number: 5, name: "The Garden", airDate: daysFromNow(-7), runtimeMinutes: 48 },
+        { number: 6, name: "The Trial", airDate: daysFromNow(0), runtimeMinutes: 58 },
+        // Next week and the week after: the muted, dated future the list keeps.
+        { number: 7, name: "The Road", airDate: daysFromNow(7), runtimeMinutes: null },
+        { number: 8, name: "The Morning", airDate: daysFromNow(14), runtimeMinutes: null },
+      ],
+    },
+  },
+];
+
 /** Writes one row's snapshot and its titles in one transaction. */
 function writeRow({ dbPath, rowId, titles, fetchedAt }) {
   const sqlite = new Database(dbPath);
@@ -258,6 +370,36 @@ export function seedShelf({ dbPath = DB_PATH, titles = SHELF_FIXTURES, fetchedAt
 }
 
 /**
+ * Cached season payloads, written the way `writeSeason` writes them.
+ *
+ * Only the seasons whose states are photographed are here. Seasons 2 and 3 of
+ * the fixture series deliberately have no row: the first proves the one-call
+ * fetch path, the second the cold failure. Re-seeding therefore must not
+ * create them — it upserts these three and leaves everything else alone.
+ */
+export function seedSeasons({ dbPath = DB_PATH, rows = SEASON_FIXTURES, fetchedAt = new Date() } = {}) {
+  const sqlite = new Database(dbPath);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("busy_timeout = 5000");
+
+  const seconds = Math.floor(fetchedAt.getTime() / 1000);
+  const upsert = sqlite.prepare(
+    `insert into season_cache (tmdb_id, media_type, season_number, payload, fetched_at)
+     values (?, 'tv', ?, ?, ?)
+     on conflict (tmdb_id, media_type, season_number) do update set payload = excluded.payload, fetched_at = excluded.fetched_at`,
+  );
+
+  sqlite.transaction(() => {
+    for (const row of rows) {
+      upsert.run(row.tmdbId, row.season.seasonNumber, JSON.stringify(row.season), seconds);
+    }
+  })();
+
+  sqlite.close();
+  return { seasons: rows.length };
+}
+
+/**
  * Every browse row, for the `/browse` evidence.
  *
  * The row ids are the literals `src/server/metadata/tmdb.ts` writes in TS (the
@@ -266,10 +408,12 @@ export function seedShelf({ dbPath = DB_PATH, titles = SHELF_FIXTURES, fetchedAt
  */
 export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
   const counts = {
-    "trending-week": writeRow({ dbPath, rowId: "trending-week", titles: SHELF_FIXTURES, fetchedAt }),
-    // The two filtered editions of the popular rail. Without them the Films and
-    // Series views would ask TMDB through the capture's stub, fail, and show a
-    // rail whose note is the only thing the evidence proved.
+    // The filtered editions first. `TRENDING_MOVIE_FIXTURES` and
+    // `TRENDING_TV_FIXTURES` are the card half of `SHELF_FIXTURES` and share
+    // their tmdb ids, so writing the full set last is what leaves the rich TV
+    // details (cast, seasons) in `media_cache`. The other way round, "popular
+    // series" overwrote The Chosen with a card and the title page had no season
+    // list to show.
     "trending-movie-week": writeRow({
       dbPath,
       rowId: "trending-movie-week",
@@ -284,7 +428,13 @@ export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
     }),
     "films-upcoming": writeRow({ dbPath, rowId: "films-upcoming", titles: FILMS_UPCOMING_FIXTURES, fetchedAt }),
     "series-on-air": writeRow({ dbPath, rowId: "series-on-air", titles: SERIES_ON_AIR_FIXTURES, fetchedAt }),
+    "trending-week": writeRow({ dbPath, rowId: "trending-week", titles: SHELF_FIXTURES, fetchedAt }),
   };
+
+  // The season rows ride every re-seed: the title page's season list and the
+  // three photographed season states must exist together, or a re-seed after a
+  // settings save would leave the season page with nothing to open.
+  seedSeasons({ dbPath, fetchedAt });
 
   return { rows: Object.keys(counts).length, titles: Object.values(counts).reduce((total, n) => total + n, 0) };
 }

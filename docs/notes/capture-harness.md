@@ -123,6 +123,25 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - **Saving a key scrolls the page** (Playwright clicks a low button), so the sticky header
   lands mid-image on the next full-page shot. Scroll to the top before every
   `page.screenshot({ fullPage: true })`, not just the first.
+- **A card fixture written after a detail fixture erases the detail.** `TRENDING_TV_FIXTURES`
+  (the Series cut) and `SHELF_FIXTURES` share tmdb ids, so whichever row is written last owns
+  the `media_cache` payload. When `seedRows()` wrote `trending-week` first, the Series cut
+  overwrote The Chosen with a card: the title page had no cast and no seasons, and it looked
+  like the app had dropped the block. Write the filtered editions first and `trending-week`
+  last (the seed has a comment saying so), and assert something only the detail payload can
+  produce — a season row — rather than the page merely rendering.
+- **A seeded season is fresh, so a "TMDB is down" assertion never reaches the failure.**
+  `seedSeasons()` stamps rows with `new Date()`, and `getSeason` serves a fresh row without a
+  call; adding the season to the stub's `failedSeasons` set then changes nothing and the stale
+  sentence never appears. Age the row past `SEASON_TTL_MS` with
+  `seedSeasons({ rows: [fixture], fetchedAt: new Date(Date.now() - 7 * 60 * 60 * 1000) })`
+  before the navigation, then fail the fetch.
+- **The season stub counts calls, so a warm page is provable, not assumed.** The stub answers
+  `/3/tv/{id}/season/{n}` and appends every request to `seasonRequests()`; the detail calls are
+  logged separately in `detailRequests()`. That is what turns "the title page costs no call"
+  and "the first season view costs exactly one" into assertions. The stub does **not** answer
+  title-detail endpoints, so a warm title that decides to refetch 404s into "showing what we
+  had" — which is why the seed must leave a real detail payload.
 - **Waiting for a role instead of for the action races the server action.** An idle `/settings`
   has no `[role="status"], [role="alert"]` node at all (measured), and the save sentence appears
   about 125 ms after the click — but a transient empty node can be matched first. Then the run
@@ -189,7 +208,13 @@ the ones that worked), `title-{375,900}-{dark,light}.png`
 `title-trailers-{375-dark,900-light}.png` (the cast rail, the initials fallback, the
 rail's arrows and their focus ring, and the closed trailer list close up), `title-trailer-open-{375-dark,900-light}.png`,
 `title-trailer-second-375-dark.png`, `title-trailer-single-375-dark.png` and
-`title-no-trailer-375-dark.png` (the player states), `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
+`title-no-trailer-375-dark.png` (the player states), `title-tv-{375,900}-{dark,light}.png`
+(a series page with its season list), `title-seasons-{375-dark,900-light}.png` and
+`title-seasons-hover-{375-dark,900-light}.png` (the season list close up and a hovered row),
+`title-season-single-375-dark.png` (a one-season series), `season-{375,900}-{dark,light}.png`
+(a season page), `season-empty-375-dark.png`, `season-unaired-375-dark.png`,
+`season-error-375-dark.png` and `season-stale-375-dark.png` (the season states),
+`search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
 (zero matches, catalogue search),
 `settings-{375,900}-{dark,light}.png`, `settings-test-375-dark.png` (the connection
 result), `settings-saved-{375-dark,900-light}.png` (a key saved and masked),
