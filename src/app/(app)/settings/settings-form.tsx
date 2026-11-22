@@ -22,6 +22,16 @@ export type TmdbFormValue = {
   source: "settings" | "environment" | null;
 };
 
+/**
+ * The one-line answer to "did this ever work?" — already worded on the server so
+ * the client cannot turn a past check into a present claim.
+ */
+export type ArrCheckValue = {
+  line: string | null;
+  /** A persisted failure gets the danger tone, or it reads like a neutral label. */
+  failed: boolean;
+};
+
 const initial: SettingsState = null;
 
 function Feedback({ state }: { state: SettingsState }) {
@@ -48,7 +58,7 @@ function TmdbCard({ tmdb }: { tmdb: TmdbFormValue }) {
 
   return (
     <Card>
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">TMDB</h2>
+      <h3 className="text-lg font-semibold tracking-tight text-foreground">TMDB</h3>
       <p className="mt-1 text-sm leading-relaxed text-muted">
         The shelf’s source. A v4 read access token and a v3 API key both work; we detect which one you
         pasted.
@@ -103,9 +113,11 @@ function TmdbCard({ tmdb }: { tmdb: TmdbFormValue }) {
 function IntegrationCard({
   type,
   integration,
+  check,
 }: {
   type: IntegrationType;
   integration: IntegrationFormValue;
+  check: ArrCheckValue;
 }) {
   const [state, action, pending] = useActionState(saveArr, initial);
   const [secret, setSecret] = useState("");
@@ -120,7 +132,7 @@ function IntegrationCard({
 
   return (
     <Card>
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">{name}</h2>
+      <h3 className="text-lg font-semibold tracking-tight text-foreground">{name}</h3>
       <p className="mt-1 text-sm leading-relaxed text-muted">
         Where {name} lives on your network, and the API key from {name} → Settings → General.
       </p>
@@ -134,6 +146,9 @@ function IntegrationCard({
           <span className="text-muted">not set</span>
         )}
       </p>
+      {check.line ? (
+        <p className={`mt-1 text-sm ${check.failed ? "text-danger" : "text-muted"}`}>{check.line}</p>
+      ) : null}
       {integration && !integration.readable ? (
         <p className="mt-1 text-sm text-danger">
           This key can’t be read with the current ENCRYPTION_KEY. Paste it again to replace it.
@@ -213,16 +228,20 @@ export function SettingsForm({
   tmdb,
   radarr,
   sonarr,
+  radarrCheck,
+  sonarrCheck,
 }: {
   tmdb: TmdbFormValue;
   radarr: IntegrationFormValue;
   sonarr: IntegrationFormValue;
+  radarrCheck: ArrCheckValue;
+  sonarrCheck: ArrCheckValue;
 }) {
   return (
-    <div className="mt-8 space-y-6">
+    <div className="mt-5 space-y-6">
       <TmdbCard tmdb={tmdb} />
-      <IntegrationCard type="radarr" integration={radarr} />
-      <IntegrationCard type="sonarr" integration={sonarr} />
+      <IntegrationCard type="radarr" integration={radarr} check={radarrCheck} />
+      <IntegrationCard type="sonarr" integration={sonarr} check={sonarrCheck} />
     </div>
   );
 }

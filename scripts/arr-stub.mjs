@@ -112,6 +112,13 @@ export async function startArrStub({
     // message, and the capture checks that it travelled as a header.
     calls.push(`${request.method} ${path}${url.search}`);
 
+    // The settings "Test connection" reads this endpoint. It answers before the
+    // kind branches because both apps expose the same shape.
+    if (request.method === "GET" && path === "/api/v3/system/status") {
+      json(response, 200, { appName: kind === "radarr" ? "Radarr" : "Sonarr", version: "5.2.6" });
+      return;
+    }
+
     if (request.method === "GET" && path === "/api/v3/qualityprofile") {
       json(response, 200, profiles);
       return;

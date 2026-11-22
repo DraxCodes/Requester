@@ -10,7 +10,18 @@ import { normalizeArrBaseUrl } from "./url";
  * which one it is. The API key never appears in a message.
  */
 
-export type ConnectionResult = { ok: boolean; message: string };
+export type ConnectionResult = {
+  ok: boolean;
+  message: string;
+  /** The version the app named, when it answered successfully. */
+  version?: string | null;
+  /**
+   * Whether a request actually left the process. False for a bad URL or a key
+   * that could not be read, so a caller cannot record "failed" for a check that
+   * never ran.
+   */
+  attempted: boolean;
+};
 
 export type ConnectionTestInput = {
   type: IntegrationType;
@@ -29,10 +40,12 @@ export async function testIntegration(
   const name = integrationLabel(type);
 
   const url = normalizeArrBaseUrl(input.baseUrl);
-  if (!url.ok) return { ok: false, message: url.error };
+  if (!url.ok) return { ok: false, message: url.error, attempted: false };
 
   const secret = input.secret?.trim() || readIntegrationSecret(type);
-  if (!secret) return { ok: false, message: `Paste the ${name} API key first, then test again.` };
+  if (!secret) {
+    return { ok: false, message: `Paste the ${name} API key first, then test again.`, attempted: false };
+  }
 
   let response: Response;
   try {
@@ -45,25 +58,46 @@ export async function testIntegration(
   } catch (error) {
     const reason = error instanceof Error ? error.name : "";
     if (reason === "TimeoutError" || reason === "AbortError") {
-      return { ok: false, message: `${name} did not answer within ${TIMEOUT_MS / 1000} seconds. Is it running and reachable from this container?` };
+      return {
+        ok: false,
+        message: `${name} did not answer within ${TIMEOUT_MS / 1000} seconds. Is it running and reachable from this container?`,
+        attempted: true,
+      };
     }
-    return { ok: false, message: `Couldn't reach that address. Is ${name} running and on the same network?` };
+    return {
+      ok: false,
+      message: `Couldn't reach that address. Is ${name} running and on the same network?`,
+      attempted: true,
+    };
   }
 
   if (response.ok) {
     const body = (await response.json().catch(() => null)) as { version?: unknown } | null;
-    const version = typeof body?.version === "string" ? ` (v${body.version})` : "";
-    return { ok: true, message: `${name} answered${version}. The API key works.` };
+    const version = typeof body?.version === "string" ? body.version : null;
+    const named = version ? ` (v${version})` : "";
+    return { ok: true, message: `${name} answered${named}. The API key works.`, version, attempted: true };
   }
 
   if (response.status === 401 || response.status === 403) {
-    return { ok: false, message: `${name} rejected that API key. Copy it again from ${name} → Settings → General.` };
+    return {
+      ok: false,
+      message: `${name} rejected that API key. Copy it again from ${name} → Settings → General.`,
+      attempted: true,
+    };
   }
   if (response.status === 404) {
-    return { ok: false, message: `That address answered, but not with a ${name} API. Check the URL and port.` };
+    return {
+      ok: false,
+      message: `That address answered, but not with a ${name} API. Check the URL and port.`,
+      attempted: true,
+    };
   }
   if (response.status >= 500) {
-    return { ok: false, message: `${name} answered with a server error (${response.status}). Check its logs.` };
+    return {
+      ok: false,
+      message: `${name} answered with a server error (${response.status}). Check its logs.`,
+      attempted: true,
+    };
   }
-  return { ok: false, message: `${name} answered with status ${response.status}.` };
+  return { ok: false, message: `${name} answered with status ${response.status}.`, attempted: true };
 }

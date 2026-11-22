@@ -4,6 +4,7 @@ import { decryptSecret, encryptSecret, maskSecret } from "@/server/crypto";
 import { getDb } from "@/server/db";
 import { integration } from "@/server/db/schema";
 import { integrationLabel, type IntegrationType } from "@/lib/integration";
+import { clearCheckStamp } from "./checks";
 import { normalizeArrBaseUrl } from "./url";
 
 export type { IntegrationType };
@@ -129,5 +130,8 @@ export function saveIntegration(input: SaveIntegrationInput): SaveIntegrationRes
     return { ok: false, error: "Could not save the integration. Check the container logs." };
   }
 
+  // The old test result described the row that just changed. Clear it here, in
+  // the only writer of that row, so no caller can forget to.
+  clearCheckStamp(type);
   return { ok: true };
 }

@@ -4,14 +4,20 @@ import { getDb, getSqlite } from "@/server/db";
 import { appSetting, integration, mediaCache, shelf } from "@/server/db/schema";
 import { getRow } from "@/server/metadata";
 import {
+  checkLine,
+  clearCheckStamp,
   detectCredentialShape,
   getTmdbCredentialSummary,
   listIntegrations,
+  readCheckStamp,
   readIntegrationSecret,
   readTmdbCredential,
+  relativeTime,
   saveIntegration,
   saveTmdbCredential,
   testIntegration,
+  testUsedStoredRow,
+  writeCheckStamp,
 } from "@/server/settings";
 
 /**
@@ -153,6 +159,7 @@ describe("the connection test", () => {
     const result = await testIntegration(input, fetchMock);
 
     expect(result.ok).toBe(true);
+    expect(result.attempted).toBe(true);
     expect(result.message).toBe("Radarr answered (v5.2.6). The API key works.");
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://radarr:7878/api/v3/system/status");
@@ -177,6 +184,7 @@ describe("the connection test", () => {
     const unreachable = await testIntegration(input, vi.fn().mockRejectedValue(new TypeError("fetch failed")));
     expect(unreachable.message).toContain("Couldn't reach");
     expect(unreachable.message).not.toContain(ARR_KEY);
+    expect([rejected.attempted, wrongPort.attempted, unreachable.attempted]).toEqual([true, true, true]);
   });
 
   it("asks for a key before it tries", async () => {
@@ -187,7 +195,83 @@ describe("the connection test", () => {
     );
     expect(result.ok).toBe(false);
     expect(result.message).toContain("Paste the Sonarr API key first");
+    expect(result.attempted).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not claim an attempt for an address it refused", async () => {
+    const fetchMock = vi.fn();
+    const result = await testIntegration(
+      { type: "radarr", baseUrl: "ftp://radarr", secret: ARR_KEY },
+      fetchMock,
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.attempted).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("the connection-check stamp", () => {
+  const at = Date.UTC(2026, 10, 19, 12, 0, 0);
+
+  it("writes a past-tense line, with the version when one answered", () => {
+    writeCheckStamp("radarr", { ok: true, version: "5.2.6" }, at);
+    expect(readCheckStamp("radarr")).toEqual({ ok: true, version: "5.2.6", at });
+
+    expect(checkLine(readCheckStamp("radarr"), true, at + 4 * 60_000)).toBe(
+      "Last check passed · v5.2.6 · 4 minutes ago",
+    );
+  });
+
+  it("keeps a failure to the fact and the time, never a present claim", () => {
+    writeCheckStamp("sonarr", { ok: false, version: "ignored" }, at);
+    expect(checkLine(readCheckStamp("sonarr"), true, at + 2 * 3_600_000)).toBe(
+      "Last check failed · 2 hours ago",
+    );
+  });
+
+  it("distinguishes untested, unconfigured and stamped", () => {
+    expect(checkLine(null, false, at)).toBeNull();
+    expect(checkLine(null, true, at)).toBe("Not tested yet");
+  });
+
+  it("formats relative time at its boundaries", () => {
+    expect(relativeTime(at, at + 59_000)).toBe("just now");
+    expect(relativeTime(at, at + 61_000)).toBe("1 minute ago");
+    expect(relativeTime(at, at + 3_600_000)).toBe("1 hour ago");
+    expect(relativeTime(at, at + 2 * 86_400_000)).toBe("2 days ago");
+  });
+
+  it("is cleared by the save that replaces the row it described", () => {
+    saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr:7878", secret: ARR_KEY });
+    writeCheckStamp("radarr", { ok: true, version: "5.2.6" }, at);
+    expect(readCheckStamp("radarr")).not.toBeNull();
+
+    saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr:7878", secret: "new-key-1234567890" });
+    expect(readCheckStamp("radarr")).toBeNull();
+
+    clearCheckStamp("radarr");
+  });
+
+  it("stamps only a test that used the stored row", () => {
+    const storedBaseUrl = "http://radarr:7878";
+
+    expect(testUsedStoredRow({ secret: "", baseUrl: "http://radarr:7878/", storedBaseUrl })).toBe(true);
+    // A typed key is a rehearsal, even against the saved address.
+    expect(testUsedStoredRow({ secret: "typed", baseUrl: storedBaseUrl, storedBaseUrl })).toBe(false);
+    // A typed address is a rehearsal, even with a blank key.
+    expect(testUsedStoredRow({ secret: "", baseUrl: "http://other:7878", storedBaseUrl })).toBe(false);
+    expect(testUsedStoredRow({ secret: "", baseUrl: storedBaseUrl, storedBaseUrl: null })).toBe(false);
+  });
+
+  it("ignores a malformed row instead of failing the page", () => {
+    getDb()
+      .insert(appSetting)
+      .values({ key: "arr.check.radarr", value: "not json", updatedAt: new Date() })
+      .run();
+    expect(readCheckStamp("radarr")).toBeNull();
+    expect(checkLine(readCheckStamp("radarr"), true, at)).toBe("Not tested yet");
   });
 });
 

@@ -211,6 +211,22 @@ async function chipState(page) {
   });
 }
 
+/**
+ * Wait for an action's own sentence, not merely for a `role` to exist.
+ *
+ * A settings form that already shows an old message satisfies a bare
+ * `p[role="status"]` wait before the new action has run, and the reload that
+ * follows then races the write. Waiting for the sentence the new action is
+ * about to render is the only signal that it finished.
+ */
+async function waitForText(page, selector, text, timeout = 20_000) {
+  return page.waitForFunction(
+    ({ selector, text }) => (document.querySelector(selector)?.textContent ?? "").includes(text),
+    { selector, text },
+    { timeout },
+  );
+}
+
 async function waitForChip(page, label, timeout = 15_000) {
   return page
     .waitForFunction(
@@ -1642,7 +1658,7 @@ try {
     busyButtons.map((button) => `${button.label}${button.disabled ? " (disabled)" : ""}`).join(" / "),
   );
 
-  await page.waitForSelector('form:has(#radarr-url) p[role="alert"]', { timeout: 20_000 });
+  await waitForText(page, 'form:has(#radarr-url) p[role="alert"]', "Couldn't reach");
   await page.unroute(settingsAction);
   const connectionMessage = (await page.textContent('form:has(#radarr-url) p[role="alert"]'))?.trim() ?? "";
   check(
@@ -1655,6 +1671,10 @@ try {
     connectionMessage.length > 0 && !connectionMessage.includes("••••"),
     connectionMessage,
   );
+  // The stamp is asserted where it can actually fail: after Radarr is saved, a
+// typed (unsaved) key must still leave "Not tested yet". Asserting it here would
+// pass because no row exists yet, not because of the rehearsal rule.
+
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(150);
   await page.screenshot({ path: join(EVIDENCE_DIR, "settings-test-375-dark.png"), fullPage: true });
@@ -1674,6 +1694,162 @@ try {
     "the wordmark links home and Settings marks the current page",
     nav.brand === "Requester" && nav.settingsCurrent === "page",
     JSON.stringify(nav),
+  );
+
+  // ---- Accounts: the panel the /setup copy promises ------------------------
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+
+  const selfRow = await page.evaluate(() => {
+    const row = document.querySelector('[data-account-self="true"]');
+    return {
+      text: row?.textContent ?? "",
+      selects: row?.querySelectorAll("select").length ?? -1,
+      ban: [...(row?.querySelectorAll("button") ?? [])].some(
+        (button) => (button.textContent ?? "").trim() === "Ban",
+      ),
+    };
+  });
+  // This admin is the only admin, which is the one state where the last-admin
+  // sentence is reachable: a *different* admin always has the viewer beside them.
+  check(
+    "your own account is named, offers no controls, and says why the last admin is protected",
+    selfRow.text.includes("This is you.") &&
+      selfRow.text.includes("last admin") &&
+      selfRow.selects === 0 &&
+      !selfRow.ban,
+    `${selfRow.selects} select(s), ban ${selfRow.ban}, sentence ${selfRow.text.includes("last admin")}`,
+  );
+
+  await page.fill("#account-name", "Dana Whitmore");
+  await page.fill("#account-email", "dana@example.test");
+  await page.fill("#account-password", "dana-password-123");
+  await page.click('form:has(#account-name) button[type="submit"]');
+  await waitForText(
+    page,
+    'form:has(#account-name) p[role="status"]',
+    "can sign in now with the password you set",
+  );
+
+  const createdAccount = await page.evaluate(() => {
+    const form = document.querySelector("form:has(#account-name)");
+    return {
+      message: form?.querySelector('p[role="status"]')?.textContent?.trim() ?? "",
+      password: document.querySelector("#account-password")?.value ?? "missing",
+      role: document
+        .querySelector('[data-account="dana@example.test"]')
+        ?.getAttribute("data-account-role"),
+    };
+  });
+  check(
+    "creating an account names the person and clears the password",
+    createdAccount.message.includes("can sign in now with the password you set") &&
+      createdAccount.password === "" &&
+      createdAccount.role === "user",
+    `${createdAccount.message} / field ${createdAccount.password === "" ? "cleared" : "still filled"}`,
+  );
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-accounts-375-dark.png"), fullPage: true });
+
+  // The same moment at desktop width, where the create form is one row and the
+  // account list has room: the 375 shot alone is mobile evidence.
+  await page.setViewportSize({ width: 900, height: 1000 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-accounts-900-light.png"), fullPage: true });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  await page.reload({ waitUntil: "networkidle" });
+  const accountState = () =>
+    page.evaluate(() => {
+      const row = document.querySelector('[data-account="dana@example.test"]');
+      return {
+        role: row?.getAttribute("data-account-role") ?? null,
+        banned: row?.getAttribute("data-account-banned") === "true",
+        selects: row?.querySelectorAll("select").length ?? -1,
+        text: row?.textContent ?? "",
+      };
+    });
+
+  const persisted = await accountState();
+  check(
+    "the new account survives a reload with its role",
+    persisted.role === "user" && persisted.banned === false && persisted.text.includes("dana@example.test"),
+    `${persisted.role} / ${persisted.text.slice(0, 60)}`,
+  );
+
+  // Promote, then demote: one control, two directions, both persisted.
+  await page.selectOption('[data-account="dana@example.test"] select[name="role"]', "admin");
+  await page.click('[data-account="dana@example.test"] form:has(select[name="role"]) button[type="submit"]');
+  await waitForText(page, '[data-account="dana@example.test"]', "is now an admin.");
+  await page.reload({ waitUntil: "networkidle" });
+  const promoted = await accountState();
+  check(
+    "a role change to admin is saved",
+    promoted.role === "admin" && promoted.text.includes("Admin"),
+    `${promoted.role}`,
+  );
+
+  await page.selectOption('[data-account="dana@example.test"] select[name="role"]', "user");
+  await page.click('[data-account="dana@example.test"] form:has(select[name="role"]) button[type="submit"]');
+  await waitForText(page, '[data-account="dana@example.test"]', "is a user again.");
+  await page.reload({ waitUntil: "networkidle" });
+  const demoted = await accountState();
+  check("and back to user", demoted.role === "user", `${demoted.role}`);
+
+  // Ban is two steps and says what it does before it does it.
+  const dana = page.locator('[data-account="dana@example.test"]');
+  await dana.getByRole("button", { name: "Ban", exact: true }).click();
+  await dana.getByRole("button", { name: "Ban Dana", exact: true }).waitFor({ timeout: 10_000 });
+  const confirmText = (await dana.innerText()).replace(/\s+/g, " ");
+  check(
+    "ban asks first and names the consequence",
+    confirmText.includes("will be signed out") && confirmText.includes("can’t sign in until unbanned"),
+    confirmText,
+  );
+
+  await dana.getByRole("button", { name: "Ban Dana", exact: true }).click();
+  await waitForText(page, '[data-account="dana@example.test"]', "is banned and signed out.");
+  await page.reload({ waitUntil: "networkidle" });
+  const banned = await accountState();
+  check(
+    "a banned account reads Banned, offers Unban, and no role control",
+    banned.banned === true && banned.selects === 0 && banned.text.includes("Unban"),
+    `${banned.role}, ${banned.selects} select(s)`,
+  );
+
+  await page.locator('[data-account="dana@example.test"]').getByRole("button", { name: "Unban", exact: true }).click();
+  await waitForText(page, '[data-account="dana@example.test"]', "can sign in again.");
+  await page.reload({ waitUntil: "networkidle" });
+  const unbanned = await accountState();
+  check(
+    "unban restores the account without changing its role",
+    unbanned.banned === false && unbanned.role === "user",
+    `${unbanned.role}, banned ${unbanned.banned}`,
+  );
+
+  // ---- Instance -----------------------------------------------------------
+  const instanceRows = await page.evaluate(() =>
+    [...document.querySelectorAll("main dl > div")].map((row) =>
+      (row.textContent ?? "").replace(/\s+/g, " ").trim(),
+    ),
+  );
+  check(
+    "the instance block names version, database and schema",
+    instanceRows.some((row) => row.startsWith("Version") && row.includes("verify")) &&
+      instanceRows.some((row) => row.startsWith("Database") && row.includes("requester.db")) &&
+      instanceRows.some((row) => row.startsWith("Schema") && /Current \(\d+ of \d+ migrations\)/.test(row)),
+    instanceRows.join(" / "),
   );
 
   const settingsShots = await captureMatrix(page, "settings", "on settings", "/settings");
@@ -1715,6 +1891,49 @@ try {
     `mask ${afterReload.mask || "(none)"}; field cleared: ${afterSave.field === ""}`,
   );
 
+  // The stamp: a saved-row test is remembered in the past tense, and a save
+  // clears it because it described the row that was just replaced. A typed key
+  // is a rehearsal and must leave the line alone.
+  const radarrCardText = () =>
+    page.evaluate(
+      () => document.querySelector("form:has(#radarr-url)")?.parentElement?.textContent ?? "",
+    );
+  const runRadarrTest = async () => {
+    await page.click('form:has(#radarr-url) button[value="test"]');
+    await waitForText(page, 'form:has(#radarr-url) p[role="status"]', "answered");
+    await page.reload({ waitUntil: "networkidle" });
+    return radarrCardText();
+  };
+
+  const stamped = await runRadarrTest();
+  check(
+    "a test of the saved row leaves a past-tense stamp with the version",
+    /Last check passed · v\d+\.\d+\.\d+ · just now/.test(stamped),
+    stamped.includes("Last check") ? "stamp present" : "no stamp",
+  );
+
+  await page.click('form:has(#radarr-url) button[value="save"]');
+  await waitForText(page, 'form:has(#radarr-url) p[role="status"]', "settings saved.");
+  await page.reload({ waitUntil: "networkidle" });
+  const cleared = await radarrCardText();
+  check(
+    "saving the integration clears the stamp it invalidated",
+    cleared.includes("Not tested yet") && !cleared.includes("Last check"),
+    cleared.includes("Last check") ? "stamp survived" : "cleared",
+  );
+
+  await page.fill("#radarr-secret", "typed-but-unsaved-key");
+  const typedTest = await runRadarrTest();
+  check(
+    "a test with a typed key does not stamp the saved row",
+    typedTest.includes("Not tested yet") && !typedTest.includes("Last check"),
+    typedTest.includes("Last check") ? "stamp appeared" : "no stamp",
+  );
+
+  // Leave a real stamp on screen for the saved-key shots below.
+  const restamped = await runRadarrTest();
+  check("the saved-row stamp returns on a real test", /Last check passed/.test(restamped), "stamp present");
+
   // A full-page shot of a scrolled page paints the sticky header mid-image, and
 // saving scrolled the page to the Radarr card.
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -1727,6 +1946,50 @@ try {
   });
   await page.waitForTimeout(150);
   await page.screenshot({ path: join(EVIDENCE_DIR, "settings-saved-900-light.png"), fullPage: true });
+
+  // A failed test is a persisted state too, and it must not read like the neutral
+  // "Current key" label above it. Point Radarr at a closed port and save — which
+  // clears the stamp — then test the stored row with the key field left blank.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.fill("#radarr-url", "http://127.0.0.1:1");
+  await page.click('form:has(#radarr-url) button[value="save"]');
+  await waitForText(page, 'form:has(#radarr-url) p[role="status"]', "settings saved.");
+  await page.click('form:has(#radarr-url) button[value="test"]');
+  await page.waitForFunction(
+    () => {
+      const card = document.querySelector('form:has(#radarr-url)')?.parentElement;
+      return /Couldn.t reach/.test(card?.textContent ?? "");
+    },
+    undefined,
+    { timeout: 20_000 },
+  );
+  await page.reload({ waitUntil: "networkidle" });
+  const failedStamp = await page.evaluate(() => {
+    const card = document.querySelector('form:has(#radarr-url)')?.parentElement;
+    const line = [...(card?.querySelectorAll("p") ?? [])].find((p) =>
+      (p.textContent ?? "").includes("Last check"),
+    );
+    return { text: (line?.textContent ?? "").trim(), danger: line?.classList.contains("text-danger") };
+  });
+  check(
+    "a failed stored-row test keeps the past tense and takes the danger tone",
+    failedStamp.text.includes("Last check failed") && failedStamp.danger === true,
+    `${failedStamp.text || "(no line)"}${failedStamp.danger ? "" : " (no tone)"}`,
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-stamp-failed-375-dark.png"), fullPage: true });
+
+  // Put the stub back: the flows below depend on Radarr answering.
+  await page.fill("#radarr-url", radarrStub.url);
+  await page.click('form:has(#radarr-url) button[value="save"]');
+  await waitForText(page, 'form:has(#radarr-url) p[role="status"]', "settings saved.");
+  const restoredStamp = await runRadarrTest();
+  check(
+    "the stamp reads passed again once the address is restored",
+    /Last check passed/.test(restoredStamp),
+    "stamp present",
+  );
 
   // Sonarr too: the setup step below offers a card per configured app, and a
   // series request is the one path that uses the second app.
@@ -2858,6 +3121,12 @@ try {
     contexts.includes("radarr") && contexts.includes("sonarr"),
     `${settingsStops.length} stops, ${contexts.join(" / ")}`,
   );
+  check(
+    "the settings tab order reaches the account controls",
+    settingsStops.some((stop) => stop.label === "Add account") &&
+      settingsStops.some((stop) => stop.label === "Save role"),
+    `${settingsStops.length} stops`,
+  );
 
   // The chip is a control in exactly two states, and a live region in none.
   const askStops = keyboard.find((section) => section.title.includes("asking"))?.stops ?? [];
@@ -2985,6 +3254,8 @@ try {
       ...setupShots.map((name) => `- \`${name}\` (first run)`),
       "- `settings-test-375-dark.png` (a plain-language connection result)",
       "- `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)",
+      "- `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp takes the danger tone)",
+      "- `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (a created account: its role, the cleared password, the one-time sentence)",
       "- `setup-done-375-dark.png` (the one-time card)",
       "- `search-pending-375-dark.png` (busy)",
       "- `search-empty-375-dark.png` (no results, shelf filter)",
@@ -3001,7 +3272,7 @@ try {
       "- `account-menu-375-dark.png`, `account-menu-900-light.png` (the account menu open)",
       "",
       "One state is asserted but not photographed: the *unset* sentence a non-admin reads.",
-      "Reaching it needs a second account inside the evidence run for one line of text, so",
+      "Reaching it needs a second sign-in inside the evidence run for one line of text, so",
       "`tests/request-copy.test.ts` pins it instead; the admin's version is `requests-unset-375-dark.png`.",
       "",
       "## Assertions",

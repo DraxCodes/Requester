@@ -21,3 +21,11 @@ export {
   type SaveIntegrationResult,
 } from "./integrations";
 export { testIntegration, type ConnectionResult, type ConnectionTestInput } from "./arr";
+export {
+  checkLine,
+  clearCheckStamp,
+  readCheckStamp,
+  relativeTime,
+  testUsedStoredRow,
+  writeCheckStamp,
+} from "./checks";

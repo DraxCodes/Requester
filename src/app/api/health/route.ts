@@ -1,6 +1,4 @@
-import { sql } from "drizzle-orm";
-import { getDb } from "@/server/db";
-import { EXPECTED_MIGRATION_COUNT } from "@/server/db/migrations";
+import { readSchemaStatus } from "@/server/db/schema-status";
 import { loadEnv } from "@/server/env";
 
 export const dynamic = "force-dynamic";
@@ -29,9 +27,9 @@ export const dynamic = "force-dynamic";
  * is the rollback shape — an older image against a newer database — and additive
  * migrations do not stop it serving.
  */
-function notCurrent(applied: number) {
+function notCurrent(applied: number, expected: number) {
   process.stderr.write(
-    `[requester] health check failed: ${applied} of ${EXPECTED_MIGRATION_COUNT} migrations applied; run \`npm run db:migrate\`.\n`,
+    `[requester] health check failed: ${applied} of ${expected} migrations applied; run \`npm run db:migrate\`.\n`,
   );
   return Response.json(
     { ok: false, error: "database schema is not current" },
@@ -41,16 +39,8 @@ function notCurrent(applied: number) {
 
 export function GET() {
   try {
-    const db = getDb();
-
-    const migrationsTable = db.all<{ name: string }>(
-      sql`select name from sqlite_master where type = 'table' and name = '__drizzle_migrations'`,
-    );
-    if (migrationsTable.length === 0) return notCurrent(0);
-
-    const rows = db.all<{ count: number }>(sql`select count(*) as count from __drizzle_migrations`);
-    const applied = Number(rows[0]?.count ?? 0);
-    if (applied < EXPECTED_MIGRATION_COUNT) return notCurrent(applied);
+    const schema = readSchemaStatus();
+    if (!schema.current) return notCurrent(schema.applied, schema.expected);
 
     return Response.json(
       { ok: true, version: loadEnv().appVersion },
