@@ -33,6 +33,20 @@ per-rail control.
 **Media cache** — the `media_cache` table: a TMDB payload per `(tmdbId, mediaType)` with
 `fetchedAt`. It is a cache, so losing it costs a refetch and nothing else.
 
+**Season cover** — a season's own TMDB `poster_path`. The series page's season grid and the
+season header use it. A season with no poster falls back to a typographic `S3` (Specials is `S0`),
+never to the series poster: repeating the show's art identifies no season.
+
+**Episode page** — `/browse/tv/{id}/season/{n}/episode/{e}`, rendered from the cached season
+payload. A warm season makes zero extra TMDB calls; a cold deep link costs the season route's one.
+
+**Synopsis** — TMDB's per-episode `overview`. The season row shows a word-boundary excerpt; the
+episode page shows the whole text, or **"Synopsis not available."** when TMDB has none.
+
+**After-air recheck** — the rule that forces one season refetch when a cached payload predates an
+aired episode's air date and that episode has no synopsis, throttled to one attempt per 15 minutes
+so a permanently synopsis-less episode cannot cost a call on every visit.
+
 ## Configuration
 
 **Setup** — the one-time first-run flow that creates the first admin. Closed forever once
