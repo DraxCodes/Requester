@@ -342,7 +342,9 @@ is 566px inside an 810px column at 900, and no captured hover state. The live TM
 integrations](./lane-2-requests.md) — shipped at 8/10. · [Lane 3 Admin](./lane-3-slice-4.md) —
 shipped at 8/10 (accounts, check stamps, instance block). · [Lane 4 Ops &
 update availability](./lane-4.md) — shipped at 8/10 (the manifest and the Update row; backup
-and restore shipped with the skeleton).
+and restore shipped with the skeleton). · [Lane 5 Shows, seasons and
+episodes](./lane-5.md) — shipped at 8/10 (season grid, season art, rich episode rows and the
+episode page; requested after the original four lanes).
 Invite tokens, background refresh, TVDB and self-service password change are later decisions,
 each with its own brief and council. None is specced: the next lane needs a user decision
 before a brief is written.
