@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `e10d1b5` + uncommitted changes
+- Commit: `e160fa8` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3210, verify-only secrets
@@ -48,9 +48,9 @@
 - `title-tv-900-dark.png` (a series page, with its season list)
 - `title-tv-375-light.png` (a series page, with its season list)
 - `title-tv-900-light.png` (a series page, with its season list)
-- `title-seasons-375-dark.png`, `title-seasons-hover-375-dark.png` (the season list close up, and a hovered row)
-- `title-seasons-900-light.png`, `title-seasons-hover-900-light.png` (the two-column season list at 900)
-- `title-season-single-375-dark.png` (a one-season series: one row, no heading)
+- `title-seasons-375-dark.png`, `title-seasons-hover-375-dark.png` (the season grid close up, and a hovered card)
+- `title-seasons-900-light.png`, `title-seasons-hover-900-light.png` (the four-column season grid at 900)
+- `title-season-single-375-dark.png` (a one-season series: one card, no heading)
 - `season-375-dark.png` (a season page)
 - `season-900-dark.png` (a season page)
 - `season-375-light.png` (a season page)
@@ -59,6 +59,12 @@
 - `season-unaired-375-dark.png` (a season with unaired episodes, muted)
 - `season-error-375-dark.png` (TMDB down, nothing cached)
 - `season-stale-375-dark.png` (TMDB down, cached episodes kept)
+- `episode-375-dark.png` (an episode page)
+- `episode-900-dark.png` (an episode page)
+- `episode-375-light.png` (an episode page)
+- `episode-900-light.png` (an episode page)
+- `episode-no-synopsis-375-dark.png` (an aired episode TMDB has no synopsis for)
+- `episode-error-375-dark.png` (an episode whose season cannot be loaded: a retry is offered)
 - `title-ask-375-dark.png` (a title page, ask chip)
 - `title-ask-900-dark.png` (a title page, ask chip)
 - `title-ask-375-light.png` (a title page, ask chip)
@@ -349,7 +355,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the menu fits at 900 in the light theme too | 2 items, overflow 0 |
 | PASS | the key saved and came back masked to its last four |  |
 | PASS | a series page lists its seasons after the cast rail | {"heading":"Seasons","castBefore":true,"beforeTrailer":true} |
-| PASS | every season row names its season and links to its own page | Season 1: 8 episodes · 2019 / Season 2: 8 episodes · 2021 / Season 3: 8 episodes · 2022 / Season 4: 8 episodes · 2024 / Season 5: 8 episodes · 2026 / Specials: 0 episodes · 2020 |
+| PASS | every season card names its season, links to its page and five carry their own poster | Season 1: 8 episodes · 2019 art / Season 2: 8 episodes · 2021 art / Season 3: 8 episodes · 2022 art / Season 4: 8 episodes · 2024 art / Season 5: 8 episodes · 2025 art / Specials: 0 episodes · 2017 type:S0 |
 | PASS | specials sort last and keep their own name | Season 1 / Season 2 / Season 3 / Season 4 / Season 5 / Specials |
 | PASS | the season rows say a request covers the whole series | Asking for a series requests every season. |
 | PASS | a warm series page makes no TMDB call at all | 0 season, 0 detail |
@@ -357,21 +363,37 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on a series page at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on a series page at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on a series page at 900 light | 900 <= 900 |
-| PASS | at 900 a long season list becomes two columns | grid |
-| PASS | a one-season series drops the heading and labels its row Episodes | {"heading":null,"rows":[{"number":"1","label":"Episodes","meta":"10 episodes · 2025","href":"/browse/tv/259909/season/1"}]} |
+| PASS | the seasons read as a two-column grid at 375 | grid 163.5px 163.5px |
+| PASS | at 900 the season grid grows to at least four columns | grid 198px 198px 198px 198px |
+| PASS | a one-season series drops the heading and labels its row Episodes | {"heading":null,"rows":[{"number":"1","label":"Episodes","meta":"10 episodes · 2025","href":"/browse/tv/259909/season/1","poster":"/api/img/t/p/w185/hRD9kvYLbySRvtt9Nh7QK6XECZX.jpg","fallback":null}]} |
 | PASS | a film has no seasons block | no section |
 | PASS | the first visit to a season fetches it exactly once | 0 → 1 |
 | PASS | a second visit serves the cached season without a call | 1 → 1 |
 | PASS | a season page names the season, its count and its series | {"heading":"Season 1","meta":"8 episodes · 2019","back":"← The Chosen"} |
 | PASS | the season page lists every episode in order with its date and runtime | 8 rows, first “I Have Called You by Name” 21 Apr 2019 · 54m |
 | PASS | the season page carries the season synopsis and no request chip | overview present, chip 0 |
+| PASS | the season page has its own cover over the series backdrop | hero true, poster yes, backdrop yes |
+| PASS | every episode row has a still, a synopsis and a link to its page | 8 stills, first has a synopsis |
 | PASS | no horizontal overflow on a season page at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on a season page at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on a season page at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on a season page at 900 light | 900 <= 900 |
-| PASS | an empty season says so instead of rendering an empty list | {"rows":0,"empty":"TMDB lists no episodes for this season yet.","heading":"Specials"} |
+| PASS | the episode page opens from the season cache without another season call | 0 call(s) |
+| PASS | an episode page shows the banner, the episode identity and its synopsis | S1E1 · 21 Apr 2019 · 54m · banner yes |
+| PASS | the episode page links back to its season and on to the next episode | back /browse/tv/85077/season/1, prev null, next /browse/tv/85077/season/1/episode/2 |
+| PASS | no horizontal overflow on an episode page at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on an episode page at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on an episode page at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on an episode page at 900 light | 900 <= 900 |
+| PASS | the episode matrix cost no season call | 0 call(s) |
+| PASS | the second episode links back to the first | /browse/tv/85077/season/1/episode/1 |
+| PASS | an episode TMDB has no synopsis for says so, and keeps its banner | Synopsis not available. · banner yes |
+| PASS | an unknown or malformed episode URL is a 404 | 404 / 404 / 404 / 404 |
+| PASS | a rejected episode URL never reaches TMDB | 0 calls |
+| PASS | an empty season says so instead of rendering an empty list | {"rows":0,"empty":"TMDB lists no episodes for this season yet.","heading":"Specials","poster":null,"fallback":"S0"} |
 | PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “29 Nov 2026” |
 | PASS | a season that fails with nothing cached offers a retry | status 200, error shown, retry true |
+| PASS | an episode that fails with nothing cached offers a retry | error true, retry true |
 | PASS | a failed refresh keeps the cached episodes and says they are old | stale true, 8 rows |
 | PASS | a film, an unlisted season and a non-numeric season are all 404s | 404 / 404 / 404 |
 | PASS | a rejected season URL never reaches TMDB | 0 calls |
@@ -402,7 +424,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 4/4 |
 | PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 5/5 |
 | PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 13/13 |
-| PASS | every keyboard stop shows a focus ring on a season (`/browse/tv/85077/season/1`) | 4/4 |
+| PASS | every keyboard stop shows a focus ring on a season (`/browse/tv/85077/season/1`) | 12/12 |
 | PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 10/10 |
 | PASS | every keyboard stop shows a focus ring on the request list, empty (`/requests`) | 5/5 |
 | PASS | every keyboard stop shows a focus ring on the request defaults form (`/requests`) | 10/10 |
