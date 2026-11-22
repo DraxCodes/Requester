@@ -152,7 +152,7 @@ export const SHELF_FIXTURES = [
     seasonCount: 1,
     episodeCount: 10,
     genres: ["Drama", "Crime"],
-    seasons: [{ number: 1, name: "Season 1", episodeCount: 10, airYear: 2025 }],
+    seasons: [{ number: 1, name: "Season 1", episodeCount: 10, airYear: 2025, posterPath: "/hRD9kvYLbySRvtt9Nh7QK6XECZX.jpg" }],
   },
   {
     tmdbId: 85077,
@@ -160,6 +160,7 @@ export const SHELF_FIXTURES = [
     title: "The Chosen",
     year: 2019,
     posterPath: "/nr0r7YTn1l84KLG1iCSO5ofHTvO.jpg",
+    backdropPath: "/2YQFwn9aF7huTFHxn9lFTAn14F.jpg",
     // The season evidence opens this page. The list is written in display
     // order — specials last — because a cached payload bypasses the parser:
     // TMDB's own order is fixed at parse time, and the seed is the payload.
@@ -176,13 +177,15 @@ export const SHELF_FIXTURES = [
       { name: "Shahar Isaac", character: "Simon Peter" },
     ],
     seasons: [
-      { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 },
-      { number: 2, name: "Season 2", episodeCount: 8, airYear: 2021 },
-      { number: 3, name: "Season 3", episodeCount: 8, airYear: 2022 },
-      { number: 4, name: "Season 4", episodeCount: 8, airYear: 2024 },
-      { number: 5, name: "Season 5", episodeCount: 8, airYear: 2026 },
-      // Season 0 is reference, not season one, so it sorts last.
-      { number: 0, name: "Specials", episodeCount: 0, airYear: 2020 },
+      { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019, posterPath: "/z5aVnxOQzrLhP2QXd605vVMDWlD.jpg" },
+      { number: 2, name: "Season 2", episodeCount: 8, airYear: 2021, posterPath: "/h1gDWOLatQBeqYnDLPUXtgFjWXL.jpg" },
+      { number: 3, name: "Season 3", episodeCount: 8, airYear: 2022, posterPath: "/mJHLuZoL58QXljFiFlbacFSAsPc.jpg" },
+      { number: 4, name: "Season 4", episodeCount: 8, airYear: 2024, posterPath: "/qR6MlNq5UDEENEjq5YqTjgw8Kol.jpg" },
+      { number: 5, name: "Season 5", episodeCount: 8, airYear: 2025, posterPath: "/AobxCDBPhzV5rgNapLTVGb6Crir.jpg" },
+      // Season 0 is reference, not season one, so it sorts last. No poster on
+      // purpose: the grid and the season header must show the typographic
+      // fallback, and Specials is the honest place for that state.
+      { number: 0, name: "Specials", episodeCount: 0, airYear: 2017, posterPath: null },
     ],
     // One playable video, so the trailer section exists: "seasons come before
     // the trailer" is a claim about DOM order and needs a page that has both.
@@ -291,6 +294,8 @@ export const SEASON_FIXTURES = [
       seasonNumber: 0,
       name: "Specials",
       overview: "Round tables, readings and behind-the-scenes specials.",
+      posterPath: null,
+      airDate: "2017-09-01",
       episodes: [],
     },
   },
@@ -301,15 +306,84 @@ export const SEASON_FIXTURES = [
       name: "Season 1",
       overview:
         "A carpenter in Roman-occupied Galilee gathers a handful of ordinary people, and nothing about them stays ordinary.",
+      posterPath: "/z5aVnxOQzrLhP2QXd605vVMDWlD.jpg",
+      airDate: "2019-04-21",
+      // Real still paths, so the row art in the evidence is TMDB's own; the
+      // overviews are short paraphrases, because the verify seed is fixture
+      // data, not a copy of the payload.
       episodes: [
-        { number: 1, name: "I Have Called You by Name", airDate: "2019-04-21", runtimeMinutes: 54 },
-        { number: 2, name: "Shabbat", airDate: "2019-04-21", runtimeMinutes: 42 },
-        { number: 3, name: "Jesus Loves the Little Children", airDate: "2019-04-21", runtimeMinutes: 50 },
-        { number: 4, name: "The Rock on Which It Is Built", airDate: "2019-04-21", runtimeMinutes: 49 },
-        { number: 5, name: "The Wedding Gift", airDate: "2019-04-21", runtimeMinutes: 47 },
-        { number: 6, name: "Indescribable Compassion", airDate: "2019-04-21", runtimeMinutes: 53 },
-        { number: 7, name: "Invitations", airDate: "2019-04-21", runtimeMinutes: 51 },
-        { number: 8, name: "I Am He", airDate: "2019-04-21", runtimeMinutes: 56 },
+        {
+          number: 1,
+          name: "I Have Called You by Name",
+          airDate: "2019-04-21",
+          runtimeMinutes: 54,
+          stillPath: "/eOJOHuAVF8n01jZGKuD8e5f3otL.jpg",
+          overview:
+            "Two brothers struggle with their tax debts to Rome while a woman in the Red Quarter wrestles with her own.",
+        },
+        {
+          number: 2,
+          name: "Shabbat",
+          airDate: "2019-04-21",
+          runtimeMinutes: 42,
+          stillPath: "/4eSOVXHLoBRukvkedJn4gb83FCO.jpg",
+          overview:
+            "Matthew validates Simon's claims with Praetor Quintus, and Nicodemus investigates a reported miracle.",
+        },
+        {
+          number: 3,
+          name: "Jesus Loves the Little Children",
+          airDate: "2019-04-21",
+          runtimeMinutes: 50,
+          stillPath: "/vakhgGj5qIPoBz30DHBAsGpdTrh.jpg",
+          overview:
+            "Jesus befriends and teaches a group of children who discover His camp on the outskirts of town.",
+        },
+        {
+          number: 4,
+          name: "The Rock on Which It Is Built",
+          airDate: "2019-04-21",
+          runtimeMinutes: 49,
+          stillPath: "/7nr0gddCMIYTIT6OtAETG0HkEs2.jpg",
+          overview:
+            "With his family under threat from Rome, Simon spends one last night fishing in a desperate attempt to save them.",
+        },
+        {
+          number: 5,
+          name: "The Wedding Gift",
+          airDate: "2019-11-26",
+          runtimeMinutes: 47,
+          stillPath: "/xxLuinhtXhvYKriS5F4KGbmj5TF.jpg",
+          overview:
+            "Nicodemus interrogates John the Baptizer while Jesus and his disciples travel to Samaria.",
+        },
+        {
+          number: 6,
+          name: "Indescribable Compassion",
+          airDate: "2019-11-26",
+          runtimeMinutes: 53,
+          stillPath: "/uv3UvEDfLB0PomuBQBRB493z1SH.jpg",
+          overview:
+            "After witnessing a healing on the road to Capernaum, a Roman centurion seeks out Jesus.",
+        },
+        {
+          number: 7,
+          name: "Invitations",
+          airDate: "2019-11-26",
+          runtimeMinutes: 51,
+          stillPath: "/endRXmg12QtiuoB4O70LzZLXNMi.jpg",
+          overview:
+            "Matthew struggles to reconcile the miracles he has witnessed with his own past.",
+        },
+        {
+          number: 8,
+          name: "I Am He",
+          airDate: "2019-11-26",
+          runtimeMinutes: 56,
+          stillPath: "/3Zp4mSEZ51sGRdaS0TZUmfizcn1.jpg",
+          overview:
+            "Jesus and His students complete their preparations and leave for the festival in Jerusalem.",
+        },
       ],
     },
   },
@@ -319,16 +393,62 @@ export const SEASON_FIXTURES = [
       seasonNumber: 5,
       name: "Season 5",
       overview: "The road to Jerusalem, and the week that changes everything.",
+      posterPath: "/AobxCDBPhzV5rgNapLTVGb6Crir.jpg",
+      airDate: "2025-06-15",
       episodes: [
-        { number: 1, name: "The Entry", airDate: daysFromNow(-35), runtimeMinutes: 52 },
-        { number: 2, name: "The Temple", airDate: daysFromNow(-28), runtimeMinutes: 49 },
-        { number: 3, name: "The Anointing", airDate: daysFromNow(-21), runtimeMinutes: 51 },
-        { number: 4, name: "The Table", airDate: daysFromNow(-14), runtimeMinutes: 55 },
-        { number: 5, name: "The Garden", airDate: daysFromNow(-7), runtimeMinutes: 48 },
-        { number: 6, name: "The Trial", airDate: daysFromNow(0), runtimeMinutes: 58 },
+        {
+          number: 1,
+          name: "The Entry",
+          airDate: daysFromNow(-35),
+          runtimeMinutes: 52,
+          stillPath: "/pNA0JpayFCJD0ErmUvPTwu0oMqH.jpg",
+          overview: "Jesus rides into the holy city as king, while the rulers turn against Him.",
+        },
+        {
+          number: 2,
+          name: "The Temple",
+          airDate: daysFromNow(-28),
+          runtimeMinutes: 49,
+          stillPath: "/hmMZe6BQK6NSqC0l9hcCMrpw8As.jpg",
+          overview: "Why kill Jesus when Rome can do it for you? The High Priest begins to scheme.",
+        },
+        {
+          number: 3,
+          name: "The Anointing",
+          airDate: daysFromNow(-21),
+          runtimeMinutes: 51,
+          stillPath: "/qE1nvR8iZ4gV9hbvXdbDwJ52rM0.jpg",
+          overview: "Jesus preaches one last time to the Passover crowd.",
+        },
+        {
+          number: 4,
+          name: "The Table",
+          airDate: daysFromNow(-14),
+          runtimeMinutes: 55,
+          stillPath: "/svlixBgJjfCRZH1LsGimkyqU5vE.jpg",
+          overview: "Afraid of public outcry, Caiaphas resolves to arrest Jesus quietly.",
+        },
+        {
+          number: 5,
+          name: "The Garden",
+          airDate: daysFromNow(-7),
+          runtimeMinutes: 48,
+          stillPath: "/qtF0JRqbwp2BckK0QLD4mn6OBkA.jpg",
+          overview: "The decision to arrest Jesus leads to a fiery debate among the council.",
+        },
+        {
+          // Aired, with a still and no synopsis: the episode page's
+          // "Synopsis not available." state, photographed on purpose.
+          number: 6,
+          name: "The Trial",
+          airDate: daysFromNow(0),
+          runtimeMinutes: 58,
+          stillPath: "/pkPQN73QggcKyA8nGlr4DHmjjs7.jpg",
+          overview: null,
+        },
         // Next week and the week after: the muted, dated future the list keeps.
-        { number: 7, name: "The Road", airDate: daysFromNow(7), runtimeMinutes: null },
-        { number: 8, name: "The Morning", airDate: daysFromNow(14), runtimeMinutes: null },
+        { number: 7, name: "The Road", airDate: daysFromNow(7), runtimeMinutes: null, overview: null },
+        { number: 8, name: "The Morning", airDate: daysFromNow(14), runtimeMinutes: null, overview: null },
       ],
     },
   },

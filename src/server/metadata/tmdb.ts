@@ -378,6 +378,7 @@ function toSeasons(raw: unknown): Season[] | undefined {
       name: asString(season.name) ?? formatSeasonName(number),
       episodeCount: asNumber(season.episode_count) ?? 0,
       airYear: airDate && /^\d{4}/.test(airDate) ? Number(airDate.slice(0, 4)) : null,
+      posterPath: asPath(season.poster_path),
     });
   }
 
@@ -416,6 +417,8 @@ export function parseSeasonDetail(raw: unknown, seasonNumber: number): SeasonDet
       name: asString(entry.name) ?? `Episode ${number}`,
       airDate: airDate && /^\d{4}-\d{2}-\d{2}$/.test(airDate) ? airDate : null,
       runtimeMinutes: asNumber(entry.runtime),
+      stillPath: asPath(entry.still_path),
+      overview: asString(entry.overview),
     });
   }
 
@@ -428,6 +431,8 @@ export function parseSeasonDetail(raw: unknown, seasonNumber: number): SeasonDet
     name: asString(item.name) ?? formatSeasonName(seasonNumber),
     overview: asString(item.overview),
     episodes,
+    posterPath: asPath(item.poster_path),
+    airDate: asString(item.air_date),
   };
 }
 

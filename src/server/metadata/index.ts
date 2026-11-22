@@ -1,4 +1,5 @@
 import type { BrowseFilter } from "@/lib/browse-filter";
+import { todayIso } from "@/lib/format";
 import { readTmdbCredential } from "@/server/settings";
 import {
   mergeTitlePayload,
@@ -19,6 +20,7 @@ import type {
   MediaType,
   RowId,
   SearchResult,
+  SeasonDetail,
   SeasonResult,
   ShelfResult,
   ShelfTitle,
@@ -314,15 +316,66 @@ export async function getTitleDetail({
  * A 6-hour row serves a reload without a call, so opening a season twice costs
  * one upstream request, not two.
  */
+/**
+ * A synopsis can arrive after an episode airs.
+ *
+ * A season payload fetched *before* an episode's air date is allowed one
+ * forced refetch once that episode has aired and has no synopsis. A payload
+ * fetched after air is not: TMDB had its chance, and the 6-hour TTL covers
+ * ordinary change.
+ *
+ * The refetch is bounded twice. A success writes `fetchedAt` past the air date,
+ * so the predicate is false for good. A failure writes nothing, so the
+ * predicate stays true — therefore the caller throttles attempts to one per
+ * `SYNOPSIS_RECHECK_MS`; otherwise a permanently synopsis-less episode would
+ * cost one upstream call on every visit, forever.
+ */
+export const SYNOPSIS_RECHECK_MS = 15 * 60 * 1000;
+
+const synopsisAttempts = new Map<string, number>();
+
+export function needsSynopsisRecheck(
+  season: SeasonDetail,
+  fetchedAt: Date,
+  today: string,
+): boolean {
+  const fetchedDay = fetchedAt.toISOString().slice(0, 10);
+
+  return season.episodes.some(
+    (episode) =>
+      !episode.overview &&
+      episode.airDate !== null &&
+      episode.airDate <= today &&
+      fetchedDay < episode.airDate,
+  );
+}
+
+/** Tests and a re-seed: forget the throttle, or one season's entry in it. */
+export function clearSynopsisRechecks(key?: string): void {
+  if (key) synopsisAttempts.delete(key);
+  else synopsisAttempts.clear();
+}
+
 export async function getSeason({
   tmdbId,
   seasonNumber,
+  now = Date.now(),
 }: {
   tmdbId: number;
   seasonNumber: number;
+  /** Injectable clock for tests; the pages never pass it. */
+  now?: number;
 }): Promise<SeasonResult> {
   const cached = readSeason(tmdbId, seasonNumber);
-  const fresh = cached !== null && Date.now() - cached.fetchedAt.getTime() < SEASON_TTL_MS;
+  const key = `${tmdbId}:${seasonNumber}`;
+  const recheckDue =
+    cached !== null && needsSynopsisRecheck(cached.season, cached.fetchedAt, todayIso(new Date(now)));
+  const lastAttempt = synopsisAttempts.get(key) ?? 0;
+  const recheck = recheckDue && now - lastAttempt >= SYNOPSIS_RECHECK_MS;
+  if (recheck) synopsisAttempts.set(key, now);
+
+  const age = cached === null ? Number.POSITIVE_INFINITY : now - cached.fetchedAt.getTime();
+  const fresh = cached !== null && age < SEASON_TTL_MS && !recheck;
   if (fresh) return { season: cached.season, state: "fresh" };
 
   const credential = readTmdbCredential();
@@ -336,7 +389,7 @@ export async function getSeason({
     const season = await fetchSeason(credential, { tmdbId, seasonNumber });
     // Only a successful answer writes. An empty list is a success and is
     // written; a throw never reaches this line.
-    writeSeason(tmdbId, season, new Date());
+    writeSeason(tmdbId, season, new Date(now));
     return { season, state: "fresh" };
   } catch (error) {
     process.stderr.write(

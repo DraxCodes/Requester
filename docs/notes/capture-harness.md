@@ -134,6 +134,14 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   fails with `EADDRINUSE 127.0.0.1:3100` while the build succeeded is a port collision, not an app
   fault. `CAPTURE_PORT=3110 npm run capture` moves the whole run (server, browser base URL); do
   not kill a process you did not start. The default stays 3100, which is the seam's promise.
+- **The season fixtures carry real TMDB art paths.** `SEASON_FIXTURES` in `scripts/seed.mjs` has
+  season posters and episode stills chosen once from a live payload, so the grid and rows
+  photograph real images rather than fallbacks. A payload cached before lane 5 lacks the fields
+  and renders the typographic `S3`/`S1E3` fallback — that is the honest state, not a bug.
+- **The after-air synopsis recheck cannot be driven from the capture.** Its window is a payload
+  fetched *before* an episode's air date but still inside the 6 h TTL, and its throttle is
+  in-process memory (15 min). `tests/browse.test.ts` pins both the predicate and the
+  failed-fetch throttle; the capture photographs the two visible states instead.
 - **The update row is time-based, so the harness forces every state.** The row shows the cached
   answer for a day, so a run cannot wait for the clock. `scripts/update-stub.mjs` serves the
   manifest and is reconfigured per assertion (`9.9.9` for available, `fail` for the failure,
@@ -181,6 +189,10 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   assertion at the destination failed. Wait for the state that changes at the
   destination (`[data-rail-prev="<id>"]` no longer disabled), then a short pause
   only so the screenshot catches a settled frame.
+- **An element screenshot taller than the viewport stitches through the sticky header.** Playwright
+  scrolls to capture a tall block, and the `sticky top-0` app header lands across the first cards
+  (the season grid photographed that way). `shotBlock()` hides the first `<header>` with
+  `visibility` for the shot and restores it; layout does not move because visibility keeps its space.
 - **A full-page screenshot from the top never requests the lazy images.** `loading="lazy"`
   posters below the fold are not fetched, so the PNG shows the w92 blur placeholder and the
   evidence proves the network, not the layout. `settleImages()` flips `img.loading` to `eager`
@@ -222,10 +234,12 @@ the ones that worked), `title-{375,900}-{dark,light}.png`
 rail's arrows and their focus ring, and the closed trailer list close up), `title-trailer-open-{375-dark,900-light}.png`,
 `title-trailer-second-375-dark.png`, `title-trailer-single-375-dark.png` and
 `title-no-trailer-375-dark.png` (the player states), `title-tv-{375,900}-{dark,light}.png`
-(a series page with its season list), `title-seasons-{375-dark,900-light}.png` and
-`title-seasons-hover-{375-dark,900-light}.png` (the season list close up and a hovered row),
-`title-season-single-375-dark.png` (a one-season series), `season-{375,900}-{dark,light}.png`
-(a season page), `season-empty-375-dark.png`, `season-unaired-375-dark.png`,
+(a series page with its season grid), `title-seasons-{375-dark,900-light}.png` and
+`title-seasons-hover-{375-dark,900-light}.png` (the season poster grid close up and a hovered
+card), `title-season-single-375-dark.png` (a one-season series), `season-{375,900}-{dark,light}.png`
+(a season page), `episode-{375,900}-{dark,light}.png` (an episode page: banner and synopsis),
+`episode-no-synopsis-375-dark.png` (an aired episode with none), `episode-error-375-dark.png`
+(a failed season load, with a retry), `season-empty-375-dark.png`, `season-unaired-375-dark.png`,
 `season-error-375-dark.png` and `season-stale-375-dark.png` (the season states),
 `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
 (zero matches, catalogue search),

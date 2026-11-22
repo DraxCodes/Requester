@@ -51,6 +51,65 @@ export function formatEpisodeCount(count: number, year: number | null): string {
 }
 
 /**
+ * An excerpt that ends on a word.
+ *
+ * `line-clamp` cuts at the line box, so a synopsis clipped by CSS ends mid-word
+ * — the "looks unfinished" signature on a narrow row. Trimming at a space before
+ * the clamp is the fix; the full text belongs one click in, on the episode page.
+ */
+const SLICE_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "in",
+  "on",
+  "at",
+  "for",
+  "to",
+  "and",
+  "or",
+  "but",
+  "with",
+  "from",
+  "by",
+  "as",
+  "is",
+  "was",
+  "are",
+  "were",
+  "his",
+  "her",
+  "their",
+  "its",
+  "this",
+  "that",
+]);
+
+export function synopsisExcerpt(text: string | null | undefined, max = 90): string | null {
+  if (!text) return null;
+  const clean = text.trim().replace(/\s+/g, " ");
+  if (!clean) return null;
+  if (clean.length <= max) return clean;
+
+  const slice = clean.slice(0, max);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace > 20 ? slice.slice(0, lastSpace) : slice;
+
+  // A cut at a space can still land on "for a" or "the". Drop the little words
+  // so the excerpt ends on something worth reading, never below a few words.
+  const words = cut.trimEnd().split(" ");
+  while (
+    words.length > 4 &&
+    SLICE_STOPWORDS.has((words[words.length - 1] ?? "").toLowerCase().replace(/[^a-z]/g, ""))
+  ) {
+    words.pop();
+  }
+
+  return `${words.join(" ")}…`;
+}
+
+/**
  * TMDB's name for a season number, when the payload has none.
  *
  * Season 0 is TMDB's specials bucket and is never "Season 0". The parser, the

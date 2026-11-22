@@ -5,6 +5,9 @@ import {
   getBrowseSections,
   getSeason,
   getTitleDetail,
+  needsSynopsisRecheck,
+  clearSynopsisRechecks,
+  SYNOPSIS_RECHECK_MS,
   searchTitles,
   sectionsOutlook,
   type SeasonDetail,
@@ -28,6 +31,7 @@ import {
   TmdbRequestError,
 } from "@/server/metadata/tmdb";
 import { toSeasonNumber } from "@/lib/media-route";
+import { synopsisExcerpt } from "@/lib/format";
 import { saveTmdbCredential } from "@/server/settings";
 
 /**
@@ -126,6 +130,7 @@ beforeEach(() => {
   db.delete(shelf).run();
   db.delete(mediaCache).run();
   db.delete(seasonCache).run();
+  clearSynopsisRechecks();
   delete process.env.TMDB_API_KEY;
   vi.unstubAllGlobals();
 });
@@ -703,10 +708,26 @@ describe("seasons", () => {
     // Season 0 is reference, not season one; the unnamed season keeps TMDB's
     // numbering rather than inventing a name.
     expect(detail.seasons).toEqual([
-      { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 },
-      { number: 2, name: "Season 2", episodeCount: 8, airYear: 2020 },
-      { number: 0, name: "Specials", episodeCount: 3, airYear: 2018 },
+      { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019, posterPath: null },
+      { number: 2, name: "Season 2", episodeCount: 8, airYear: 2020, posterPath: null },
+      { number: 0, name: "Specials", episodeCount: 3, airYear: 2018, posterPath: null },
     ]);
+  });
+
+  it("keeps a season's own poster path, and rejects one that is not a path", () => {
+    const detail = parseTitleDetail(
+      {
+        seasons: [
+          { season_number: 1, episode_count: 8, poster_path: "/z5aVnxOQzrLhP2QXd605vVMDWlD.jpg" },
+          { season_number: 2, episode_count: 8, poster_path: "https://elsewhere.test/p.jpg" },
+        ],
+      },
+      "tv",
+      85077,
+    );
+
+    expect(detail.seasons?.[0]?.posterPath).toBe("/z5aVnxOQzrLhP2QXd605vVMDWlD.jpg");
+    expect(detail.seasons?.[1]?.posterPath).toBeNull();
   });
 
   it("keeps every season of a long-running series", () => {
@@ -772,8 +793,17 @@ describe("seasons", () => {
       {
         name: "Season 1",
         overview: "A carpenter in Galilee.",
+        poster_path: "/z5aVnxOQzrLhP2QXd605vVMDWlD.jpg",
+        air_date: "2019-04-21",
         episodes: [
-          { episode_number: 2, name: "Second", air_date: "2019-04-28", runtime: 48 },
+          {
+            episode_number: 2,
+            name: "Second",
+            air_date: "2019-04-28",
+            runtime: 48,
+            still_path: "/4eSOVXHLoBRukvkedJn4gb83FCO.jpg",
+            overview: "A second episode.",
+          },
           { episode_number: 1, name: "First", air_date: "not-a-date", runtime: 54 },
           { episode_number: "x", name: "Bad" },
           { episode_number: 3, air_date: "2019-05-05" },
@@ -786,10 +816,33 @@ describe("seasons", () => {
       seasonNumber: 1,
       name: "Season 1",
       overview: "A carpenter in Galilee.",
+      posterPath: "/z5aVnxOQzrLhP2QXd605vVMDWlD.jpg",
+      airDate: "2019-04-21",
       episodes: [
-        { number: 1, name: "First", airDate: null, runtimeMinutes: 54 },
-        { number: 2, name: "Second", airDate: "2019-04-28", runtimeMinutes: 48 },
-        { number: 3, name: "Episode 3", airDate: "2019-05-05", runtimeMinutes: null },
+        {
+          number: 1,
+          name: "First",
+          airDate: null,
+          runtimeMinutes: 54,
+          stillPath: null,
+          overview: null,
+        },
+        {
+          number: 2,
+          name: "Second",
+          airDate: "2019-04-28",
+          runtimeMinutes: 48,
+          stillPath: "/4eSOVXHLoBRukvkedJn4gb83FCO.jpg",
+          overview: "A second episode.",
+        },
+        {
+          number: 3,
+          name: "Episode 3",
+          airDate: "2019-05-05",
+          runtimeMinutes: null,
+          stillPath: null,
+          overview: null,
+        },
       ],
     });
   });
@@ -799,6 +852,8 @@ describe("seasons", () => {
       seasonNumber: 0,
       name: "Specials",
       overview: null,
+      posterPath: null,
+      airDate: null,
       episodes: [],
     });
     expect(parseSeasonDetail({}, 3).name).toBe("Season 3");
@@ -892,12 +947,127 @@ describe("seasons", () => {
     expect(result.state).toBe("fresh");
     expect(result.season?.episodes.map((episode) => episode.name)).toEqual(["Renamed"]);
   });
+
+  /**
+   * A synopsis can arrive after an episode airs. The predicate is date-based on
+   * purpose, and the throttle is the half that makes it safe when the refetch
+   * itself fails: the failure writes nothing, so the predicate stays true.
+   */
+  it("rechecks a synopsis that could have arrived after air, then throttles", async () => {
+    saveTmdbCredential(V3_KEY);
+    const aired: SeasonDetail = {
+      seasonNumber: 1,
+      name: "Season 1",
+      overview: null,
+      episodes: [{ number: 1, name: "Pilot", airDate: "2026-01-02", runtimeMinutes: 54 }],
+    };
+    writeSeason(85077, aired, new Date("2026-01-01T22:00:00Z"));
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const now = new Date("2026-01-02T01:00:00Z").getTime();
+    const first = await getSeason({ tmdbId: 85077, seasonNumber: 1, now });
+
+    // Three hours old, so inside the 6 h TTL; the predicate forces the one call.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(first.state).toBe("stale");
+
+    // The failure wrote nothing, so the predicate is still true. The throttle
+    // is what stops a second visit paying for another full season call.
+    await getSeason({ tmdbId: 85077, seasonNumber: 1, now: now + 60_000 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Bounded, not permanent: after the window it tries again.
+    await getSeason({
+      tmdbId: 85077,
+      seasonNumber: 1,
+      now: now + SYNOPSIS_RECHECK_MS + 1,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not chase a synopsis for a payload fetched after the air date", async () => {
+    saveTmdbCredential(V3_KEY);
+    const aired: SeasonDetail = {
+      seasonNumber: 1,
+      name: "Season 1",
+      overview: null,
+      episodes: [{ number: 1, name: "Pilot", airDate: "2026-01-02", runtimeMinutes: 54 }],
+    };
+    writeSeason(85077, aired, new Date("2026-01-03T00:30:00Z"));
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getSeason({
+      tmdbId: 85077,
+      seasonNumber: 1,
+      now: new Date("2026-01-03T01:00:00Z").getTime(),
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.state).toBe("fresh");
+  });
+
+  it("states the predicate: aired, missing, and fetched before the air date", () => {
+    const season: SeasonDetail = {
+      seasonNumber: 1,
+      name: "Season 1",
+      overview: null,
+      episodes: [
+        { number: 1, name: "No synopsis", airDate: "2026-01-02", runtimeMinutes: 50 },
+        { number: 2, name: "Has one", airDate: "2026-01-02", runtimeMinutes: 50, overview: "There it is." },
+        { number: 3, name: "Unaired", airDate: "2026-02-02", runtimeMinutes: null },
+        { number: 4, name: "No date", airDate: null, runtimeMinutes: null },
+      ],
+    };
+
+    expect(needsSynopsisRecheck(season, new Date("2026-01-01T12:00:00Z"), "2026-01-02")).toBe(true);
+    expect(needsSynopsisRecheck(season, new Date("2026-01-02T12:00:00Z"), "2026-01-02")).toBe(false);
+    expect(needsSynopsisRecheck(season, new Date("2026-01-01T12:00:00Z"), "2026-01-01")).toBe(false);
+    expect(
+      needsSynopsisRecheck(
+        {
+          ...season,
+          episodes: [
+            { number: 2, name: "Has one", airDate: "2026-01-02", runtimeMinutes: 50, overview: "There it is." },
+          ],
+        },
+        new Date("2026-01-01T12:00:00Z"),
+        "2026-01-02",
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("the row synopsis excerpt", () => {
+  it("cuts at a word boundary, so the line box never ends mid-word", () => {
+    expect(synopsisExcerpt("one two three four five", 14)).toBe("one two three…");
+  });
+
+  it("drops a trailing little word instead of ending on it", () => {
+    expect(synopsisExcerpt("alpha beta gamma delta the epsilon", 32)).toBe(
+      "alpha beta gamma delta…",
+    );
+  });
+
+  it("leaves a short synopsis alone and folds whitespace", () => {
+    expect(synopsisExcerpt("  A short  one.  ")).toBe("A short one.");
+  });
+
+  it("has nothing to show for nothing", () => {
+    expect(synopsisExcerpt(null)).toBeNull();
+    expect(synopsisExcerpt("   ")).toBeNull();
+  });
+
+  it("still truncates a single unbroken word rather than overflowing", () => {
+    expect(synopsisExcerpt("abcdefghijklmnop", 5)).toBe("abcde…");
+  });
 });
 
 /**
  * The first half of the season quota guard: the shape is refused before the
- * metadata seam is touched. The second half — membership in the cached title's
- * own list — is the page's, and the capture drives it end to end.
+ * metadata seam is touched. The second half - membership in the cached title's
+ * own list - is the page's, and the capture drives it end to end.
  */
 describe("the season route guard", () => {
   it("accepts only a small non-negative integer", () => {

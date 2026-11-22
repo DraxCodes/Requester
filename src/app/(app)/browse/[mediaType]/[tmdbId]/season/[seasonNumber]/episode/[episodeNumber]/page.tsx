@@ -1,0 +1,234 @@
+import { cache } from "react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { posterUrl } from "@/lib/poster";
+import { formatAirDate, formatRuntime } from "@/lib/format";
+import { toEpisodeNumber, toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
+import { getSessionUser } from "@/server/auth/session";
+import { getSeason, getTitleDetail } from "@/server/metadata";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * One episode.
+ *
+ * The page is rendered from the season payload the season route already caches,
+ * so a warm season costs **zero** extra TMDB calls and a cold deep link costs
+ * the season route's one. `generateMetadata` and the render share the memos or
+ * every visit would pay twice.
+ *
+ * The route is checked in three steps before anything is fetched: the media
+ * type, membership in the cached title's season list, then membership in the
+ * cached season's episode list. A typed URL cannot mint a fetch for an episode
+ * the app has no evidence exists.
+ */
+const detailFor = cache((mediaType: "movie" | "tv", tmdbId: number) => getTitleDetail({ mediaType, tmdbId }));
+const seasonFor = cache((tmdbId: number, seasonNumber: number) => getSeason({ tmdbId, seasonNumber }));
+
+type Params = {
+  mediaType: string;
+  tmdbId: string;
+  seasonNumber: string;
+  episodeNumber: string;
+};
+
+export async function generateMetadata({ params }: { params: Promise<Params> }) {
+  const { mediaType: rawType, tmdbId: rawId, seasonNumber: rawSeason, episodeNumber: rawEpisode } =
+    await params;
+  const mediaType = toMediaType(rawType);
+  const tmdbId = toTmdbId(rawId);
+  const seasonNumber = toSeasonNumber(rawSeason);
+  const episodeNumber = toEpisodeNumber(rawEpisode);
+  if (!mediaType || mediaType !== "tv" || tmdbId === null || seasonNumber === null || episodeNumber === null) {
+    return { title: "Browse — Requester" };
+  }
+
+  const { title } = await detailFor(mediaType, tmdbId);
+  if (!title) return { title: "Browse — Requester" };
+
+  // The metadata pass runs before the page body, so the membership check has to
+  // be here too: an episode URL under a season the title does not list must not
+  // mint a season fetch on its way to a 404.
+  const listed = (title.seasons ?? []).find((season) => season.number === seasonNumber);
+  if (!listed) return { title: "Browse — Requester" };
+
+  const { season } = await seasonFor(tmdbId, seasonNumber);
+  const episode = season?.episodes.find((entry) => entry.number === episodeNumber);
+  if (!episode) return { title: "Browse — Requester" };
+
+  return { title: `${episode.name} — ${title.title} — Requester` };
+}
+
+export default async function EpisodePage({ params }: { params: Promise<Params> }) {
+  const { mediaType: rawType, tmdbId: rawId, seasonNumber: rawSeason, episodeNumber: rawEpisode } =
+    await params;
+  const mediaType = toMediaType(rawType);
+  const tmdbId = toTmdbId(rawId);
+  const seasonNumber = toSeasonNumber(rawSeason);
+  const episodeNumber = toEpisodeNumber(rawEpisode);
+  if (!mediaType || mediaType !== "tv" || tmdbId === null || seasonNumber === null || episodeNumber === null) {
+    notFound();
+  }
+
+  const { title, state: titleState } = await detailFor(mediaType, tmdbId);
+  if (!title || titleState === "notfound") notFound();
+
+  const listed = (title.seasons ?? []).find((season) => season.number === seasonNumber);
+  if (!listed) notFound();
+
+  const { season, state: seasonState } = await seasonFor(tmdbId, seasonNumber);
+  if (!season) {
+    // The same two states as the season page, with the same way out: a sentence
+    // that names the failure, and an action that can actually change it.
+    const unconfigured = seasonState === "unconfigured";
+    const current = await getSessionUser();
+    const isAdmin = current?.role === "admin";
+
+    return (
+      <EpisodeShell tmdbId={tmdbId} seasonNumber={seasonNumber} seasonName={listed.name}>
+        <div
+          data-episode-error=""
+          className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5"
+        >
+          <p className="text-sm text-foreground">
+            {unconfigured ? "TMDB isn’t connected." : "We couldn’t load this episode."}
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {unconfigured
+              ? isAdmin
+                ? "A key in Settings is all it takes."
+                : "Ask your admin to connect TMDB in Settings."
+              : "TMDB didn’t answer. Try again in a moment."}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {unconfigured ? null : (
+              <Link
+                href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${episodeNumber}`}
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+              >
+                Try again
+              </Link>
+            )}
+            {unconfigured && isAdmin ? (
+              <Link
+                href="/settings"
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+              >
+                Open settings
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </EpisodeShell>
+    );
+  }
+
+  const index = season.episodes.findIndex((entry) => entry.number === episodeNumber);
+  if (index === -1) notFound();
+
+  const episode = season.episodes[index];
+  if (!episode) notFound();
+  const previous = index > 0 ? season.episodes[index - 1] : null;
+  const next = index < season.episodes.length - 1 ? season.episodes[index + 1] : null;
+  const banner = posterUrl(episode.stillPath, "w780");
+  const meta = [
+    `S${seasonNumber}E${episode.number}`,
+    episode.airDate ? formatAirDate(episode.airDate) : null,
+    episode.runtimeMinutes ? formatRuntime(episode.runtimeMinutes) : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
+
+  return (
+    <EpisodeShell tmdbId={tmdbId} seasonNumber={seasonNumber} seasonName={season.name}>
+      <article className="mt-6 sm:mt-8">
+        <div className="relative aspect-video w-full overflow-hidden rounded-[var(--radius)] border border-border bg-elevated">
+          {banner ? (
+            <img
+              src={banner}
+              alt={`Still from ${episode.name}`}
+              loading="eager"
+              fetchPriority="high"
+              data-episode-banner=""
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 flex items-center justify-center text-2xl font-semibold tracking-tight text-muted"
+            >
+              S{seasonNumber}E{episode.number}
+            </span>
+          )}
+        </div>
+
+        <p data-episode-meta="" className="mt-5 text-xs text-muted">
+          {meta}
+        </p>
+        <h1 className="mt-2 text-balance text-[1.75rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.25rem]">
+          {episode.name}
+        </h1>
+        <p
+          data-episode-overview=""
+          className="mt-4 max-w-[56ch] text-base leading-relaxed text-foreground/90"
+        >
+          {episode.overview ?? "Synopsis not available."}
+        </p>
+      </article>
+
+      <nav aria-label="Episodes" className="mt-10 flex flex-wrap items-start justify-between gap-4 border-t border-border pt-5">
+        {previous ? (
+          <Link
+            href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${previous.number}`}
+            data-episode-prev=""
+            className="group max-w-[45%] rounded text-muted hover:text-foreground"
+          >
+            <span className="block text-[10px] uppercase tracking-[0.12em] text-muted">Previous</span>
+            <span className="block truncate text-sm">
+              <span aria-hidden="true">←</span> {previous.name}
+            </span>
+          </Link>
+        ) : (
+          <span />
+        )}
+        {next ? (
+          <Link
+            href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${next.number}`}
+            data-episode-next=""
+            className="group ml-auto max-w-[45%] rounded text-right text-muted hover:text-foreground"
+          >
+            <span className="block text-[10px] uppercase tracking-[0.12em] text-muted">Next</span>
+            <span className="block truncate text-sm">
+              {next.name} <span aria-hidden="true">→</span>
+            </span>
+          </Link>
+        ) : null}
+      </nav>
+    </EpisodeShell>
+  );
+}
+
+function EpisodeShell({
+  tmdbId,
+  seasonNumber,
+  seasonName,
+  children,
+}: {
+  tmdbId: number;
+  seasonNumber: number;
+  seasonName: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
+      <Link
+        href={`/browse/tv/${tmdbId}/season/${seasonNumber}`}
+        data-episode-back=""
+        className="inline-flex items-center gap-1.5 rounded text-sm text-muted hover:text-foreground"
+      >
+        <span aria-hidden="true">←</span> {seasonName}
+      </Link>
+      {children}
+    </main>
+  );
+}

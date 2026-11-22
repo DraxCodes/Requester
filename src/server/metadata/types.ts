@@ -45,15 +45,24 @@ export type Season = {
   episodeCount: number;
   /** From `air_date`; null when TMDB has no date for the season. */
   airYear: number | null;
+  /**
+   * TMDB `poster_path` for this season. Optional because a payload cached
+   * before this field existed is still valid; the 6 h title TTL fills it in.
+   */
+  posterPath?: string | null;
 };
 
-/** One episode, reduced to what the season list scans. */
+/** One episode, as the season list and the episode page read it. */
 export type Episode = {
   number: number;
   name: string;
   /** TMDB `air_date`, `YYYY-MM-DD`, already validated. Null when absent. */
   airDate: string | null;
   runtimeMinutes: number | null;
+  /** TMDB `still_path` (a 16:9 image). Optional for old cached payloads. */
+  stillPath?: string | null;
+  /** TMDB episode `overview`. Optional; null/absent means "not available". */
+  overview?: string | null;
 };
 
 /**
@@ -67,6 +76,10 @@ export type SeasonDetail = {
   name: string;
   overview: string | null;
   episodes: Episode[];
+  /** TMDB season `poster_path`; null/absent is a typographic card. */
+  posterPath?: string | null;
+  /** TMDB season `air_date`, `YYYY-MM-DD`, when it has one. */
+  airDate?: string | null;
 };
 
 /**

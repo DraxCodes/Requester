@@ -113,6 +113,29 @@ async function captureMatrix(page, prefix, label, path = "/") {
 }
 
 /**
+ * A block screenshot with the sticky header hidden.
+ *
+ * An element taller than the viewport is stitched by scrolling, and the sticky
+ * header then paints across the cards (seen on the season grid). Hiding it for
+ * the shot changes no layout — `visibility` keeps its space — and the block, not
+ * the page chrome, is what these shots are evidence for.
+ */
+async function shotBlock(page, selector, name) {
+  await page.evaluate(() => {
+    const header = document.querySelector("header");
+    if (header) header.style.visibility = "hidden";
+  });
+  try {
+    await page.locator(selector).screenshot({ path: join(EVIDENCE_DIR, name) });
+  } finally {
+    await page.evaluate(() => {
+      const header = document.querySelector("header");
+      if (header) header.style.visibility = "";
+    });
+  }
+}
+
+/**
  * Tab through one screen from the top and record every stop until focus wraps.
  *
  * Stops are recognised by identity, not by tag and label: a settings page has two
@@ -275,12 +298,16 @@ async function seasonSectionState(page) {
     if (!section) return { section: false };
     const list = section.querySelector("[data-season-list]");
     const rows = [...section.querySelectorAll("[data-season-row]")].map((node) => {
-      const spans = node.querySelectorAll("span");
+      const paragraphs = [...node.querySelectorAll("p")];
       return {
         number: node.getAttribute("data-season-row"),
-        label: spans[0]?.textContent?.trim() ?? "",
-        meta: spans[1]?.textContent?.trim() ?? "",
+        label: paragraphs[0]?.textContent?.trim() ?? "",
+        meta: paragraphs[1]?.textContent?.trim() ?? "",
         href: node.getAttribute("href") ?? "",
+        poster: node.querySelector("[data-season-poster]")?.getAttribute("src") ?? null,
+        fallback: node.querySelector("[data-season-poster]")
+          ? null
+          : (node.querySelector("div > span[aria-hidden]")?.textContent?.trim() ?? null),
       };
     });
     const cast = document.querySelector("[data-cast-section]");
@@ -293,6 +320,7 @@ async function seasonSectionState(page) {
       rows,
       scope: section.querySelector("[data-season-scope]")?.textContent?.trim() ?? null,
       display: list ? getComputedStyle(list).display : null,
+      gridColumns: list ? getComputedStyle(list).gridTemplateColumns : null,
       castBeforeSeasons: cast ? before(cast, section) : null,
       seasonsBeforeTrailer: trailer ? before(section, trailer) : null,
     };
@@ -313,6 +341,9 @@ async function seasonPageState(page) {
         color: title ? getComputedStyle(title).color : null,
         unaired: node.hasAttribute("data-episode-unaired"),
         meta: paragraphs[1]?.textContent?.trim() ?? "",
+        synopsis: paragraphs[2]?.textContent?.trim() ?? null,
+        still: node.querySelector("[data-episode-still]")?.getAttribute("src") ?? null,
+        href: node.querySelector("[data-episode-link]")?.getAttribute("href") ?? null,
       };
     });
 
@@ -322,6 +353,11 @@ async function seasonPageState(page) {
       overview: document.querySelector("[data-season-overview]")?.textContent?.trim() ?? null,
       backText: document.querySelector("[data-season-back]")?.textContent?.trim() ?? null,
       backHref: document.querySelector("[data-season-back]")?.getAttribute("href") ?? null,
+      hero: document.querySelector("[data-season-hero]") !== null,
+      poster: document.querySelector("[data-season-hero] [data-season-poster]")?.getAttribute("src") ?? null,
+      heroFallback: document.querySelector("[data-season-hero] span[aria-hidden]")?.textContent?.trim() ?? null,
+      backdrop: document.querySelector("[data-season-hero] img[aria-hidden='true']")?.getAttribute("src") ?? null,
+      stills: document.querySelectorAll("[data-episode-still]").length,
       rows,
       empty: document.querySelector("[data-season-empty]")?.textContent?.trim() ?? null,
       error: document.querySelector("[data-season-error]")?.textContent?.trim() ?? null,
@@ -330,6 +366,22 @@ async function seasonPageState(page) {
       tryAgain: [...document.querySelectorAll("a")].some((node) => node.textContent?.trim() === "Try again"),
     };
   });
+}
+
+/**
+ * The episode page as the browser drew it. One helper for the four states the
+ * capture asserts: banner, identity, synopsis, and the two neighbours.
+ */
+async function episodePageState(page) {
+  return page.evaluate(() => ({
+    banner: document.querySelector("[data-episode-banner]")?.getAttribute("src") ?? null,
+    heading: document.querySelector("h1")?.textContent?.trim() ?? null,
+    meta: document.querySelector("[data-episode-meta]")?.textContent?.trim() ?? null,
+    overview: document.querySelector("[data-episode-overview]")?.textContent?.trim() ?? null,
+    back: document.querySelector("[data-episode-back]")?.getAttribute("href") ?? null,
+    prev: document.querySelector("[data-episode-prev]")?.getAttribute("href") ?? null,
+    next: document.querySelector("[data-episode-next]")?.getAttribute("href") ?? null,
+  }));
 }
 
 /**
@@ -455,15 +507,17 @@ const SEASON_STUB = {
   "85077:2": {
     name: "Season 2",
     overview: "The group grows, the opposition notices, and the sermons start to cost something.",
+    poster_path: "/h1gDWOLatQBeqYnDLPUXtgFjWXL.jpg",
+    air_date: "2021-04-04",
     episodes: [
-      { episode_number: 1, name: "Thunder", air_date: "2021-04-04", runtime: 55 },
-      { episode_number: 2, name: "I Saw You", air_date: "2021-04-11", runtime: 48 },
-      { episode_number: 3, name: "Matthew 4:24", air_date: "2021-04-18", runtime: 51 },
-      { episode_number: 4, name: "The Perfect Opportunity", air_date: "2021-04-25", runtime: 47 },
-      { episode_number: 5, name: "Spirit", air_date: "2021-05-02", runtime: 52 },
-      { episode_number: 6, name: "Unlawful", air_date: "2021-05-09", runtime: 44 },
-      { episode_number: 7, name: "Reckoning", air_date: "2021-05-16", runtime: 56 },
-      { episode_number: 8, name: "Beyond Mountains", air_date: "2021-05-23", runtime: 61 },
+      { episode_number: 1, name: "Thunder", air_date: "2021-04-04", runtime: 55, still_path: "/veYGGZcBkrrJ73WFtfjPVxmlm3t.jpg", overview: "Tension builds among the disciples as the fame of Jesus spreads." },
+      { episode_number: 2, name: "I Saw You", air_date: "2021-04-13", runtime: 48, still_path: "/97LTcBNO5myOVy5tmtO2eXOLBgs.jpg", overview: "A mysterious visitor seeks to meet Jesus, and the disciples are hesitant." },
+      { episode_number: 3, name: "Matthew 4:24", air_date: "2021-04-13", runtime: 51, still_path: "/xZzug3qFNJdz5vo8YnQdRe8V7cs.jpg", overview: "A long day turns into night as the disciples help Jesus with a large crowd." },
+      { episode_number: 4, name: "The Perfect Opportunity", air_date: "2021-05-11", runtime: 47, still_path: "/bGfgX3nX5xgWOWzmvHcItyCXbtX.jpg", overview: "Jesus and the disciples head to Jerusalem for the Feast of Tabernacles." },
+      { episode_number: 5, name: "Spirit", air_date: "2021-05-23", runtime: 52, still_path: "/qglp6jovceCGncL6vPfF1d4Dvei.jpg", overview: "Jesus is pursued by Simon the Zealot after stirring the water." },
+      { episode_number: 6, name: "Unlawful", air_date: "2021-06-23", runtime: 44, still_path: "/zsdnjukB2Qm52odGXE8DcrYqwOK.jpg", overview: "Matthew and Simon search for Mary in the city." },
+      { episode_number: 7, name: "Reckoning", air_date: "2021-06-30", runtime: 56, still_path: "/r3tZUs2inkBLofPHh6Da8JKQ6yt.jpg", overview: "Quintus sends Gaius after learning where Jesus has gone." },
+      { episode_number: 8, name: "Beyond Mountains", air_date: "2021-07-11", runtime: 61, still_path: "/oXVWhQzhrbnFnotQfn4xNPRUyym.jpg", overview: "Jesus and Matthew prepare the sermon on the mount." },
     ],
   },
 };
@@ -2634,12 +2688,16 @@ try {
   );
   const seasonRows = seasonBlock.rows ?? [];
   check(
-    "every season row names its season and links to its own page",
+    "every season card names its season, links to its page and five carry their own poster",
     seasonRows.length === 6 &&
       seasonRows.every((row) => row.href === `/browse/tv/85077/season/${row.number}`) &&
+      seasonRows.filter((row) => (row.poster ?? "").startsWith("/api/img/t/p/")).length === 5 &&
+      seasonRows[seasonRows.length - 1]?.number === "0" &&
+      seasonRows[seasonRows.length - 1]?.poster === null &&
+      seasonRows[seasonRows.length - 1]?.fallback === "S0" &&
       seasonRows[0]?.label === "Season 1" &&
       seasonRows[0]?.meta === "8 episodes · 2019",
-    seasonRows.map((row) => `${row.label}: ${row.meta}`).join(" / "),
+    seasonRows.map((row) => `${row.label}: ${row.meta} ${row.poster ? "art" : `type:${row.fallback}`}`).join(" / "),
   );
   check(
     "specials sort last and keep their own name",
@@ -2657,31 +2715,28 @@ try {
     seasonRequests().length === seasonCallsBefore && detailRequests().length === detailCallsBefore,
     `${seasonRequests().length - seasonCallsBefore} season, ${detailRequests().length - detailCallsBefore} detail`,
   );
-  await page.locator("[data-season-section]").screenshot({
-    path: join(EVIDENCE_DIR, "title-seasons-375-dark.png"),
-  });
+  await shotBlock(page, "[data-season-section]", "title-seasons-375-dark.png");
   // The app has never photographed a hover state; this block adds one, so the
   // affordance is evidence rather than a CSS claim.
   await page.hover('[data-season-row="1"]');
-  await page.locator("[data-season-section]").screenshot({
-    path: join(EVIDENCE_DIR, "title-seasons-hover-375-dark.png"),
-  });
+  await shotBlock(page, "[data-season-section]", "title-seasons-hover-375-dark.png");
 
   const tvTitleShots = await captureMatrix(page, "title-tv", "on a series page", "/browse/tv/85077");
   // The matrix leaves the browser on the last cell: 900 in the light theme.
+  check(
+    "the seasons read as a two-column grid at 375",
+    seasonBlock.display === "grid" && (seasonBlock.gridColumns ?? "").split(" ").length === 2,
+    `${seasonBlock.display} ${seasonBlock.gridColumns}`,
+  );
   const wideSeasons = await seasonSectionState(page);
   check(
-    "at 900 a long season list becomes two columns",
-    wideSeasons.display === "grid",
-    wideSeasons.display ?? "none",
+    "at 900 the season grid grows to at least four columns",
+    wideSeasons.display === "grid" && (wideSeasons.gridColumns ?? "").split(" ").length >= 4,
+    `${wideSeasons.display} ${wideSeasons.gridColumns}`,
   );
-  await page.locator("[data-season-section]").screenshot({
-    path: join(EVIDENCE_DIR, "title-seasons-900-light.png"),
-  });
+  await shotBlock(page, "[data-season-section]", "title-seasons-900-light.png");
   await page.hover('[data-season-row="2"]');
-  await page.locator("[data-season-section]").screenshot({
-    path: join(EVIDENCE_DIR, "title-seasons-hover-900-light.png"),
-  });
+  await shotBlock(page, "[data-season-section]", "title-seasons-hover-900-light.png");
 
   // One season is a row, not a heading over a row.
   await page.setViewportSize({ width: 375, height: 812 });
@@ -2700,9 +2755,7 @@ try {
       singleSeason.rows[0]?.meta === "10 episodes · 2025",
     JSON.stringify({ heading: singleSeason.heading, rows: singleSeason.rows }),
   );
-  await page.locator("[data-season-section]").screenshot({
-    path: join(EVIDENCE_DIR, "title-season-single-375-dark.png"),
-  });
+  await shotBlock(page, "[data-season-section]", "title-season-single-375-dark.png");
 
   // A film has no season list at all, whatever the payload says.
   await page.goto(`${BASE_URL}/browse/movie/438631`, { waitUntil: "networkidle" });
@@ -2762,8 +2815,112 @@ try {
       seasonOne.chip === 0,
     `overview ${seasonOne.overview ? "present" : "missing"}, chip ${seasonOne.chip}`,
   );
+  check(
+    "the season page has its own cover over the series backdrop",
+    seasonOne.hero &&
+      (seasonOne.poster ?? "").startsWith("/api/img/t/p/") &&
+      (seasonOne.backdrop ?? "").startsWith("/api/img/t/p/"),
+    `hero ${seasonOne.hero}, poster ${seasonOne.poster ? "yes" : "no"}, backdrop ${seasonOne.backdrop ? "yes" : "no"}`,
+  );
+  check(
+    "every episode row has a still, a synopsis and a link to its page",
+    seasonOne.rows.length === 8 &&
+      seasonOne.stills === 8 &&
+      seasonOne.rows.every(
+        (row) =>
+          (row.still ?? "").startsWith("/api/img/t/p/") &&
+          (row.synopsis ?? "").length > 20 &&
+          row.href === `/browse/tv/85077/season/1/episode/${row.number}`,
+      ),
+    `${seasonOne.stills} stills, first ${seasonOne.rows[0]?.synopsis ? "has a synopsis" : "has none"}`,
+  );
 
   const seasonShots = await captureMatrix(page, "season", "on a season page", "/browse/tv/85077/season/1");
+
+  // ---- The episode page ---------------------------------------------------
+  // Rendered from the same season payload: a warm season must cost no call.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const episodeCallsBefore = seasonRequests().length;
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/1/episode/1`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+  const firstEpisode = await episodePageState(page);
+  check(
+    "the episode page opens from the season cache without another season call",
+    seasonRequests().length === episodeCallsBefore,
+    `${seasonRequests().length - episodeCallsBefore} call(s)`,
+  );
+  check(
+    "an episode page shows the banner, the episode identity and its synopsis",
+    (firstEpisode.banner ?? "").startsWith("/api/img/t/p/") &&
+      firstEpisode.heading === "I Have Called You by Name" &&
+      (firstEpisode.meta ?? "").startsWith("S1E1") &&
+      (firstEpisode.overview ?? "").startsWith("Two brothers struggle"),
+    `${firstEpisode.meta} · banner ${firstEpisode.banner ? "yes" : "no"}`,
+  );
+  check(
+    "the episode page links back to its season and on to the next episode",
+    firstEpisode.back === "/browse/tv/85077/season/1" &&
+      firstEpisode.prev === null &&
+      firstEpisode.next === "/browse/tv/85077/season/1/episode/2",
+    `back ${firstEpisode.back}, prev ${firstEpisode.prev}, next ${firstEpisode.next}`,
+  );
+  // Four states for the new route: both widths, both themes, each with the
+  // no-overflow assertion `captureMatrix` applies to every other screen.
+  const episodeShots = await captureMatrix(page, "episode", "on an episode page", "/browse/tv/85077/season/1/episode/1");
+  check(
+    "the episode matrix cost no season call",
+    seasonRequests().length === episodeCallsBefore,
+    `${seasonRequests().length - episodeCallsBefore} call(s)`,
+  );
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/1/episode/2`, { waitUntil: "networkidle" });
+  const secondEpisode = await episodePageState(page);
+  check(
+    "the second episode links back to the first",
+    secondEpisode.prev === "/browse/tv/85077/season/1/episode/1",
+    secondEpisode.prev ?? "no prev",
+  );
+
+  // Aired, with a still and no synopsis: the honest sentence, not a blank.
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/5/episode/6`, { waitUntil: "networkidle" });
+  const noSynopsis = await episodePageState(page);
+  check(
+    "an episode TMDB has no synopsis for says so, and keeps its banner",
+    noSynopsis.overview === "Synopsis not available." &&
+      (noSynopsis.banner ?? "").startsWith("/api/img/t/p/"),
+    `${noSynopsis.overview} · banner ${noSynopsis.banner ? "yes" : "no"}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "episode-no-synopsis-375-dark.png"), fullPage: true });
+
+  // Unknown and malformed episode URLs are 404s before any fetch.
+  const episodeCallsBeforeBad = seasonRequests().length;
+  const badEpisode = await page.goto(`${BASE_URL}/browse/tv/85077/season/1/episode/99`, { waitUntil: "networkidle" });
+  const badEpisodeShape = await page.goto(`${BASE_URL}/browse/tv/85077/season/1/episode/abc`, { waitUntil: "networkidle" });
+  const movieEpisode = await page.goto(`${BASE_URL}/browse/movie/85077/season/1/episode/1`, { waitUntil: "networkidle" });
+  // An unlisted season must 404 without minting the season fetch that metadata
+  // would otherwise make before the body checks membership.
+  const unlistedEpisodeSeason = await page.goto(`${BASE_URL}/browse/tv/85077/season/9/episode/1`, { waitUntil: "networkidle" });
+  check(
+    "an unknown or malformed episode URL is a 404",
+    badEpisode?.status() === 404 &&
+      badEpisodeShape?.status() === 404 &&
+      movieEpisode?.status() === 404 &&
+      unlistedEpisodeSeason?.status() === 404,
+    `${badEpisode?.status()} / ${badEpisodeShape?.status()} / ${movieEpisode?.status()} / ${unlistedEpisodeSeason?.status()}`,
+  );
+  check(
+    "a rejected episode URL never reaches TMDB",
+    seasonRequests().length === episodeCallsBeforeBad,
+    `${seasonRequests().length - episodeCallsBeforeBad} calls`,
+  );
 
   // An empty season says so; it does not render an empty list.
   await page.setViewportSize({ width: 375, height: 812 });
@@ -2776,8 +2933,16 @@ try {
     "an empty season says so instead of rendering an empty list",
     emptySeason.rows.length === 0 &&
       emptySeason.empty === "TMDB lists no episodes for this season yet." &&
-      emptySeason.heading === "Specials",
-    JSON.stringify({ rows: emptySeason.rows.length, empty: emptySeason.empty, heading: emptySeason.heading }),
+      emptySeason.heading === "Specials" &&
+      emptySeason.poster === null &&
+      emptySeason.heroFallback === "S0",
+    JSON.stringify({
+      rows: emptySeason.rows.length,
+      empty: emptySeason.empty,
+      heading: emptySeason.heading,
+      poster: emptySeason.poster,
+      fallback: emptySeason.heroFallback,
+    }),
   );
   await page.screenshot({ path: join(EVIDENCE_DIR, "season-empty-375-dark.png"), fullPage: true });
 
@@ -2806,6 +2971,19 @@ try {
     `status ${coldFail?.status()}, error ${coldState.error ? "shown" : "missing"}, retry ${coldState.tryAgain}`,
   );
   await page.screenshot({ path: join(EVIDENCE_DIR, "season-error-375-dark.png"), fullPage: true });
+
+  // The episode route's error state offers the same way out as its sibling.
+  await page.goto(`${BASE_URL}/browse/tv/85077/season/3/episode/1`, { waitUntil: "networkidle" });
+  const episodeError = await page.evaluate(() => ({
+    error: document.querySelector("[data-episode-error]") !== null,
+    retry: [...document.querySelectorAll("a")].some((node) => node.textContent?.trim() === "Try again"),
+  }));
+  check(
+    "an episode that fails with nothing cached offers a retry",
+    episodeError.error && episodeError.retry,
+    `error ${episodeError.error}, retry ${episodeError.retry}`,
+  );
+  await page.screenshot({ path: join(EVIDENCE_DIR, "episode-error-375-dark.png"), fullPage: true });
 
   // Something cached and TMDB down: the list survives, and says it is old.
   // The seeded row is fresh, so it has to be aged past the 6-hour TTL first —
@@ -3327,14 +3505,17 @@ try {
       "- `title-trailer-single-375-dark.png` (a title with one video)",
       "- `title-no-trailer-375-dark.png` (a title with no playable video)",
       ...tvTitleShots.map((name) => `- \`${name}\` (a series page, with its season list)`),
-      "- `title-seasons-375-dark.png`, `title-seasons-hover-375-dark.png` (the season list close up, and a hovered row)",
-      "- `title-seasons-900-light.png`, `title-seasons-hover-900-light.png` (the two-column season list at 900)",
-      "- `title-season-single-375-dark.png` (a one-season series: one row, no heading)",
+      "- `title-seasons-375-dark.png`, `title-seasons-hover-375-dark.png` (the season grid close up, and a hovered card)",
+      "- `title-seasons-900-light.png`, `title-seasons-hover-900-light.png` (the four-column season grid at 900)",
+      "- `title-season-single-375-dark.png` (a one-season series: one card, no heading)",
       ...seasonShots.map((name) => `- \`${name}\` (a season page)`),
       "- `season-empty-375-dark.png` (a season TMDB has no episodes for)",
       "- `season-unaired-375-dark.png` (a season with unaired episodes, muted)",
       "- `season-error-375-dark.png` (TMDB down, nothing cached)",
       "- `season-stale-375-dark.png` (TMDB down, cached episodes kept)",
+      ...episodeShots.map((name) => `- \`${name}\` (an episode page)`),
+      "- `episode-no-synopsis-375-dark.png` (an aired episode TMDB has no synopsis for)",
+      "- `episode-error-375-dark.png` (an episode whose season cannot be loaded: a retry is offered)",
       ...askShots.map((name) => `- \`${name}\` (a title page, ask chip)`),
       ...stateShots.map(
         (name) => `- \`${name}\` (a title page, ${name.replace(/^title-/, "").replace(/-\d+-\w+\.png$/, "")} chip)`,

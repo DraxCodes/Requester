@@ -39,3 +39,16 @@ export function toSeasonNumber(value: string): number | null {
   const number = Number(value);
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
+
+/**
+ * An episode number is a positive integer, parsed the same way as a season.
+ *
+ * The episode page still checks it against the cached season payload before
+ * rendering: the shape says "this could be a number", the payload says "this
+ * season has it".
+ */
+export function toEpisodeNumber(value: string): number | null {
+  if (!/^\d{1,4}$/.test(value)) return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}

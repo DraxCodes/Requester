@@ -1,7 +1,8 @@
 import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { formatAirDate, formatEpisodeCount, formatRuntime, formatSeasonName, todayIso } from "@/lib/format";
+import { posterUrl } from "@/lib/poster";
+import { formatAirDate, formatEpisodeCount, formatRuntime, formatSeasonName, synopsisExcerpt, todayIso } from "@/lib/format";
 import { toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
 import { cn } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
@@ -104,20 +105,73 @@ export default async function SeasonPage({
 
   const episodes = season.episodes;
   const today = todayIso();
+  const backdrop = posterUrl(title.backdropPath, "w1280");
 
   return (
     <SeasonShell tmdbId={tmdbId} seriesTitle={title.title}>
-      <header className="mt-6 sm:mt-8">
-        <h1 className="text-balance text-[1.75rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.25rem]">
-          {season.name}
-        </h1>
-        <p data-season-meta="" className="mt-2 text-sm text-muted">
-          {formatEpisodeCount(episodes.length, listed.airYear)}
-        </p>
+      {/* The season's own cover, over the series backdrop: TMDB issues no
+          per-season backdrop, so the show's art is the honest background and
+          the season poster is the thing that identifies the page. */}
+      <header
+        data-season-hero=""
+        className="relative mt-6 overflow-hidden rounded-[var(--radius)] border border-border sm:mt-8"
+      >
+        {backdrop ? (
+          <img
+            src={backdrop}
+            alt=""
+            aria-hidden="true"
+            loading="eager"
+            fetchPriority="high"
+            className="absolute inset-0 h-full w-full object-cover opacity-25"
+          />
+        ) : null}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-background via-background/85 to-background/40"
+        />
+
+        <div className="relative flex items-end gap-4 p-4 sm:gap-6 sm:p-6">
+          <div className="w-24 shrink-0 sm:w-36">
+            <div className="relative aspect-[2/3] overflow-hidden rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated">
+              {(() => {
+                const full = posterUrl(season.posterPath, "w342");
+                const retina = posterUrl(season.posterPath, "w500");
+                return full ? (
+                  <img
+                    src={full}
+                    srcSet={retina ? `${full} 1x, ${retina} 2x` : undefined}
+                    alt={`${season.name} poster`}
+                    loading="eager"
+                    decoding="async"
+                    data-season-poster=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 flex items-center justify-center px-2 text-center text-xl font-semibold tracking-tight text-muted"
+                  >
+                    S{seasonNumber}
+                  </span>
+                );
+              })()}
+            </div>
+          </div>
+
+          <div className="min-w-0 pb-1">
+            <h1 className="text-balance text-[1.75rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.25rem]">
+              {season.name}
+            </h1>
+            <p data-season-meta="" className="mt-2 text-sm text-muted">
+              {formatEpisodeCount(episodes.length, listed.airYear)}
+            </p>
+          </div>
+        </div>
       </header>
 
       {season.overview ? (
-        <p data-season-overview="" className="mt-5 max-w-[62ch] text-base leading-relaxed text-foreground/90">{season.overview}</p>
+        <p data-season-overview="" className="mt-5 max-w-[56ch] text-base leading-relaxed text-foreground/90">{season.overview}</p>
       ) : null}
 
       {episodes.length === 0 ? (
@@ -127,7 +181,13 @@ export default async function SeasonPage({
       ) : (
         <ol role="list" data-episode-list="" className="mt-8 border-t border-border sm:mt-10">
           {episodes.map((episode) => (
-            <EpisodeRow key={`${episode.number}`} episode={episode} today={today} />
+            <EpisodeRow
+              key={`${episode.number}`}
+              tmdbId={tmdbId}
+              seasonNumber={seasonNumber}
+              episode={episode}
+              today={today}
+            />
           ))}
         </ol>
       )}
@@ -167,18 +227,36 @@ function SeasonShell({
 }
 
 /**
- * One episode, as a row.
+ * One episode, as a row that opens its page.
  *
- * Number, title, date, runtime — no synopsis: twenty clamped overviews bury the
- * dates the season is scanned for, and the season's own synopsis above the list
- * carries the context. An unaired episode keeps its date and is muted, because
- * hiding it would make a show that is mid-season look finished.
+ * The still gives the list its art; the date and runtime stay a scan line; a
+ * two-line synopsis answers "what is this about" without a click. Where TMDB
+ * has no synopsis the row says nothing — twenty grey "not available" lines
+ * would read as a broken season — and the episode page carries the sentence.
+ *
+ * An unaired episode keeps its date and is muted, because hiding it would make
+ * a show that is mid-season look finished.
  */
-function EpisodeRow({ episode, today }: { episode: Episode; today: string }) {
+function EpisodeRow({
+  tmdbId,
+  seasonNumber,
+  episode,
+  today,
+}: {
+  tmdbId: number;
+  seasonNumber: number;
+  episode: Episode;
+  today: string;
+}) {
   const unaired = episode.airDate !== null && episode.airDate > today;
-  const meta = [episode.airDate ? formatAirDate(episode.airDate) : null, episode.runtimeMinutes ? formatRuntime(episode.runtimeMinutes) : null]
+  const meta = [
+    episode.airDate ? formatAirDate(episode.airDate) : "No date yet",
+    episode.runtimeMinutes ? formatRuntime(episode.runtimeMinutes) : null,
+  ]
     .filter((part): part is string => part !== null)
     .join(" · ");
+  const still = posterUrl(episode.stillPath, "w300");
+  const excerpt = synopsisExcerpt(episode.overview);
 
   return (
     <li
@@ -186,14 +264,52 @@ function EpisodeRow({ episode, today }: { episode: Episode; today: string }) {
       data-episode-unaired={unaired ? "" : undefined}
       className="border-b border-border"
     >
-      <div className="flex items-baseline gap-4 px-1 py-3 sm:grid sm:grid-cols-[3rem_1fr_auto] sm:gap-6">
-        <span className="w-6 shrink-0 text-right text-sm tabular-nums text-muted sm:w-auto">{episode.number}</span>
-        <div className="min-w-0">
-          <p className={cn("text-sm font-medium", unaired ? "text-muted" : "text-foreground")}>{episode.name}</p>
-          <p className="mt-0.5 text-xs text-muted sm:hidden">{meta || "No date yet"}</p>
+      <Link
+        href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${episode.number}`}
+        data-episode-link=""
+        className="group flex items-start gap-3 px-1 py-3 hover:bg-elevated sm:gap-4"
+      >
+        <div className="relative aspect-video w-[7rem] shrink-0 overflow-hidden rounded-[calc(var(--radius)-0.35rem)] border border-border bg-elevated sm:w-36">
+          {still ? (
+            <img
+              src={still}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+              data-episode-still=""
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 flex items-center justify-center text-xs font-medium text-muted sm:text-sm"
+            >
+              S{seasonNumber}E{episode.number}
+            </span>
+          )}
+          {still ? (
+            <span
+              aria-hidden="true"
+              className="absolute bottom-1 left-1 rounded bg-background/85 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-foreground"
+            >
+              E{episode.number}
+            </span>
+          ) : null}
         </div>
-        <span className="hidden shrink-0 text-xs text-muted sm:block sm:text-right">{meta || "No date yet"}</span>
-      </div>
+
+        <div className="min-w-0 flex-1">
+          <p className={cn("text-sm font-medium", unaired ? "text-muted" : "text-foreground")}>
+            {episode.name}
+          </p>
+          <p className="mt-0.5 text-xs text-muted">{meta}</p>
+          {excerpt ? (
+            <p className="mt-1.5 break-words text-sm leading-relaxed text-foreground/70">
+              {excerpt}
+            </p>
+          ) : null}
+        </div>
+      </Link>
     </li>
   );
 }
