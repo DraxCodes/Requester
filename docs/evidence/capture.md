@@ -1,9 +1,9 @@
 # Capture report
 
-- Commit: `843e580` + uncommitted changes
+- Commit: `e10d1b5` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
-- Server: the real production build on http://localhost:3100, verify-only secrets
+- Server: the real production build on http://localhost:3210, verify-only secrets
 
 ## Screenshots
 
@@ -103,6 +103,7 @@
 - `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)
 - `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp takes the danger tone)
 - `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (a created account: its role, the cleared password, the one-time sentence)
+- `settings-update-375-dark.png` (the update row naming a newer release, with `Check now` beside it)
 - `setup-done-375-dark.png` (the one-time card)
 - `search-pending-375-dark.png` (busy)
 - `search-empty-375-dark.png` (no results, shelf filter)
@@ -255,11 +256,18 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | ban asks first and names the consequence | Dana Whitmore User dana@example.test Role User Admin Save role Dana Whitmore will be signed out and can’t sign in until unbanned. Ban Dana Cancel |
 | PASS | a banned account reads Banned, offers Unban, and no role control | user, 0 select(s) |
 | PASS | unban restores the account without changing its role | user, banned false |
-| PASS | the instance block names version, database and schema | Versionverify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
 | PASS | no horizontal overflow on settings at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on settings at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 light | 900 <= 900 |
+| PASS | a reload inside the freshness window does not check the feed again | 1 then 1 calls |
+| PASS | Check now names a newer release in place | 1 call(s) |
+| PASS | a failed update check says so without the danger tone | Last check failed: could not read the update source · just now |
+| PASS | the failed check was the one attempted | 1 call(s) |
+| PASS | a failed check is stamped: a reload keeps it and does not retry | kept, 3 calls |
+| PASS | restoring the feed returns the row to up to date | 1 call(s) |
 | PASS | a saved key shows only its last four, and the plaintext is never rendered | mask ••••cdef; field cleared: true |
 | PASS | a test of the saved row leaves a past-tense stamp with the version | stamp present |
 | PASS | saving the integration clears the stamp it invalidated | cleared |
@@ -362,7 +370,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on a season page at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on a season page at 900 light | 900 <= 900 |
 | PASS | an empty season says so instead of rendering an empty list | {"rows":0,"empty":"TMDB lists no episodes for this season yet.","heading":"Specials"} |
-| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “26 Nov 2026” |
+| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “29 Nov 2026” |
 | PASS | a season that fails with nothing cached offers a retry | status 200, error shown, retry true |
 | PASS | a failed refresh keeps the cached episodes and says they are old | stale true, 8 rows |
 | PASS | a film, an unlisted season and a non-numeric season are all 404s | 404 / 404 / 404 |
@@ -387,7 +395,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 55/55 |
-| PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 23/23 |
+| PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 24/24 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 54/54 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 9/9 |
@@ -402,8 +410,9 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the series keyboard pass reaches all six season rows | 6 rows: 1 / 2 / 3 / 4 / 5 / 0 |
 | PASS | the season page's back link is the first content stop, with a ring | a:← The Chosen |
 | PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 54 |
-| PASS | the settings tab order reaches both integrations | 23 stops, page / form / radarr / sonarr |
-| PASS | the settings tab order reaches the account controls | 23 stops |
+| PASS | the settings tab order reaches both integrations | 24 stops, page / form / radarr / sonarr |
+| PASS | the settings tab order reaches the account controls | 24 stops |
+| PASS | the settings tab order reaches the update check | Requester / Settings / Alexandra WhitmoreAlexandra Whitmore▾ / New key / Save TMDB key / Name / Address / API key / Save / Test connection / Name / Address / API key / Save / Test connection / Role / Save role / Ban / Name / Email / Initial password / Add account / Check now / Back to the shelf |
 | PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
 | PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Settings / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse |
 | PASS | the list's retry is a keyboard stop | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:The Lord of the Rings: The Rings of Powe / a:Encanto / a:Dune / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
