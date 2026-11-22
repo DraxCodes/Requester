@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `0e482b0` + uncommitted changes
+- Commit: `843e580` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -101,6 +101,8 @@
 - `setup-900-light.png` (first run)
 - `settings-test-375-dark.png` (a plain-language connection result)
 - `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)
+- `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp takes the danger tone)
+- `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (a created account: its role, the cleared password, the one-time sentence)
 - `setup-done-375-dark.png` (the one-time card)
 - `search-pending-375-dark.png` (busy)
 - `search-empty-375-dark.png` (no results, shelf filter)
@@ -129,7 +131,7 @@
 - `account-menu-375-dark.png`, `account-menu-900-light.png` (the account menu open)
 
 One state is asserted but not photographed: the *unset* sentence a non-admin reads.
-Reaching it needs a second account inside the evidence run for one line of text, so
+Reaching it needs a second sign-in inside the evidence run for one line of text, so
 `tests/request-copy.test.ts` pins it instead; the admin's version is `requests-unset-375-dark.png`.
 
 ## Assertions
@@ -245,14 +247,29 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | a failed connection test answers in plain language | Couldn't reach that address. Is Radarr running and on the same network? |
 | PASS | no key is echoed into the connection result | Couldn't reach that address. Is Radarr running and on the same network? |
 | PASS | the wordmark links home and Settings marks the current page | {"brand":"Requester","settingsCurrent":"page"} |
+| PASS | your own account is named, offers no controls, and says why the last admin is protected | 0 select(s), ban false, sentence true |
+| PASS | creating an account names the person and clears the password | Dana Whitmore can sign in now with the password you set. / field cleared |
+| PASS | the new account survives a reload with its role | user / Dana WhitmoreUserdana@example.testRoleUserAdminSave roleBan |
+| PASS | a role change to admin is saved | admin |
+| PASS | and back to user | user |
+| PASS | ban asks first and names the consequence | Dana Whitmore User dana@example.test Role User Admin Save role Dana Whitmore will be signed out and can’t sign in until unbanned. Ban Dana Cancel |
+| PASS | a banned account reads Banned, offers Unban, and no role control | user, 0 select(s) |
+| PASS | unban restores the account without changing its role | user, banned false |
+| PASS | the instance block names version, database and schema | Versionverify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) |
 | PASS | no horizontal overflow on settings at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on settings at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 light | 900 <= 900 |
 | PASS | a saved key shows only its last four, and the plaintext is never rendered | mask ••••cdef; field cleared: true |
+| PASS | a test of the saved row leaves a past-tense stamp with the version | stamp present |
+| PASS | saving the integration clears the stamp it invalidated | cleared |
+| PASS | a test with a typed key does not stamp the saved row | no stamp |
+| PASS | the saved-row stamp returns on a real test | stamp present |
+| PASS | a failed stored-row test keeps the past tense and takes the danger tone | Last check failed · just now |
+| PASS | the stamp reads passed again once the address is restored | stamp present |
 | PASS | both integrations are saved and shown masked to their last four | ••••cdef / ••••3210 |
 | PASS | requests with no defaults offers one setup card per connected app | 2 cards: radarr, sonarr |
-| PASS | the setup form reads profiles and folders from each app | 3 radarr, 3 sonarr calls |
+| PASS | the setup form reads profiles and folders from each app | 7 radarr, 3 sonarr calls |
 | PASS | no horizontal overflow on the setup step at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the setup step at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the setup step at 375 light | 375 <= 375 |
@@ -370,7 +387,7 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 55/55 |
-| PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 16/16 |
+| PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 23/23 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 54/54 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 9/9 |
@@ -385,7 +402,8 @@ Reaching it needs a second account inside the evidence run for one line of text,
 | PASS | the series keyboard pass reaches all six season rows | 6 rows: 1 / 2 / 3 / 4 / 5 / 0 |
 | PASS | the season page's back link is the first content stop, with a ring | a:← The Chosen |
 | PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 54 |
-| PASS | the settings tab order reaches both integrations | 16 stops, page / form / radarr / sonarr |
+| PASS | the settings tab order reaches both integrations | 23 stops, page / form / radarr / sonarr |
+| PASS | the settings tab order reaches the account controls | 23 stops |
 | PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
 | PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Settings / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse |
 | PASS | the list's retry is a keyboard stop | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:The Lord of the Rings: The Rings of Powe / a:Encanto / a:Dune / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
