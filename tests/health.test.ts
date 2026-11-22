@@ -68,6 +68,16 @@ describe("health probe", () => {
     await expect(response.json()).resolves.toMatchObject({ ok: true });
   });
 
+  /**
+   * The probe is public. The update row is admin-only, so the release posture
+   * must not appear here — not even a boolean.
+   */
+  it("keeps the public body to ok and version", async () => {
+    const body = (await GET().json()) as Record<string, unknown>;
+
+    expect(Object.keys(body).sort()).toEqual(["ok", "version"]);
+  });
+
   it("returns a generic body when the database is unreachable", async () => {
     state.failure = true;
 

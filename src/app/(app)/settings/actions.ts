@@ -11,6 +11,7 @@ import {
   type Actor,
 } from "@/server/auth/users";
 import { integrationLabel, isIntegrationType, type IntegrationType } from "@/lib/integration";
+import { loadEnv } from "@/server/env";
 import {
   listIntegrations,
   saveIntegration,
@@ -19,6 +20,7 @@ import {
   testUsedStoredRow,
   writeCheckStamp,
 } from "@/server/settings";
+import { resolveUpdate } from "@/server/update";
 
 /**
  * Settings writes.
@@ -141,6 +143,23 @@ export async function setAccountBanned(
       ? `${result.user.name} is banned and signed out.`
       : `${result.user.name} can sign in again.`,
   };
+}
+
+/**
+ * "Check now": the same guards as a load-time check, with the freshness window
+ * bypassed because the admin asked. A non-admin gets nothing and writes nothing.
+ */
+export async function checkUpdate(): Promise<void> {
+  if (!(await isAdmin())) return;
+
+  const env = loadEnv();
+  await resolveUpdate({
+    manifestUrl: env.updateManifestUrl,
+    appVersion: env.appVersion,
+    force: true,
+  });
+
+  revalidatePath("/settings");
 }
 
 export async function saveArr(_previous: SettingsState, formData: FormData): Promise<SettingsState> {

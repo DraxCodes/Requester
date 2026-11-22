@@ -9,8 +9,10 @@
 
 import { join } from "node:path";
 
-export const PORT = 3100;
-export const BASE_URL = `http://localhost:${PORT}`;
+const port = process.env.CAPTURE_PORT ?? "3100";
+
+export const PORT = Number(port);
+export const BASE_URL = `http://localhost:${port}`;
 
 export const DB_DIR = join(process.cwd(), "data", "verify");
 export const DB_PATH = join(DB_DIR, "requester.db");
@@ -38,7 +40,7 @@ export function serverEnv() {
     DATABASE_PATH: DB_PATH,
     BETTER_AUTH_SECRET: VERIFY_AUTH_SECRET,
     ENCRYPTION_KEY: VERIFY_ENCRYPTION_KEY,
-    APP_VERSION: "verify",
+    APP_VERSION: "0.1.0-verify",
     NEXT_TELEMETRY_DISABLED: "1",
   };
 }

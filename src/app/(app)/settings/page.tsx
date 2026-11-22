@@ -10,8 +10,10 @@ import {
   readCheckStamp,
   type IntegrationSummary,
 } from "@/server/settings";
+import { resolveUpdate } from "@/server/update";
 import { AccountsSection, type AccountRow } from "./accounts";
 import { SettingsForm, type ArrCheckValue, type IntegrationFormValue } from "./settings-form";
+import { UpdateControl } from "./update-control";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
@@ -65,6 +67,11 @@ export default async function SettingsPage() {
 
   const env = loadEnv();
   const schema = readSchemaStatus();
+  const update = await resolveUpdate({
+    manifestUrl: env.updateManifestUrl,
+    appVersion: env.appVersion,
+    now,
+  });
 
   return (
     // Same outer width as the header and the shelf, so the cards share the
@@ -123,6 +130,16 @@ export default async function SettingsPage() {
                 {schema.current
                   ? `Current (${schema.applied} of ${schema.expected} migrations)`
                   : `Behind (${schema.applied} of ${schema.expected} migrations) — run npm run db:migrate and restart.`}
+              </dd>
+            </div>
+            {/* A fact about the release, never an offer to update. The comparison
+                is against the version this build reports, so an upgrade corrects
+                an old stamp without waiting for another check. */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <dt className="w-24 shrink-0 text-muted">Update</dt>
+              <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-foreground">
+                <span data-update-line>{update.line}</span>
+                {update.canCheck ? <UpdateControl /> : null}
               </dd>
             </div>
           </dl>

@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import { clearRequests, clearRow, seed, seedRequests, seedRows, seedSeasons, SEASON_FIXTURES, readAdminUserId } from "./seed.mjs";
 import { settleImages } from "./settle-images.mjs";
 import { startArrStub } from "./arr-stub.mjs";
+import { startUpdateStub } from "./update-stub.mjs";
 import {
   ADMIN,
   BASE_URL,
@@ -537,6 +538,12 @@ process.env.TMDB_API_ROOT = `http://127.0.0.1:${stubPort}/3`;
 // below, so one run can photograph all four words.
 const radarrStub = await startArrStub({ kind: "radarr", postDelayMs: 900 });
 const sonarrStub = await startArrStub({ kind: "sonarr" });
+
+// The operator's release manifest. Started before the server because the row
+// checks on the first settings render; the version and a failure are switched
+// per assertion below.
+const updateStub = await startUpdateStub({ version: "0.1.0-verify" });
+process.env.UPDATE_MANIFEST_URL = updateStub.url;
 
 const seedResult = seed();
 mkdirSync(EVIDENCE_DIR, { recursive: true });
@@ -1851,8 +1858,87 @@ try {
       instanceRows.some((row) => row.startsWith("Schema") && /Current \(\d+ of \d+ migrations\)/.test(row)),
     instanceRows.join(" / "),
   );
+  check(
+    "the instance block names update availability without an action",
+    instanceRows.some((row) => row.startsWith("Update") && /Up to date · checked /.test(row)),
+    instanceRows.find((row) => row.startsWith("Update")) ?? "(no row)",
+  );
 
   const settingsShots = await captureMatrix(page, "settings", "on settings", "/settings");
+
+  // ---- Update availability ------------------------------------------------
+  // Every navigation since the first settings render was inside the freshness
+  // window, so one check should have covered all of them.
+  const callsBeforeReload = updateStub.calls.length;
+  await page.reload({ waitUntil: "networkidle" });
+  check(
+    "a reload inside the freshness window does not check the feed again",
+    updateStub.calls.length === callsBeforeReload,
+    `${callsBeforeReload} then ${updateStub.calls.length} calls`,
+  );
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  updateStub.configure({ version: "9.9.9" });
+  const beforeAvailable = updateStub.calls.length;
+  await page.click('main dl button:has-text("Check now")');
+  await waitForText(page, "[data-update-line]", "v9.9.9 available");
+  check(
+    "Check now names a newer release in place",
+    updateStub.calls.length === beforeAvailable + 1,
+    `${updateStub.calls.length - beforeAvailable} call(s)`,
+  );
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-update-375-dark.png"), fullPage: true });
+
+  updateStub.configure({ fail: true });
+  const beforeFailed = updateStub.calls.length;
+  await page.click('main dl button:has-text("Check now")');
+  await waitForText(page, "[data-update-line]", "Last check failed");
+  const failedUpdate = await page.evaluate(() => {
+    const line = document.querySelector("[data-update-line]");
+    const cell = line?.closest("dd");
+    return {
+      text: (line?.textContent ?? "").trim(),
+      danger: cell?.classList.contains("text-danger") ?? false,
+    };
+  });
+  check(
+    "a failed update check says so without the danger tone",
+    failedUpdate.text.includes("Last check failed") && failedUpdate.danger === false,
+    `${failedUpdate.text}${failedUpdate.danger ? " (danger)" : ""}`,
+  );
+
+  const callsAfterFailure = updateStub.calls.length;
+  check(
+    "the failed check was the one attempted",
+    callsAfterFailure === beforeFailed + 1,
+    `${callsAfterFailure - beforeFailed} call(s)`,
+  );
+  await page.reload({ waitUntil: "networkidle" });
+  const reloadedFailure = await page.evaluate(
+    () => document.querySelector("[data-update-line]")?.textContent ?? "",
+  );
+  check(
+    "a failed check is stamped: a reload keeps it and does not retry",
+    reloadedFailure.includes("Last check failed") && updateStub.calls.length === callsAfterFailure,
+    `${reloadedFailure.includes("Last check failed") ? "kept" : "lost"}, ${updateStub.calls.length} calls`,
+  );
+
+  updateStub.configure({ fail: false, version: "0.1.0-verify" });
+  const beforeRestored = updateStub.calls.length;
+  await page.click('main dl button:has-text("Check now")');
+  await waitForText(page, "[data-update-line]", "Up to date");
+  check(
+    "restoring the feed returns the row to up to date",
+    updateStub.calls.length === beforeRestored + 1,
+    `${updateStub.calls.length - beforeRestored} call(s)`,
+  );
 
   // The thesis promises "keys masked after paste", and every shot so far only
   // shows the unset state. Save a correctly shaped key and look at what comes back.
@@ -3127,6 +3213,11 @@ try {
       settingsStops.some((stop) => stop.label === "Save role"),
     `${settingsStops.length} stops`,
   );
+  check(
+    "the settings tab order reaches the update check",
+    settingsStops.some((stop) => stop.label === "Check now"),
+    settingsStops.map((stop) => stop.label).join(" / "),
+  );
 
   // The chip is a control in exactly two states, and a live region in none.
   const askStops = keyboard.find((section) => section.title.includes("asking"))?.stops ?? [];
@@ -3256,6 +3347,7 @@ try {
       "- `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)",
       "- `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp takes the danger tone)",
       "- `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (a created account: its role, the cleared password, the one-time sentence)",
+      "- `settings-update-375-dark.png` (the update row naming a newer release, with `Check now` beside it)",
       "- `setup-done-375-dark.png` (the one-time card)",
       "- `search-pending-375-dark.png` (busy)",
       "- `search-empty-375-dark.png` (no results, shelf filter)",
@@ -3292,6 +3384,7 @@ try {
   stub.close();
   await radarrStub.close();
   await sonarrStub.close();
+  await updateStub.close();
 }
 
 const failed = results.filter((r) => !r.ok);

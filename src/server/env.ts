@@ -19,6 +19,11 @@ export type Env = {
   databasePath: string;
   trustedOrigins: string[];
   appVersion: string;
+  /**
+   * The operator's release manifest, or null when no update source is set. A
+   * URL here is never built from a request; see `src/server/update`.
+   */
+  updateManifestUrl: string | null;
 };
 
 let cached: Env | null = null;
@@ -78,6 +83,7 @@ export function loadEnv(): Env {
     databasePath: process.env.DATABASE_PATH ?? (production ? "/data/requester.db" : "./data/requester.db"),
     trustedOrigins: Array.from(new Set([baseUrl, ...extraOrigins])),
     appVersion: process.env.APP_VERSION ?? "dev",
+    updateManifestUrl: process.env.UPDATE_MANIFEST_URL?.trim() || null,
   };
 
   return cached;

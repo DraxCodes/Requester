@@ -100,9 +100,38 @@ git pull
 docker compose up -d --build
 ```
 
-Migrations run automatically in the entrypoint before the server starts. The admin panel shows the
-running version (`APP_VERSION`, baked at build) and, once that lane lands, whether a newer release
-exists. Nothing in the app updates itself.
+Migrations run automatically in the entrypoint before the server starts. The admin panel's
+Instance block shows the running version (`APP_VERSION`, baked at build) and, when
+`UPDATE_MANIFEST_URL` is set, whether a newer release exists. Nothing in the app updates itself,
+downloads anything, or links to a download: the operator updates by hand, or runs Watchtower
+beside it.
+
+### The release manifest
+
+Point the variable at one JSON document:
+
+```json
+{"version": "1.5.0"}
+```
+
+```dotenv
+UPDATE_MANIFEST_URL=https://github.com/<owner>/<repo>/releases/latest/download/update.json
+```
+
+A GitHub release asset is the zero-hosting option: publish `update.json` as an asset on each
+release and the `latest/download` URL always serves the newest one. Any static host works.
+
+- The check runs at most **once a day**, on an admin's `/settings` load, plus whenever the admin
+  presses **Check now**. It is a 2-second request with redirects refused.
+- The row is past tense and says when: `Up to date · checked 3 hours ago`. A failed check replaces
+  a previous answer and is not retried until the day is up, so a dead feed costs one bounded
+  request, not a loop.
+- A version that is not a dotted version (`local`, a git hash) is `Not compared`: the app will not
+  guess.
+- Unset means `Not checked: no update source is set.` Nothing else changes.
+- A manifest is a claim from a host you chose; the app renders its version as text and never
+  fetches anything the manifest names. If it says a newer release exists, update from your own
+  source, not from a link the feed supplied.
 
 ## Troubleshooting
 

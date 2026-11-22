@@ -130,6 +130,17 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   like the app had dropped the block. Write the filtered editions first and `trending-week`
   last (the seed has a comment saying so), and assert something only the detail payload can
   produce — a season row — rather than the page merely rendering.
+- **The verify port is 3100 by default, and another local server can hold it.** A capture that
+  fails with `EADDRINUSE 127.0.0.1:3100` while the build succeeded is a port collision, not an app
+  fault. `CAPTURE_PORT=3110 npm run capture` moves the whole run (server, browser base URL); do
+  not kill a process you did not start. The default stays 3100, which is the seam's promise.
+- **The update row is time-based, so the harness forces every state.** The row shows the cached
+  answer for a day, so a run cannot wait for the clock. `scripts/update-stub.mjs` serves the
+  manifest and is reconfigured per assertion (`9.9.9` for available, `fail` for the failure,
+  `0.1.0-verify` to restore), and **Check now** bypasses the freshness window. A reload is used
+  only to prove it does **not** check again. The unconfigured state cannot be photographed here
+  because the verify server always has `UPDATE_MANIFEST_URL` set; `tests/update.test.ts` covers
+  it.
 - **A seeded season is fresh, so a "TMDB is down" assertion never reaches the failure.**
   `seedSeasons()` stamps rows with `new Date()`, and `getSeason` serves a fresh row without a
   call; adding the season to the stub's `failedSeasons` set then changes nothing and the stale
@@ -224,6 +235,7 @@ result), `settings-saved-{375-dark,900-light}.png` (a key saved and masked),
 danger-toned),
 `settings-accounts-{375-dark,900-light}.png` (a created account: its role, the cleared
 password and the one-time sentence),
+`settings-update-375-dark.png` (the update row naming a newer release beside `Check now`),
 `search-pending-375-dark.png`, `search-empty-375-dark.png`, plus `keyboard.md` (tab order
 and focus behaviour on `/`, `/settings`, browse results and a title page) and `capture.md`
 (the run log). `docs/evidence/capture.md` is the artefact to cite in a review; the images
