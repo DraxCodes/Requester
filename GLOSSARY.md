@@ -61,6 +61,18 @@ value.
 credential, stored as a `v1.` AES-GCM payload exactly like `secret_enc` (ADR 0003), so it is
 never plaintext here. Everything else in this table is non-secret configuration.
 
+**Instance block** — the last section of `/settings`: the version this build reports
+(`APP_VERSION`), the database file the server opened, whether the schema is current, and
+whether a newer release exists. Facts about this box, not controls over it.
+
+**Release manifest** — the one JSON document behind `UPDATE_MANIFEST_URL`,
+`{"version":"1.5.0"}`. The app reads it, never acts on it, and never fetches anything the
+document names.
+
+**Update stamp** — the `update.check` row: the manifest's version, when it was read, and which
+URL it belongs to. It never stores a verdict; the comparison against `APP_VERSION` happens at
+render, so an upgrade corrects an old stamp.
+
 ## Build vocabulary
 
 **Lane** — a vertical slice of the spec, numbered. Lane 1 is browse (TMDB, cache, shelf);

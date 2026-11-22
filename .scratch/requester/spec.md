@@ -338,10 +338,14 @@ is 566px inside an 810px column at 900, and no captured hover state. The live TM
 
 ## 11. Out of scope, next lanes
 
-[Lane 1 Browse & discovery](./lane-1-browse.md) — specced 2026-11-18, decision open: how search
-state travels (D1), which discovery rows (D2), detail depth (D3). · Lane 2 Requests & integrations ·
-Lane 3 Admin (users, connection-test UI, settings depth) · Lane 4 Ops & update-availability check.
-Invite tokens, background refresh and TVDB are later decisions, each with its own brief.
+[Lane 1 Browse & discovery](./lane-1-browse.md) — shipped at 8/10. · [Lane 2 Requests &
+integrations](./lane-2-requests.md) — shipped at 8/10. · [Lane 3 Admin](./lane-3-slice-4.md) —
+shipped at 8/10 (accounts, check stamps, instance block). · [Lane 4 Ops &
+update availability](./lane-4.md) — shipped at 8/10 (the manifest and the Update row; backup
+and restore shipped with the skeleton).
+Invite tokens, background refresh, TVDB and self-service password change are later decisions,
+each with its own brief and council. None is specced: the next lane needs a user decision
+before a brief is written.
 
 ## 12. Approval
 
