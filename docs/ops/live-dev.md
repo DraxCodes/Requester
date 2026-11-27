@@ -26,13 +26,13 @@ without a reload, over a tailnet name rather than localhost.
 
 ## What stays separate, and why
 
-| | Production container | Live dev view |
-| --- | --- | --- |
-| Command | `docker compose up -d` | `npm run dev:live` |
-| Port | `3000` | `3001` |
-| Config | `.env` | `.env` + `.env.development.local` |
-| Database | `data/requester.db` | `data/dev/requester.db` |
-| Code | built image | your working tree, unrebuilt |
+| | Production container | Host dev view | Docker dev view |
+| --- | --- | --- | --- |
+| Command | `docker compose up -d` | `npm run dev:live` | `npm run dev:docker` |
+| Port | `3000` | `3001` | `3001` (`DEV_PORT`) |
+| Config | `.env` | `.env` + `.env.development.local` | `.env` (`DEV_BASE_URL`, `DEV_ALLOWED_ORIGINS`) |
+| Database | `data/requester.db` | `data/dev/requester.db` | `dev-data` volume, `/dev-data/requester.db` |
+| Code | built image | your working tree | your working tree, synced by Compose Watch |
 
 All four matter:
 
@@ -51,11 +51,67 @@ All four matter:
   full build and capture with the dev server running, then an edit was still picked up. The detail is in
   `docs/notes/next-16.md`.
 
+## The Docker dev view
+
+When Docker is the only way you reach the machine, the same hot-reloading server runs as a Compose
+service:
+
+```bash
+npm run dev:docker      # docker compose --profile dev up --build --watch dev
+```
+
+It serves the working tree on **:3001** and has its own `dev-data` volume, so it never opens
+`./data/requester.db`. The production service on `:3000` is untouched, and the `dev` profile keeps
+this service out of a plain `docker compose up`.
+
+It uses Compose Watch rather than a bind mount on purpose: Docker Desktop does not forward inotify
+events from a bind mount, so Turbopack would never see a host edit. Watch syncs the file into the
+container's own filesystem, where the event does fire. `up -d` on its own starts the source baked
+into the image and does not sync; use it only for a fixed snapshot. Ctrl+C ends the watch — the
+container keeps serving what it last had.
+
+The first start builds a development image (a few minutes, because `better-sqlite3` compiles). After
+that it boots in seconds. Compose Watch rebuilds the image when `package.json` or `package-lock.json`
+changes; other edits are synced in place.
+
+The Docker service always runs with `DEV_AUTO_LOGIN=1`, set in `compose.yaml` rather than
+`.env.development.local`. Use the host form above when you need the real `/setup` and `/login` flow.
+
+### Reaching it from another device
+
+Auto sign-in redirects to `BASE_URL`, so set `DEV_BASE_URL` in `.env` to the address in your browser:
+
+```dotenv
+DEV_BASE_URL=http://192.168.1.20:3001
+DEV_ALLOWED_ORIGINS=192.168.1.20
+```
+
+`DEV_BASE_URL` is the origin Better Auth trusts; `DEV_ALLOWED_ORIGINS` is what lets Next serve its dev
+resources, hot reload included, to that host. Comma separate several. Both default to `localhost`.
+
+### Resetting the dev database
+
+It lives in the `dev-data` volume, not in `./data`:
+
+```bash
+docker compose stop dev
+docker compose --profile dev run --rm --entrypoint sh dev -c 'rm -f /dev-data/requester.db'
+docker compose start dev
+```
+
+The next request recreates the dev admin. `docker compose --profile dev down -v` also works but
+removes every named volume for this project, so prefer the targeted form.
+
+The same trade-off as the host dev view applies: anyone who can reach `:3001` gets an admin session on
+a throwaway database. Keep the port on a trusted network and never publish it. The production
+container's posture is unchanged; only the `dev` service is added.
+
 ## Schema changes
 
 `npm run dev:live` applies migrations **before** it starts. A task that adds one needs no manual step:
 restart the dev server, it migrates `data/dev/requester.db` first, and the startup log says
-`migrations applied to ./data/dev/requester.db`. The script refuses to start if `DATABASE_PATH` is unset
+`migrations applied to ./data/dev/requester.db`. The Docker dev service runs the same script, migrating
+`/dev-data/requester.db` on the volume. The script refuses to start if `DATABASE_PATH` is unset
 or names the production file, because the alternative is migrating `data/requester.db` while the
 container holds it open.
 
@@ -76,7 +132,7 @@ covered by tests and by `npm run capture` against the production build. The star
 it does **not** print a setup token while this is on, because creating an admin there would take the
 dev account's place and leave the sign-in route with nothing to sign in as.
 
-To exercise `/setup` and `/login` in the dev view instead, all three of these, in order:
+To exercise `/setup` and `/login` in the host dev view instead, all three of these, in order:
 
 1. comment `DEV_AUTO_LOGIN` out of `.env.development.local`;
 2. delete `data/dev/requester.db`;
@@ -84,6 +140,9 @@ To exercise `/setup` and `/login` in the dev view instead, all three of these, i
 
 The token prints on that restart and not before: it is only issued while no account exists, so
 commenting the variable out on its own leaves the dev admin in place and just drops you on `/login`.
+
+The Docker dev service is not affected by those steps: it sets `DEV_AUTO_LOGIN=1` in `compose.yaml`,
+and its database is reset through the volume instead.
 
 ```bash
 npm run dev:live 2>&1 | tee /tmp/requester-dev.log

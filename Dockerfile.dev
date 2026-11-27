@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+
+# Development only. This image is never used by the production service: it
+# carries a compiler toolchain for better-sqlite3 and runs `next dev`.
+#
+# The source is baked in so `up -d` serves immediately. Compose Watch syncs
+# edits from the working tree over it (see compose.yaml), because Docker
+# Desktop does not forward inotify events from a bind mount and Turbopack would
+# never see a host edit through one. `node_modules`, `.next`, `data` and the
+# working notes are excluded by .dockerignore.
+FROM node:22-bookworm-slim
+
+WORKDIR /app
+
+# better-sqlite3 falls back to a source build on this image.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ \
+ && rm -rf /var/lib/apt/lists/*
+
+# Own the work directory before installing, so nothing later needs a recursive
+# chown over node_modules (slow on Docker Desktop and pure overhead).
+RUN mkdir -p /dev-data \
+ && chown node:node /app /dev-data
+
+COPY --chown=node:node package.json package-lock.json ./
+
+USER node
+
+RUN npm ci --no-audit --no-fund
+
+COPY --chown=node:node . .
+
+RUN mkdir -p /app/.next
+
+ENV NEXT_TELEMETRY_DISABLED=1
+
+EXPOSE 3001
+CMD ["npm", "run", "dev:live"]

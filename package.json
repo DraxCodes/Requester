@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "dev:live": "node scripts/dev-live.mjs",
+    "dev:docker": "docker compose --profile dev up --build --watch dev",
     "notify": "node --env-file-if-exists=.env scripts/notify.mjs",
     "build": "next build",
     "start": "next start",

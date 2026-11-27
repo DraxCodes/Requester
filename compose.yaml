@@ -27,3 +27,75 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+  # The live view: the working tree on :3001 with hot reload. Not started by a
+  # plain `docker compose up`. Docker Desktop does not forward inotify events
+  # from a bind mount, so Turbopack never rebuilds there; Compose Watch syncs
+  # host edits into the container's own filesystem instead, where they do fire:
+  #
+  #   npm run dev:docker     (docker compose --profile dev up --build --watch dev)
+  #
+  # Plain `up -d` serves the source baked into the image and does not sync; use
+  # it only when you want a fixed snapshot. The dev service has its own database
+  # volume and never touches ./data, which the production service mounts.
+  dev:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    image: requester-dev:local
+    container_name: requester-dev
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${DEV_PORT:-3001}:3001"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: development
+      DATABASE_PATH: /dev-data/requester.db
+      # Auto sign-in redirects here, so this must be the address in the browser.
+      # A LAN or Tailscale viewer sets DEV_BASE_URL in .env.
+      BASE_URL: ${DEV_BASE_URL:-http://localhost:3001}
+      TRUSTED_ORIGINS: ${DEV_BASE_URL:-http://localhost:3001}
+      # Next blocks dev resources, hot reload included, for unknown origins.
+      DEV_ALLOWED_ORIGINS: ${DEV_ALLOWED_ORIGINS:-localhost,127.0.0.1}
+      DEV_AUTO_LOGIN: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+      APP_VERSION: dev
+    volumes:
+      # Next's dev output, kept off the synced tree so a production build in
+      # this checkout and the container cannot fight over .next.
+      - dev-next:/app/.next
+      - dev-data:/dev-data
+    develop:
+      watch:
+        # Sync, not a bind mount: the write lands inside the container, so
+        # Turbopack's inotify watch fires and the page rebuilds.
+        - action: sync
+          path: .
+          target: /app
+          ignore:
+            - node_modules/
+            - .next/
+            - data/
+            - backups/
+            - .git/
+            - .scratch/
+            - docs/evidence/
+            - .env
+            - .env.*
+        # A dependency change needs a rebuild, not a file copy.
+        - action: rebuild
+          path: package.json
+        - action: rebuild
+          path: package-lock.json
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  dev-next:
+  dev-data:

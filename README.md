@@ -172,9 +172,32 @@ npm run dev:live
 `:3001`, beside the production container on `:3000`. It refuses to start if `DATABASE_PATH` points at
 the production file, because two SQLite writers on one file is a bad afternoon.
 
+### Watch changes live in Docker
+
+The production container does not hot reload. The live view is a separate Compose profile instead:
+
+```bash
+npm run dev:docker
+```
+
+It serves the working tree on `:3001` with hot reload, its own `dev-data` volume and auto sign-in, so
+opening `http://localhost:3001` lands on the shelf. Compose Watch syncs edits into the container,
+because Docker Desktop does not forward file events through a bind mount. Viewing from another
+device? Put the address you use in `.env`:
+
+```dotenv
+DEV_BASE_URL=http://192.168.1.20:3001
+DEV_ALLOWED_ORIGINS=192.168.1.20
+```
+
+The Docker dev view is admin access without a password on a throwaway database: trusted networks only,
+never published. The production service on `:3000` is untouched. Full detail:
+[docs/ops/live-dev.md](docs/ops/live-dev.md).
+
 | Command | What it does |
 | --- | --- |
 | `npm run dev:live` | Migrate the dev database, then `next dev` on `:3001` |
+| `npm run dev:docker` | Build, start and watch the containerised live view on `:3001` |
 | `npm test` | Vitest: unit, guard, session, SSRF and rendering tests |
 | `npm run build` | Production build (also runs the TypeScript check) |
 | `npm run typecheck` | `tsc --noEmit` on its own |
