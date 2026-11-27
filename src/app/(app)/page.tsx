@@ -204,13 +204,13 @@ function EmptyShelfNotice({
               key form rather than the thing it described. */}
           <p className="text-sm text-foreground">TMDB fills these lists.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
-            Settings also holds the Radarr and Sonarr keys.
+            Integrations also holds the Radarr and Sonarr keys.
           </p>
           <Link
-            href="/settings"
+            href="/settings/integrations"
             className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
           >
-            Open settings
+            Open integrations
           </Link>
         </>
       ) : (
@@ -218,7 +218,7 @@ function EmptyShelfNotice({
           <p className="text-sm text-foreground">The lists couldn’t reach TMDB.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {isAdmin
-              ? "Check the key in Settings, then try again."
+              ? "Check the key in Integrations, then try again."
               : "Try again in a moment. If it keeps happening, ask your admin to check the TMDB key."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
@@ -231,7 +231,7 @@ function EmptyShelfNotice({
             {/* One dead endpoint is not a dead catalogue: the rows and the
                 search travel different URLs, so browse can still answer while
                 the shelf's lists do not. Without this, the only routes out of a
-                shelf failure were Settings and a retry of the same call. */}
+                shelf failure were Integrations and a retry of the same call. */}
             <Link
               href="/browse"
               className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
@@ -240,10 +240,10 @@ function EmptyShelfNotice({
             </Link>
             {isAdmin ? (
               <Link
-                href="/settings"
+                href="/settings/integrations"
                 className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
               >
-                Open settings
+                Open integrations
               </Link>
             ) : null}
           </div>

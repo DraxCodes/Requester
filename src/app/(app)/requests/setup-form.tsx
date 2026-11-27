@@ -125,7 +125,7 @@ export function RequestSetup({ rows }: { rows: SetupRow[] }) {
   if (rows.length === 0) {
     return (
       <p className="mt-2 text-sm leading-relaxed text-muted">
-        Add Radarr or Sonarr in Settings, and the pair to request with will be chosen here.
+        Add Radarr or Sonarr in Integrations, and the pair to request with will be chosen here.
       </p>
     );
   }

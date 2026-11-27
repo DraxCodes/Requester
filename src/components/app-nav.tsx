@@ -17,8 +17,13 @@ import { usePathname } from "next/navigation";
  * account name down to 22px — the clipping the task-3 gate had just closed — so
  * the way into browse is on the shelf itself (`(app)/page.tsx`), where it costs
  * the header nothing. See lane 1's spec, D1.
+ *
+ * The admin link's label is "Admin" while its routes are `/settings*`: the word
+ * is shorter than "Settings" at 375, the width the header was measured at, and
+ * the panel's H1 is "Administration". The path is the only place the old noun
+ * remains; changing it would cost a redirect for no data.
  */
-export function SettingsNavLink() {
+export function AdminNavLink() {
   const pathname = usePathname();
   const active = pathname === "/settings" || pathname.startsWith("/settings/");
 
@@ -32,7 +37,7 @@ export function SettingsNavLink() {
           : "text-muted"
       }`}
     >
-      Settings
+      Admin
     </Link>
   );
 }

@@ -28,4 +28,5 @@ export {
   relativeTime,
   testUsedStoredRow,
   writeCheckStamp,
+  type CheckStamp,
 } from "./checks";

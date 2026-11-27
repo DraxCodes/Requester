@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { request } from "@/server/db/schema";
 import type { MediaType } from "@/server/metadata";
@@ -98,6 +98,43 @@ export function listRequestRows(): RequestRow[] {
   return getDb().select().from(request).orderBy(desc(request.createdAt)).all();
 }
 
+/**
+ * One page of the list, for a surface that may grow.
+ *
+ * `limit`/`offset` are integers supplied by `parsePage`; the listers that read
+ * every row stay for `/requests`, which is a different surface and out of this
+ * lane's scope.
+ */
+export function listRequestRowsPage({
+  limit,
+  offset,
+  status,
+}: {
+  limit: number;
+  offset: number;
+  status?: RequestStatus;
+}): RequestRow[] {
+  return getDb()
+    .select()
+    .from(request)
+    .where(status ? eq(request.status, status) : undefined)
+    .orderBy(desc(request.createdAt))
+    .limit(limit)
+    .offset(offset)
+    .all();
+}
+
+export function countRequestRows(status?: RequestStatus): number {
+  return (
+    getDb()
+      .select({ n: count() })
+      .from(request)
+      .where(status ? eq(request.status, status) : undefined)
+      .all()[0]?.n ?? 0
+  );
+}
+
+/** The whole table, as a number. Never a row array. */
 export function countRequests(): number {
-  return getDb().select().from(request).all().length;
+  return countRequestRows();
 }

@@ -4,6 +4,7 @@ import { PosterRails } from "@/components/poster/poster-rails";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { filterHref, parseBrowseFilter, subtitleFor, withRefresh } from "@/lib/browse-filter";
+import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { getSessionUser } from "@/server/auth/session";
 import { getBrowseSections, searchTitles } from "@/server/metadata";
 import { SearchResults } from "./search-results";
@@ -126,15 +127,15 @@ export default async function BrowsePage({
           <p className="text-sm text-foreground">TMDB isn’t connected.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {isAdmin
-              ? "A key in Settings is all it takes."
-              : "Ask your admin to connect TMDB in Settings."}
+              ? INTEGRATIONS_HINT
+              : "Ask your admin to connect TMDB in Integrations."}
           </p>
           {isAdmin ? (
             <Link
-              href="/settings"
+              href="/settings/integrations"
               className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
-              Open settings
+              Open integrations
             </Link>
           ) : null}
         </div>
@@ -152,7 +153,7 @@ export default async function BrowsePage({
             {fresh
               ? "TMDB had nothing to show this week. The catalogue is still there."
               : isAdmin
-                ? "Check the key in Settings, then try again."
+                ? "Check the key in Integrations, then try again."
                 : "Try again in a moment. If it keeps happening, ask your admin to check the TMDB key."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">

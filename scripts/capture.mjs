@@ -771,7 +771,7 @@ try {
       cause: text.includes("TMDB isn’t connected."),
       repeats: text.split("TMDB fills these lists.").length - 1,
       settings: [...document.querySelectorAll("main a")].some(
-        (link) => link.getAttribute("href") === "/settings",
+        (link) => link.getAttribute("href") === "/settings/integrations",
       ),
       posters: document.querySelectorAll("main img[data-poster-image]").length,
     };
@@ -1655,21 +1655,21 @@ try {
   );
 
   // Requests before any integration exists: the one state whose only next
-  // action is Settings. Shot here, because later in the run both apps exist.
+  // action is Integrations. Shot here, because later in the run both apps exist.
   const unconfiguredShots = await captureMatrix(page, "requests-unconfigured", "on an unconfigured list", "/requests");
   const unconfiguredList = await page.evaluate(() =>
     document.body.innerText.includes("Requests aren’t connected yet."),
   );
   check(
-    "an unconfigured list names the missing connection and points at settings",
+    "an unconfigured list names the missing connection and points at integrations",
     unconfiguredList,
     unconfiguredList ? "card shown" : "card missing",
   );
 
-  // Settings: the same screen that writes the keys, and a connection test whose
+  // Integrations: the screen that writes the keys, and a connection test whose
   // answer is a sentence. An unreachable port is used so no real arr is needed.
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/settings/integrations`, { waitUntil: "networkidle" });
 
   // Flaw 3: the promise about encrypted keys is a property of the page, so it is
   // said once at the top; and the empty state has one name, not "Current key" on
@@ -1680,7 +1680,7 @@ try {
     return { encrypted: count("encrypted"), current: count("Current key"), saved: count("Saved key") };
   });
   check(
-    "the encryption promise is told once on settings",
+    "the encryption promise is told once on integrations",
     copy.encrypted === 1,
     `${copy.encrypted} mention of “encrypted”`,
   );
@@ -1692,7 +1692,7 @@ try {
 
   // Which button is running has to be readable from the button. Hold the action
   // so the busy state is observable, then let it finish.
-  const settingsAction = /\/settings$/;
+  const settingsAction = /\/settings\/integrations$/;
   await page.route(settingsAction, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
     await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -1752,17 +1752,88 @@ try {
     };
   });
   check(
-    "the wordmark links home and Settings marks the current page",
+    "the wordmark links home and Admin marks the current area",
     nav.brand === "Requester" && nav.settingsCurrent === "page",
     JSON.stringify(nav),
   );
+
+  const integrationShots = await captureMatrix(
+    page,
+    "settings-integrations",
+    "on integrations",
+    "/settings/integrations",
+  );
+
+  // ---- The overview before any request exists ----------------------------
+  // The first read: is this instance healthy, what has been asked, who can get
+  // in. Empty is a state the panel has to design, not one it can leave blank.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const emptyOverview = await page.evaluate(() => {
+    const stat = (key) => document.querySelector(`[data-stat="${key}"]`)?.getAttribute("data-value");
+    const nav = document.querySelector('nav[aria-label="Administration sections"]');
+    const current = nav?.querySelector('[aria-current="page"]');
+    return {
+      h1: document.querySelector("main h1")?.textContent?.trim() ?? "",
+      stats: { week: stat("week"), ready: stat("ready"), failed: stat("failed") },
+      chartEmpty: Boolean(document.querySelector("[data-chart-empty]")),
+      chartText: document.querySelector("[data-chart-empty]")?.textContent ?? "",
+      ruleText: document.querySelector("[data-status-rule]")?.textContent ?? "",
+      attention: document.querySelectorAll("[data-attention-request]").length,
+      health: document.querySelector("[data-health]")?.getAttribute("data-tone") ?? null,
+      healthText: document.querySelector("[data-health]")?.textContent ?? "",
+      current: current?.textContent?.trim() ?? null,
+      sections: [...(nav?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href")),
+      connected: document.body.innerText.includes("Connected"),
+    };
+  });
+  check(
+    "the overview leads with three zero numbers when nothing has been asked",
+    emptyOverview.h1 === "Administration" &&
+      emptyOverview.stats.week === "0" &&
+      emptyOverview.stats.ready === "0" &&
+      emptyOverview.stats.failed === "0" &&
+      emptyOverview.attention === 0,
+    `${emptyOverview.h1}: week ${emptyOverview.stats.week}, ready ${emptyOverview.stats.ready}, failed ${emptyOverview.stats.failed}`,
+  );
+  check(
+    "the empty overview draws its designed empty chart, not an axis of nothing",
+    emptyOverview.chartEmpty &&
+      emptyOverview.chartText.includes("No requests in the last 8 weeks") &&
+      emptyOverview.ruleText.includes("No requests yet."),
+    emptyOverview.chartText.replace(/\s+/g, " ").trim(),
+  );
+  check(
+    "the section nav names all four routes and marks Overview",
+    emptyOverview.sections.join("|") ===
+      "/settings|/settings/integrations|/settings/accounts|/settings/invitations" &&
+      emptyOverview.current === "Overview",
+    `${emptyOverview.current}: ${emptyOverview.sections.join(" / ")}`,
+  );
+  check(
+    "the health strip is a past-tense verdict, never a live status",
+    emptyOverview.health === "muted" && emptyOverview.healthText.includes("Not configured yet"),
+    `${emptyOverview.health}: ${emptyOverview.healthText.replace(/\s+/g, " ").trim()}`,
+  );
+  check(
+    "the overview never says Connected",
+    emptyOverview.connected === false,
+    emptyOverview.connected ? "found the word" : "absent",
+  );
+
+  // Overview's four declared combinations. The populated state is shot later,
+  // once requests exist.
+  const settingsShots = await captureMatrix(page, "settings", "on the overview", "/settings");
 
   // ---- Accounts: the panel the /setup copy promises ------------------------
   await page.setViewportSize({ width: 375, height: 812 });
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
-  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/settings/accounts`, { waitUntil: "networkidle" });
 
   const selfRow = await page.evaluate(() => {
     const row = document.querySelector('[data-account-self="true"]');
@@ -1813,23 +1884,6 @@ try {
     `${createdAccount.message} / field ${createdAccount.password === "" ? "cleared" : "still filled"}`,
   );
 
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(150);
-  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-accounts-375-dark.png"), fullPage: true });
-
-  // The same moment at desktop width, where the create form is one row and the
-  // account list has room: the 375 shot alone is mobile evidence.
-  await page.setViewportSize({ width: 900, height: 1000 });
-  await page.evaluate(() => {
-    document.documentElement.dataset.theme = "light";
-  });
-  await page.waitForTimeout(150);
-  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-accounts-900-light.png"), fullPage: true });
-  await page.setViewportSize({ width: 375, height: 812 });
-  await page.evaluate(() => {
-    document.documentElement.dataset.theme = "dark";
-  });
-
   await page.reload({ waitUntil: "networkidle" });
   const accountState = () =>
     page.evaluate(() => {
@@ -1847,6 +1901,20 @@ try {
     "the new account survives a reload with its role",
     persisted.role === "user" && persisted.banned === false && persisted.text.includes("dana@example.test"),
     `${persisted.role} / ${persisted.text.slice(0, 60)}`,
+  );
+
+  const danaSummary = (
+    await page.evaluate(
+      () => document.querySelector("[data-page-summary]")?.textContent ?? "",
+    )
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  check(
+    "two accounts are one page, and the control still says how many",
+    danaSummary.includes("Showing 1–2 of 2 accounts") &&
+      (await page.locator("[data-page-current]").count()) === 0,
+    danaSummary || "(no summary)",
   );
 
   // Promote, then demote: one control, two directions, both persisted.
@@ -1899,7 +1967,139 @@ try {
     `${unbanned.role}, banned ${unbanned.banned}`,
   );
 
+  // ---- Pagination ----------------------------------------------------------
+  // Eleven accounts is two pages at ten. The extra rows go through the real
+  // form, so the count, the links and the slice come from the same code path a
+  // person uses rather than from a fixture.
+  for (let index = 1; index <= 9; index += 1) {
+    await page.fill("#account-name", `Extra Person ${index}`);
+    await page.fill("#account-email", `extra-${index}@example.test`);
+    await page.fill("#account-password", `extra-password-${index}`);
+    await page.click('form:has(#account-name) button[type="submit"]');
+    // The previous person's sentence is still on screen. Wait for this one's
+    // name, or the loop races the write it has just started.
+    await waitForText(
+      page,
+      'form:has(#account-name) p[role="status"]',
+      `Extra Person ${index} can sign in now`,
+    );
+  }
+
+  await page.goto(`${BASE_URL}/settings/accounts`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const firstPage = await page.evaluate(() => {
+    const nav = document.querySelector('nav[aria-label="accounts pages"]');
+    return {
+      cards: document.querySelectorAll("[data-account]").length,
+      summary: (document.querySelector("[data-page-summary]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      current: document.querySelector("[data-page-current]")?.textContent?.trim() ?? null,
+      next: nav?.querySelector('a[rel="next"]')?.getAttribute("href") ?? null,
+      previous: nav?.querySelector('a[rel="prev"]')?.getAttribute("href") ?? null,
+    };
+  });
+  check(
+    "accounts page one shows ten of eleven and links forward",
+    firstPage.cards === 10 &&
+      firstPage.summary.includes("Showing 1–10 of 11 accounts") &&
+      firstPage.current === "Page 1 of 2" &&
+      firstPage.next === "/settings/accounts?page=2" &&
+      firstPage.previous === null,
+    `${firstPage.cards} cards · ${firstPage.summary} · next ${firstPage.next}`,
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-accounts-375-dark.png"), fullPage: true });
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-accounts-900-light.png"), fullPage: true });
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await page.goto(`${BASE_URL}/settings/accounts?page=2`, { waitUntil: "networkidle" });
+  const secondPage = await page.evaluate(() => {
+    const nav = document.querySelector('nav[aria-label="accounts pages"]');
+    return {
+      cards: document.querySelectorAll("[data-account]").length,
+      summary: (document.querySelector("[data-page-summary]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      current: document.querySelector("[data-page-current]")?.textContent?.trim() ?? null,
+      next: nav?.querySelector('a[rel="next"]')?.getAttribute("href") ?? null,
+      previous: nav?.querySelector('a[rel="prev"]')?.getAttribute("href") ?? null,
+    };
+  });
+  check(
+    "accounts page two shows the last row with a way back",
+    secondPage.cards === 1 &&
+      secondPage.summary.includes("Showing 11–11 of 11 accounts") &&
+      secondPage.current === "Page 2 of 2" &&
+      secondPage.previous === "/settings/accounts?page=1" &&
+      secondPage.next === null,
+    `${secondPage.cards} card · ${secondPage.summary} · prev ${secondPage.previous}`,
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: join(EVIDENCE_DIR, "settings-accounts-page2-375-dark.png"), fullPage: true });
+
+  // A typed page beyond the end is the last page, not an empty page.
+  await page.goto(`${BASE_URL}/settings/accounts?page=999`, { waitUntil: "networkidle" });
+  const clamped = await page.evaluate(
+    () => document.querySelector("[data-page-current]")?.textContent?.trim() ?? null,
+  );
+  check("an out-of-range page is clamped to the last page", clamped === "Page 2 of 2", clamped ?? "(none)");
+
+  // ---- Invitations: the seam, with nothing behind it -----------------------
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings/invitations`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const invitations = await page.evaluate(() => ({
+    h1: document.querySelector("main h1")?.textContent?.trim() ?? "",
+    intro: document.querySelector("main > div > p")?.textContent?.trim() ?? "",
+    empty: Boolean(document.querySelector("[data-invitations-empty]")),
+    text: document.querySelector("[data-invitations-empty]")?.innerText ?? "",
+    forms: document.querySelectorAll("main form").length,
+    accountLinks: [...document.querySelectorAll("main a")].filter(
+      (link) =>
+        link.getAttribute("href") === "/settings/accounts" &&
+        (link.textContent ?? "").trim() === "Add an account instead",
+    ).length,
+    current:
+      document.querySelector('nav[aria-label="Administration sections"] [aria-current="page"]')
+        ?.textContent?.trim() ?? null,
+  }));
+  check(
+    "invitations states the current rule and stores no token",
+    invitations.h1 === "Invitations" &&
+      invitations.intro.includes("aren’t built yet") &&
+      invitations.empty &&
+      invitations.text.includes("No invitations.") &&
+      invitations.text.includes("stores no") &&
+      invitations.forms === 0 &&
+      invitations.accountLinks === 1 &&
+      invitations.current === "Invites",
+    `${invitations.h1}: ${invitations.forms} form(s), ${invitations.accountLinks} account link(s), current ${invitations.current}`,
+  );
+  const invitationShots = await captureMatrix(
+    page,
+    "settings-invitations",
+    "on invitations",
+    "/settings/invitations",
+  );
+
   // ---- Instance -----------------------------------------------------------
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
   const instanceRows = await page.evaluate(() =>
     [...document.querySelectorAll("main dl > div")].map((row) =>
       (row.textContent ?? "").replace(/\s+/g, " ").trim(),
@@ -1918,10 +2118,8 @@ try {
     instanceRows.find((row) => row.startsWith("Update")) ?? "(no row)",
   );
 
-  const settingsShots = await captureMatrix(page, "settings", "on settings", "/settings");
-
   // ---- Update availability ------------------------------------------------
-  // Every navigation since the first settings render was inside the freshness
+  // Every navigation since the first overview render was inside the freshness
   // window, so one check should have covered all of them.
   const callsBeforeReload = updateStub.calls.length;
   await page.reload({ waitUntil: "networkidle" });
@@ -1999,7 +2197,7 @@ try {
   // Radarr, not TMDB, so the shelf snapshot the wall evidence came from survives.
   const radarrKey = "0123456789abcdef0123456789abcdef";
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/settings/integrations`, { waitUntil: "networkidle" });
   // The stub, not the LAN address the old capture wrote: the title page's chip
   // is the first surface that opens a socket while a screenshot is being taken.
   await page.fill("#radarr-url", radarrStub.url);
@@ -2120,6 +2318,22 @@ try {
   await page.waitForTimeout(150);
   await page.screenshot({ path: join(EVIDENCE_DIR, "settings-stamp-failed-375-dark.png"), fullPage: true });
 
+  // The overview reads the same stamp: a failed check is the verdict, in the
+  // past tense, not a live status.
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  const failedHealth = await page.evaluate(() => ({
+    tone: document.querySelector("[data-health]")?.getAttribute("data-tone") ?? null,
+    text: (document.querySelector("[data-health]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+  }));
+  check(
+    "a failed stamp turns the overview verdict to needs attention",
+    failedHealth.tone === "danger" &&
+      failedHealth.text.includes("Needs attention") &&
+      failedHealth.text.includes("Radarr’s last check failed"),
+    `${failedHealth.tone}: ${failedHealth.text.slice(0, 90)}`,
+  );
+  await page.goto(`${BASE_URL}/settings/integrations`, { waitUntil: "networkidle" });
+
   // Put the stub back: the flows below depend on Radarr answering.
   await page.fill("#radarr-url", radarrStub.url);
   await page.click('form:has(#radarr-url) button[value="save"]');
@@ -2135,7 +2349,7 @@ try {
   // series request is the one path that uses the second app.
   const sonarrKey = "fedcba9876543210fedcba9876543210";
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/settings/integrations`, { waitUntil: "networkidle" });
   await page.fill("#sonarr-url", sonarrStub.url);
   await page.fill("#sonarr-secret", sonarrKey);
   await page.click('form:has(#sonarr-url) button[value="save"]');
@@ -2480,6 +2694,89 @@ try {
     stateShots.push(...(await captureMatrix(page, `title-${state.key}`, `on the ${state.key} chip`, path)));
   }
 
+  // ---- The overview full of real rows -------------------------------------
+  // Read after every state has settled, and before the failed row is repaired
+  // below, so the attention block has something to show. The chart's only
+  // source is `request.created_at`, which is why it has a caption saying so.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const populatedOverview = await page.evaluate(() => {
+    const stat = (key) => document.querySelector(`[data-stat="${key}"]`)?.getAttribute("data-value");
+    const chart = document.querySelector("[data-chart]");
+    const rule = document.querySelector("[data-status-rule]");
+    return {
+      stats: { week: stat("week"), ready: stat("ready"), failed: stat("failed") },
+      weeks: chart?.getAttribute("data-weeks") ?? null,
+      total: chart?.getAttribute("data-total") ?? null,
+      bars: document.querySelectorAll("[data-week]").length,
+      caption: (document.querySelector("[data-chart-caption]")?.textContent ?? "")
+        .replace(/\s+/g, " ")
+        .trim(),
+      ruleTotal: rule?.getAttribute("data-total") ?? null,
+      legend: (rule?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      attention: document.querySelectorAll("[data-attention-request]").length,
+      recent: document.querySelectorAll("[data-recent-requests] > li").length,
+      connected: document.body.innerText.includes("Connected"),
+    };
+  });
+  check(
+    "the overview counts the week, ready and failed rows it can prove",
+    populatedOverview.stats.week === "5" &&
+      populatedOverview.stats.ready === "2" &&
+      populatedOverview.stats.failed === "1" &&
+      populatedOverview.attention === 1 &&
+      populatedOverview.recent === 5,
+    `week ${populatedOverview.stats.week}, ready ${populatedOverview.stats.ready}, failed ${populatedOverview.stats.failed}, attention ${populatedOverview.attention}, recent ${populatedOverview.recent}`,
+  );
+  check(
+    "the chart draws eight weeks and names its five rows",
+    populatedOverview.weeks === "8" &&
+      populatedOverview.total === "5" &&
+      populatedOverview.bars === 8 &&
+      populatedOverview.caption.includes("5 requests over 8 weeks") &&
+      populatedOverview.caption.includes("4 films") &&
+      populatedOverview.caption.includes("1 series"),
+    `${populatedOverview.weeks} weeks, ${populatedOverview.total} total: ${populatedOverview.caption}`,
+  );
+  check(
+    "the status rule is the legend for the same four counts",
+    populatedOverview.ruleTotal === "5" &&
+      populatedOverview.legend.includes("On its way") &&
+      populatedOverview.legend.includes("Downloading") &&
+      populatedOverview.legend.includes("Ready") &&
+      populatedOverview.legend.includes("Failed"),
+    populatedOverview.legend,
+  );
+  check(
+    "the populated overview still makes no live-status claim",
+    populatedOverview.connected === false,
+    populatedOverview.connected ? "found the word" : "absent",
+  );
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(150);
+  await page.screenshot({
+    path: join(EVIDENCE_DIR, "settings-overview-populated-375-dark.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(150);
+  await page.screenshot({
+    path: join(EVIDENCE_DIR, "settings-overview-populated-900-light.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
   // `/requests`: one list, four states and a series, read from SQLite alone.
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE_URL}/requests`, { waitUntil: "networkidle" });
@@ -2642,7 +2939,7 @@ try {
   // clears every row snapshot (the app cannot know which key fetched them), so
   // the rows are re-seeded straight after.
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto(`${BASE_URL}/settings`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE_URL}/settings/integrations`, { waitUntil: "networkidle" });
   await page.fill("#tmdb-secret", "0123456789abcdef0123456789abcdef");
   await page.click('form:has(#tmdb-secret) button[type="submit"]');
   await page.waitForSelector('form:has(#tmdb-secret) p[role="status"]', { timeout: 20_000 });
@@ -3283,7 +3580,19 @@ try {
     // the cap has to be high enough to reach the wrap; otherwise the pass
     // records the first forty stops and reports a clean page it never finished.
     { title: "The shelf (`/`)", stops: await keyboardPass(page, "/", 100) },
-    { title: "Settings (`/settings`)", stops: await keyboardPass(page, "/settings") },
+    { title: "The admin overview (`/settings`)", stops: await keyboardPass(page, "/settings") },
+    {
+      title: "Integrations (`/settings/integrations`)",
+      stops: await keyboardPass(page, "/settings/integrations"),
+    },
+    {
+      title: "Accounts page 2 (`/settings/accounts?page=2`)",
+      stops: await keyboardPass(page, "/settings/accounts?page=2"),
+    },
+    {
+      title: "Invitations (`/settings/invitations`)",
+      stops: await keyboardPass(page, "/settings/invitations"),
+    },
     { title: "Browse rows (`/browse`)", stops: await keyboardPass(page, "/browse", 100) },
     { title: "Browse results (`/browse?q=dune`)", stops: await keyboardPass(page, "/browse?q=dune") },
     { title: "A title (`/browse/movie/634649`)", stops: await keyboardPass(page, "/browse/movie/634649") },
@@ -3369,7 +3678,10 @@ try {
   // rails are 43 card links plus 3 regions, 3 chips, the search pair and the
   // header, so anything under 49 stops on the two list pages is a truncated
   // pass, not a short page.
-  const railPageStops = [keyboard[0].stops.length, keyboard[2].stops.length];
+  const railPageStops = [
+    keyboard.find((section) => section.title.startsWith("The shelf"))?.stops.length ?? 0,
+    keyboard.find((section) => section.title.startsWith("Browse rows"))?.stops.length ?? 0,
+  ];
   check(
     "the keyboard pass reaches every rail and chip on both list pages",
     railPageStops.every((count) => count >= 49),
@@ -3378,23 +3690,35 @@ try {
 
   // The two integrations have identically labelled fields. Recording by identity
   // is only worth it if the record proves both groups were reached.
-  const settingsStops = keyboard[1].stops;
-  const contexts = [...new Set(settingsStops.map((s) => s.context))];
+  const integrationStops =
+    keyboard.find((section) => section.title.startsWith("Integrations (`"))?.stops ?? [];
+  const contexts = [...new Set(integrationStops.map((s) => s.context))];
   check(
-    "the settings tab order reaches both integrations",
+    "the integrations tab order reaches both integrations",
     contexts.includes("radarr") && contexts.includes("sonarr"),
-    `${settingsStops.length} stops, ${contexts.join(" / ")}`,
+    `${integrationStops.length} stops, ${contexts.join(" / ")}`,
   );
+  const accountStops =
+    keyboard.find((section) => section.title.startsWith("Accounts page 2"))?.stops ?? [];
   check(
-    "the settings tab order reaches the account controls",
-    settingsStops.some((stop) => stop.label === "Add account") &&
-      settingsStops.some((stop) => stop.label === "Save role"),
-    `${settingsStops.length} stops`,
+    "the accounts tab order reaches the add form and a role control",
+    accountStops.some((stop) => stop.label === "Add account") &&
+      accountStops.some((stop) => stop.label === "Save role"),
+    `${accountStops.length} stops`,
   );
+  const overviewStops =
+    keyboard.find((section) => section.title.startsWith("The admin overview"))?.stops ?? [];
   check(
-    "the settings tab order reaches the update check",
-    settingsStops.some((stop) => stop.label === "Check now"),
-    settingsStops.map((stop) => stop.label).join(" / "),
+    "the overview tab order reaches the update check",
+    overviewStops.some((stop) => stop.label === "Check now"),
+    overviewStops.map((stop) => stop.label).join(" / "),
+  );
+  const invitationStops =
+    keyboard.find((section) => section.title.startsWith("Invitations"))?.stops ?? [];
+  check(
+    "the invitations tab order offers the accounts link",
+    invitationStops.some((stop) => stop.label.includes("Add an account instead")),
+    invitationStops.map((stop) => stop.label).join(" / "),
   );
 
   // The chip is a control in exactly two states, and a live region in none.
@@ -3522,12 +3846,16 @@ try {
       ),
       ...requestShots.map((name) => `- \`${name}\` (the request list)`),
       ...searchShots.map((name) => `- \`${name}\` (search results, local stub)`),
-      ...settingsShots.map((name) => `- \`${name}\` (settings)`),
+      ...settingsShots.map((name) => `- \`${name}\` (the admin overview, empty)`),
+      ...integrationShots.map((name) => `- \`${name}\` (integrations)`),
+      ...invitationShots.map((name) => `- \`${name}\` (invitations, empty)`),
       ...setupShots.map((name) => `- \`${name}\` (first run)`),
+      "- `settings-overview-populated-375-dark.png`, `settings-overview-populated-900-light.png` (the overview with five requests: three numbers, the status rule, eight weeks, the attention row)",
       "- `settings-test-375-dark.png` (a plain-language connection result)",
       "- `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)",
       "- `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp takes the danger tone)",
-      "- `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (a created account: its role, the cleared password, the one-time sentence)",
+      "- `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (page one of eleven accounts: ten cards and the shared control)",
+      "- `settings-accounts-page2-375-dark.png` (page two: one card, a Previous link and no Next)",
       "- `settings-update-375-dark.png` (the update row naming a newer release, with `Check now` beside it)",
       "- `setup-done-375-dark.png` (the one-time card)",
       "- `search-pending-375-dark.png` (busy)",

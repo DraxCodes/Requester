@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { posterUrl } from "@/lib/poster";
 import { formatAirDate, formatEpisodeCount, formatRuntime, formatSeasonName, synopsisExcerpt, todayIso } from "@/lib/format";
 import { toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
+import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { cn } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
 import { getSeason, getTitleDetail, type Episode } from "@/server/metadata";
@@ -76,8 +77,8 @@ export default async function SeasonPage({
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {unconfigured
               ? isAdmin
-                ? "A key in Settings is all it takes."
-                : "Ask your admin to connect TMDB in Settings."
+                ? INTEGRATIONS_HINT
+                : "Ask your admin to connect TMDB in Integrations."
               : "TMDB didn’t answer. Try again in a moment."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
@@ -91,10 +92,10 @@ export default async function SeasonPage({
             )}
             {unconfigured && isAdmin ? (
               <Link
-                href="/settings"
+                href="/settings/integrations"
                 className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
               >
-                Open settings
+                Open integrations
               </Link>
             ) : null}
           </div>

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import { getAuth } from "@/server/auth";
 import { passwordProblem } from "@/server/auth/passwords";
 import { getDb } from "@/server/db";
@@ -82,6 +82,33 @@ export function listUsers(): UserSummary[] {
     .map(toSummary);
 }
 
+/**
+ * One page of the roster, oldest first — the same order `listUsers` renders, so
+ * the first admin stays on page one. The last-admin rule is *not* computed from
+ * this slice; see `lastAdminReasonFromCount`.
+ */
+export function listUsersPage({ limit, offset }: { limit: number; offset: number }): UserSummary[] {
+  return getDb()
+    .select()
+    .from(user)
+    .orderBy(user.createdAt)
+    .limit(limit)
+    .offset(offset)
+    .all()
+    .map(toSummary);
+}
+
+/** Admins who can actually sign in: banned accounts are not counted. */
+export function countActiveAdmins(): number {
+  return (
+    getDb()
+      .select({ n: count() })
+      .from(user)
+      .where(and(eq(user.role, "admin"), eq(user.banned, false)))
+      .all()[0]?.n ?? 0
+  );
+}
+
 function findUser(userId: string): UserSummary | null {
   const row = getDb().select().from(user).where(eq(user.id, userId)).get();
   return row ? toSummary(row) : null;
@@ -101,11 +128,23 @@ export function lastAdminReason(
   target: UserSummary,
   all: readonly UserSummary[],
 ): string | null {
+  const activeAdmins = all.filter((row) => row.role === "admin" && !row.banned).length;
+  return lastAdminReasonFromCount(target, activeAdmins);
+}
+
+/**
+ * The same sentence, from a count instead of the whole roster.
+ *
+ * A paginated page cannot pass every row to `lastAdminReason`, and the page must
+ * not invent its own version of the rule. One helper owns the sentence for both
+ * callers, so the hint and the mutation cannot drift.
+ */
+export function lastAdminReasonFromCount(
+  target: UserSummary,
+  activeAdmins: number,
+): string | null {
   if (target.role !== "admin" || target.banned) return null;
-  const otherAdmins = all.filter(
-    (row) => row.role === "admin" && !row.banned && row.id !== target.id,
-  ).length;
-  return otherAdmins === 0 ? LAST_ADMIN_MESSAGE : null;
+  return activeAdmins <= 1 ? LAST_ADMIN_MESSAGE : null;
 }
 
 function emailTaken(email: string): boolean {

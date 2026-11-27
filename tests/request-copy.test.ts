@@ -53,7 +53,7 @@ describe("one sentence per failure", () => {
       "Requests need one setup step. Ask your admin to finish request setup.",
     );
     expect(failureSentence("unconfigured", "sonarr", { isAdmin: false })).toBe(
-      "Sonarr isn’t connected. Ask your admin to add it in Settings.",
+      "Sonarr isn’t connected. Ask your admin to add it in Integrations.",
     );
   });
 

@@ -44,6 +44,26 @@ export function requestLabel(status: RequestStatus | "none"): string {
 /** In place, same width: the busy word is never a spinner somewhere else. */
 export const REQUEST_BUSY_LABEL = "Asking…";
 
+/**
+ * The fallback name when TMDB sent no title.
+ *
+ * `/requests`, the admin preview and the attention list all print a row that may
+ * be missing its cached title; one builder keeps them from disagreeing about
+ * whether a nameless series is a "series" or a "show".
+ */
+export function untitledLabel(mediaType: "movie" | "tv"): string {
+  return mediaType === "tv" ? "Untitled series" : "Untitled film";
+}
+
+/**
+ * The one sentence a browse surface says when its arr is not configured.
+ *
+ * Five pages state it — the shelf, search results, the title page and both
+ * episode levels — and a copy sweep that misses one is the drift this module
+ * exists to prevent.
+ */
+export const INTEGRATIONS_HINT = "A key in Integrations is all it takes.";
+
 /** The one line under an inert chip that says how fresh its word is. */
 export function checkedLabel(checkedAt: Date | null, stale: boolean, now: number = Date.now()): string | null {
   if (!checkedAt) return null;
@@ -75,8 +95,8 @@ export function failureSentence(
   switch (failure) {
     case "unconfigured":
       return isAdmin
-        ? `Add ${name} in Settings, then try again.`
-        : `${name} isn’t connected. Ask your admin to add it in Settings.`;
+        ? `Add ${name} in Integrations, then try again.`
+        : `${name} isn’t connected. Ask your admin to add it in Integrations.`;
     case "unset":
       return isAdmin
         ? `Choose a quality profile and folder on Requests, then try again.`

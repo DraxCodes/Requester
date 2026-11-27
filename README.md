@@ -95,7 +95,7 @@ it at a release manifest — whether a newer version exists. It never updates it
     <td><img src="docs/screenshots/requests-dark.webp" width="430" alt="The requests list with status chips"><br><sub><b>Requests</b> — status in plain language, retry in place</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/settings-light.webp" width="430" alt="Settings with TMDB and Radarr key forms and a masked saved key"><br><sub><b>Settings</b> — keys encrypted, masked to last four</sub></td>
+    <td><img src="docs/screenshots/admin-light.webp" width="430" alt="Administration overview with health, three request counts, a status rule and an eight-week chart"><br><sub><b>Admin</b> — health, counts and eight honest weeks</sub></td>
     <td><img src="docs/screenshots/browse-mobile-dark.webp" width="235" alt="Browse at 375 pixels wide"><br><sub><b>Mobile</b> — the same shelf at 375px</sub></td>
   </tr>
 </table>

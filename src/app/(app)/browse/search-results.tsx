@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PosterWall } from "@/components/poster/poster-wall";
+import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import type { SearchResult } from "@/server/metadata";
 
 /**
@@ -24,15 +25,15 @@ export function SearchResults({ search, isAdmin }: { search: SearchResult; isAdm
           <p className="text-sm text-foreground">TMDB isn’t connected.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {isAdmin
-              ? "A key in Settings is all it takes."
-              : "Ask your admin to connect TMDB in Settings."}
+              ? INTEGRATIONS_HINT
+              : "Ask your admin to connect TMDB in Integrations."}
           </p>
           {isAdmin ? (
             <Link
-              href="/settings"
+              href="/settings/integrations"
               className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
-              Open settings
+              Open integrations
             </Link>
           ) : null}
         </div>

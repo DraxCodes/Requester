@@ -1,6 +1,21 @@
 import Link from "next/link";
+import { HealthStrip } from "@/components/admin/health-strip";
+import { AdminSectionNav } from "@/components/admin/section-nav";
+import { Stat } from "@/components/admin/stat";
+import { StatusRule } from "@/components/admin/status-rule";
+import { WeeklyChart } from "@/components/admin/weekly-chart";
+import { INTEGRATION_TYPES, integrationLabel } from "@/lib/integration";
+import { plural } from "@/lib/format";
+import {
+  askedLabel,
+  failureSentence,
+  integrationFor,
+  requestLabel,
+  untitledLabel,
+} from "@/lib/request-copy";
 import { requireAdmin } from "@/server/auth/session";
-import { lastAdminReason, listUsers } from "@/server/auth/users";
+import { healthFor } from "@/server/admin/health";
+import { listFailedRequests, listRecentRequests, readOverview } from "@/server/admin/overview";
 import { readSchemaStatus } from "@/server/db/schema-status";
 import { loadEnv } from "@/server/env";
 import {
@@ -8,65 +23,51 @@ import {
   getTmdbCredentialSummary,
   listIntegrations,
   readCheckStamp,
-  type IntegrationSummary,
 } from "@/server/settings";
 import { resolveUpdate } from "@/server/update";
-import { AccountsSection, type AccountRow } from "./accounts";
-import { SettingsForm, type ArrCheckValue, type IntegrationFormValue } from "./settings-form";
 import { UpdateControl } from "./update-control";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Settings" };
-
-/** Only the fields the screen needs; the encrypted value never leaves the server. */
-function toFormValue(row: IntegrationSummary | null): IntegrationFormValue {
-  return row
-    ? {
-        label: row.label,
-        baseUrl: row.baseUrl,
-        maskedSecret: row.maskedSecret,
-        readable: row.readable,
-      }
-    : null;
-}
-
-function toCheckValue(
-  type: IntegrationSummary["type"],
-  row: IntegrationSummary | null,
-  now: number,
-): ArrCheckValue {
-  const stamp = readCheckStamp(type);
-  return {
-    line: checkLine(stamp, row !== null, now),
-    failed: row !== null && stamp !== null && !stamp.ok,
-  };
-}
+export const metadata = { title: "Administration" };
 
 export default async function SettingsPage() {
-  const current = await requireAdmin();
+  await requireAdmin();
+
+  const now = Date.now();
+  const overview = readOverview(now);
+  const recent = listRecentRequests(5);
+  const failedRequests = listFailedRequests(3);
 
   const integrations = listIntegrations();
-  const radarr = integrations.find((row) => row.type === "radarr") ?? null;
-  const sonarr = integrations.find((row) => row.type === "sonarr") ?? null;
+  const configured = INTEGRATION_TYPES.filter((type) =>
+    integrations.some((row) => row.type === type),
+  );
+  const stamps = {
+    radarr: readCheckStamp("radarr"),
+    sonarr: readCheckStamp("sonarr"),
+  };
   const tmdb = getTmdbCredentialSummary();
-  const now = Date.now();
-
-  const users = listUsers();
-  const accounts: AccountRow[] = users.map((account) => {
-    const isSelf = account.id === current.id;
-    return {
-      ...account,
-      isSelf,
-      // Reachable only on your own row: the viewer is always an unbanned admin,
-      // so any *other* admin has at least the viewer beside them. If you are the
-      // only admin, the refusal you would meet is said where the controls would
-      // be, instead of arriving as a server error after a click.
-      protectedReason: isSelf ? lastAdminReason(account, users) : null,
-    };
+  const schema = readSchemaStatus();
+  const health = healthFor({
+    tmdbConfigured: tmdb.configured,
+    configured,
+    stamps,
+    schemaCurrent: schema.current,
   });
 
+  const facts = [
+    tmdb.configured ? "TMDB configured" : "TMDB not configured",
+    ...INTEGRATION_TYPES.map((type) => {
+      const label = integrationLabel(type);
+      if (!configured.includes(type)) return `${label} not configured`;
+      return `${label} · ${checkLine(stamps[type], true, now) ?? "Not tested yet"}`;
+    }),
+    schema.current
+      ? `Schema current (${schema.applied} of ${schema.expected})`
+      : `Schema behind (${schema.applied} of ${schema.expected})`,
+  ];
+
   const env = loadEnv();
-  const schema = readSchemaStatus();
   const update = await resolveUpdate({
     manifestUrl: env.updateManifestUrl,
     appVersion: env.appVersion,
@@ -74,40 +75,171 @@ export default async function SettingsPage() {
   });
 
   return (
-    // Same outer width as the header and the shelf, so the cards share the
-    // wordmark's left edge; the inner column is what keeps the text readable.
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-10 sm:px-6 sm:pt-14">
       <div className="max-w-3xl">
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+          Administration
+        </h1>
         <p className="mt-2 max-w-[58ch] text-sm leading-relaxed text-muted">
-          Keys are encrypted before they are stored. Only the last four characters are ever shown back to
-          you.
+          This instance at a glance. Counts come from the request records and the account list; the
+          app keeps no event log.
         </p>
 
-        <section aria-labelledby="keys-heading" className="mt-10">
-          <h2 id="keys-heading" className="text-lg font-semibold tracking-tight text-foreground">
-            Keys
+        <AdminSectionNav current="overview" />
+
+        <HealthStrip tone={health.tone} line={health.line} facts={facts} href={health.href} linkLabel={health.linkLabel} />
+
+        <section aria-labelledby="requests-heading" className="mt-10">
+          <h2 id="requests-heading" className="text-lg font-semibold tracking-tight text-foreground">
+            Requests
           </h2>
           <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
-            What the shelf reads from and where requests are sent.
+            What people have asked for, and where it stands.
           </p>
-          <SettingsForm
-            tmdb={{
-              configured: tmdb.configured,
-              masked: tmdb.masked,
-              kindLabel: tmdb.kindLabel,
-              source: tmdb.source,
-            }}
-            radarr={toFormValue(radarr)}
-            sonarr={toFormValue(sonarr)}
-            radarrCheck={toCheckValue("radarr", radarr, now)}
-            sonarrCheck={toCheckValue("sonarr", sonarr, now)}
-          />
+
+          <div className="mt-4 grid grid-cols-3 gap-2 rounded-[var(--radius)] border border-border bg-surface p-4">
+            <Stat marker="week" label="Asked this week" value={overview.thisWeek} />
+            <Stat marker="ready" label="Ready to watch" value={overview.statuses.ready} />
+            <Stat
+              marker="failed"
+              label="Needs attention"
+              value={overview.statuses.failed}
+              tone="danger"
+              href={overview.statuses.failed > 0 ? "#attention" : undefined}
+            />
+          </div>
+
+          <StatusRule statuses={overview.statuses} />
+
+          {overview.statuses.failed > 0 ? (
+            <div
+              id="attention"
+              className="mt-6 rounded-[var(--radius)] border border-danger/30 bg-surface p-4"
+            >
+              <h3 className="text-sm font-semibold tracking-tight text-foreground">Needs attention</h3>
+              <ul className="mt-2 divide-y divide-border">
+                {failedRequests.map((item) => {
+                  const name =
+                    item.title ?? untitledLabel(item.mediaType);
+                  const sentence = failureSentence(
+                    item.lastError,
+                    integrationFor(item.mediaType),
+                    { isAdmin: true },
+                  );
+                  return (
+                    <li key={item.id} className="py-3 first:pt-0 last:pb-0" data-attention-request>
+                      <Link
+                        href={`/browse/${item.mediaType}/${item.tmdbId}`}
+                        className="rounded text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        {name}
+                      </Link>
+                      <p className="mt-1 text-xs text-muted">
+                        {item.requestedBy ? `asked by ${item.requestedBy} · ` : ""}
+                        {askedLabel(item.createdAt, now)}
+                      </p>
+                      {sentence ? <p className="mt-1 text-sm leading-relaxed text-danger">{sentence}</p> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+              {overview.statuses.failed > failedRequests.length ? (
+                <p className="mt-2 text-xs text-muted">
+                  <Link href="/requests" className="rounded underline underline-offset-4 hover:text-foreground">
+                    And {overview.statuses.failed - failedRequests.length} more on Requests
+                  </Link>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <WeeklyChart weeks={overview.weeks} historyTotal={overview.total} />
         </section>
 
-        <AccountsSection accounts={accounts} />
+        <section aria-labelledby="recent-heading" className="mt-10">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="recent-heading" className="text-lg font-semibold tracking-tight text-foreground">
+              Recent requests
+            </h2>
+            <Link
+              href="/requests"
+              className="rounded text-sm text-muted underline underline-offset-4 hover:text-foreground"
+            >
+              See all requests
+            </Link>
+          </div>
 
-        <section aria-labelledby="instance-heading" className="mt-12">
+          {recent.length === 0 ? (
+            <div className="mt-3 rounded-[var(--radius)] border border-dashed border-border p-5">
+              <p className="text-sm leading-relaxed text-muted">
+                Nothing asked for yet. Find a film or a series, and ask for it from its page.
+              </p>
+              <Link
+                href="/browse"
+                className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
+              >
+                Browse titles
+              </Link>
+            </div>
+          ) : (
+            <ul className="mt-2 divide-y divide-border" data-recent-requests>
+              {recent.map((item) => {
+                const name =
+                  item.title ?? untitledLabel(item.mediaType);
+                return (
+                  <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-3">
+                    <Link
+                      href={`/browse/${item.mediaType}/${item.tmdbId}`}
+                      className="rounded text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                    >
+                      {name}
+                    </Link>
+                    <p className="text-xs text-muted">
+                      <span className="text-foreground">{requestLabel(item.status)}</span>
+                      {" · "}
+                      {item.requestedBy ? `asked by ${item.requestedBy} · ` : ""}
+                      {askedLabel(item.createdAt, now)}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section aria-labelledby="accounts-heading" className="mt-10">
+          <h2 id="accounts-heading" className="text-lg font-semibold tracking-tight text-foreground">
+            Accounts
+          </h2>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-border bg-surface px-4 py-3">
+            <p className="text-sm text-muted" data-account-summary>
+              <span className="tabular-nums text-foreground">
+                {plural(overview.accounts.total, "account", "accounts")}
+              </span>{" "}
+              ·{" "}
+              <span className="tabular-nums text-foreground">
+                {plural(overview.accounts.admins, "admin", "admins")}
+              </span>
+              {overview.accounts.banned > 0 ? (
+                <>
+                  {" "}
+                  ·{" "}
+                  <span className="tabular-nums text-foreground">
+                    {plural(overview.accounts.banned, "banned account", "banned accounts")}
+                  </span>
+                </>
+              ) : null}
+            </p>
+            <Link
+              href="/settings/accounts"
+              className="rounded text-sm text-foreground underline underline-offset-4 hover:text-accent"
+            >
+              Manage accounts
+            </Link>
+          </div>
+        </section>
+
+        <section aria-labelledby="instance-heading" id="instance" className="mt-10">
           <h2 id="instance-heading" className="text-lg font-semibold tracking-tight text-foreground">
             Instance
           </h2>
@@ -132,9 +264,6 @@ export default async function SettingsPage() {
                   : `Behind (${schema.applied} of ${schema.expected} migrations) — run npm run db:migrate and restart.`}
               </dd>
             </div>
-            {/* A fact about the release, never an offer to update. The comparison
-                is against the version this build reports, so an upgrade corrects
-                an old stamp without waiting for another check. */}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <dt className="w-24 shrink-0 text-muted">Update</dt>
               <dd className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-foreground">

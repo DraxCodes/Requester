@@ -53,7 +53,7 @@ export function readTmdbCredential(): TmdbCredential | null {
       if (!warnedUnreadable) {
         warnedUnreadable = true;
         process.stderr.write(
-          "[requester] the stored TMDB credential cannot be decrypted with the current ENCRYPTION_KEY; paste it again in Settings.\n",
+          "[requester] the stored TMDB credential cannot be decrypted with the current ENCRYPTION_KEY; paste it again in Integrations.\n",
         );
       }
     }

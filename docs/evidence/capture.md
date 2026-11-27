@@ -1,9 +1,9 @@
 # Capture report
 
-- Commit: `e160fa8` + uncommitted changes
+- Commit: `4abd7cc` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
-- Server: the real production build on http://localhost:3210, verify-only secrets
+- Server: the real production build on http://localhost:3110, verify-only secrets
 
 ## Screenshots
 
@@ -97,18 +97,28 @@
 - `search-900-dark.png` (search results, local stub)
 - `search-375-light.png` (search results, local stub)
 - `search-900-light.png` (search results, local stub)
-- `settings-375-dark.png` (settings)
-- `settings-900-dark.png` (settings)
-- `settings-375-light.png` (settings)
-- `settings-900-light.png` (settings)
+- `settings-375-dark.png` (the admin overview, empty)
+- `settings-900-dark.png` (the admin overview, empty)
+- `settings-375-light.png` (the admin overview, empty)
+- `settings-900-light.png` (the admin overview, empty)
+- `settings-integrations-375-dark.png` (integrations)
+- `settings-integrations-900-dark.png` (integrations)
+- `settings-integrations-375-light.png` (integrations)
+- `settings-integrations-900-light.png` (integrations)
+- `settings-invitations-375-dark.png` (invitations, empty)
+- `settings-invitations-900-dark.png` (invitations, empty)
+- `settings-invitations-375-light.png` (invitations, empty)
+- `settings-invitations-900-light.png` (invitations, empty)
 - `setup-375-dark.png` (first run)
 - `setup-900-dark.png` (first run)
 - `setup-375-light.png` (first run)
 - `setup-900-light.png` (first run)
+- `settings-overview-populated-375-dark.png`, `settings-overview-populated-900-light.png` (the overview with five requests: three numbers, the status rule, eight weeks, the attention row)
 - `settings-test-375-dark.png` (a plain-language connection result)
 - `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)
 - `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp takes the danger tone)
-- `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (a created account: its role, the cleared password, the one-time sentence)
+- `settings-accounts-375-dark.png`, `settings-accounts-900-light.png` (page one of eleven accounts: ten cards and the shared control)
+- `settings-accounts-page2-375-dark.png` (page two: one card, a Previous link and no Next)
 - `settings-update-375-dark.png` (the update row naming a newer release, with `Check now` beside it)
 - `setup-done-375-dark.png` (the one-time card)
 - `search-pending-375-dark.png` (busy)
@@ -247,27 +257,45 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on an unconfigured list at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on an unconfigured list at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on an unconfigured list at 900 light | 900 <= 900 |
-| PASS | an unconfigured list names the missing connection and points at settings | card shown |
-| PASS | the encryption promise is told once on settings | 1 mention of “encrypted” |
+| PASS | an unconfigured list names the missing connection and points at integrations | card shown |
+| PASS | the encryption promise is told once on integrations | 1 mention of “encrypted” |
 | PASS | the empty-key state has one name | 3 “Current key”, 0 “Saved key” |
 | PASS | only the running button names its own work | Save (disabled) / Testing… (disabled) |
 | PASS | a failed connection test answers in plain language | Couldn't reach that address. Is Radarr running and on the same network? |
 | PASS | no key is echoed into the connection result | Couldn't reach that address. Is Radarr running and on the same network? |
-| PASS | the wordmark links home and Settings marks the current page | {"brand":"Requester","settingsCurrent":"page"} |
+| PASS | the wordmark links home and Admin marks the current area | {"brand":"Requester","settingsCurrent":"page"} |
+| PASS | no horizontal overflow on integrations at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on integrations at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on integrations at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on integrations at 900 light | 900 <= 900 |
+| PASS | the overview leads with three zero numbers when nothing has been asked | Administration: week 0, ready 0, failed 0 |
+| PASS | the empty overview draws its designed empty chart, not an axis of nothing | No requests in the last 8 weeks.The chart fills in as people ask.Browse titles |
+| PASS | the section nav names all four routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/invitations |
+| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (4 of 4) |
+| PASS | the overview never says Connected | absent |
+| PASS | no horizontal overflow on the overview at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the overview at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the overview at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the overview at 900 light | 900 <= 900 |
 | PASS | your own account is named, offers no controls, and says why the last admin is protected | 0 select(s), ban false, sentence true |
 | PASS | creating an account names the person and clears the password | Dana Whitmore can sign in now with the password you set. / field cleared |
 | PASS | the new account survives a reload with its role | user / Dana WhitmoreUserdana@example.testRoleUserAdminSave roleBan |
+| PASS | two accounts are one page, and the control still says how many | Showing 1–2 of 2 accounts |
 | PASS | a role change to admin is saved | admin |
 | PASS | and back to user | user |
 | PASS | ban asks first and names the consequence | Dana Whitmore User dana@example.test Role User Admin Save role Dana Whitmore will be signed out and can’t sign in until unbanned. Ban Dana Cancel |
 | PASS | a banned account reads Banned, offers Unban, and no role control | user, 0 select(s) |
 | PASS | unban restores the account without changing its role | user, banned false |
-| PASS | the instance block names version, database and schema | Version0.1.0-verify / Database<repo>\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | accounts page one shows ten of eleven and links forward | 10 cards · Showing 1–10 of 11 accountsPreviousPage 1 of 2Next · next /settings/accounts?page=2 |
+| PASS | accounts page two shows the last row with a way back | 1 card · Showing 11–11 of 11 accountsPreviousPage 2 of 2Next · prev /settings/accounts?page=1 |
+| PASS | an out-of-range page is clamped to the last page | Page 2 of 2 |
+| PASS | invitations states the current rule and stores no token | Invitations: 0 form(s), 1 account link(s), current Invites |
+| PASS | no horizontal overflow on invitations at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on invitations at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on invitations at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on invitations at 900 light | 900 <= 900 |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) / UpdateUp to date · checked just nowCheck now |
 | PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
-| PASS | no horizontal overflow on settings at 375 dark | 375 <= 375 |
-| PASS | no horizontal overflow on settings at 900 dark | 900 <= 900 |
-| PASS | no horizontal overflow on settings at 375 light | 375 <= 375 |
-| PASS | no horizontal overflow on settings at 900 light | 900 <= 900 |
 | PASS | a reload inside the freshness window does not check the feed again | 1 then 1 calls |
 | PASS | Check now names a newer release in place | 1 call(s) |
 | PASS | a failed update check says so without the danger tone | Last check failed: could not read the update source · just now |
@@ -280,6 +308,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | a test with a typed key does not stamp the saved row | no stamp |
 | PASS | the saved-row stamp returns on a real test | stamp present |
 | PASS | a failed stored-row test keeps the past tense and takes the danger tone | Last check failed · just now |
+| PASS | a failed stamp turns the overview verdict to needs attention | danger: Needs attention — Radarr’s last check failed. Open integrationsTMDB not configured · Radar |
 | PASS | the stamp reads passed again once the address is restored | stamp present |
 | PASS | both integrations are saved and shown masked to their last four | ••••cdef / ••••3210 |
 | PASS | requests with no defaults offers one setup card per connected app | 2 cards: radarr, sonarr |
@@ -340,6 +369,10 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the series-ready chip at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the series-ready chip at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the series-ready chip at 900 light | 900 <= 900 |
+| PASS | the overview counts the week, ready and failed rows it can prove | week 5, ready 2, failed 1, attention 1, recent 5 |
+| PASS | the chart draws eight weeks and names its five rows | 8 weeks, 5 total: 5 requests over 8 weeks · 4 films, 1 series |
+| PASS | the status rule is the legend for the same four counts | On its way1Downloading1Ready2Failed1 |
+| PASS | the populated overview still makes no live-status claim | absent |
 | PASS | the list shows every request with its word, newest first | The Lord of the Rings: The Rings of Power:Ready to watch / Encanto:On its way / Dune:Downloading / Raya and the Last Dragon:Ready to watch / Zack Snyder's Justice League:Try again |
 | PASS | each row leads with its title, and only the failed one offers a retry | 1 buttons |
 | PASS | the pair is visible once, and the failure is told in one shared sentence | pair “Radarr /storage/Movies · Sonarr /storage/TvShows · Change”, 1 failure sentence(s) |
@@ -391,7 +424,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | an unknown or malformed episode URL is a 404 | 404 / 404 / 404 / 404 |
 | PASS | a rejected episode URL never reaches TMDB | 0 calls |
 | PASS | an empty season says so instead of rendering an empty list | {"rows":0,"empty":"TMDB lists no episodes for this season yet.","heading":"Specials","poster":null,"fallback":"S0"} |
-| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “29 Nov 2026” |
+| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “4 Dec 2026” |
 | PASS | a season that fails with nothing cached offers a retry | status 200, error shown, retry true |
 | PASS | an episode that fails with nothing cached offers a retry | error true, retry true |
 | PASS | a failed refresh keeps the cached episodes and says they are old | stale true, 8 rows |
@@ -405,7 +438,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading, the rails and the chips | Results for “dune” — 0 rails, 0 chip groups |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23619 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 23613 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
@@ -417,7 +450,10 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 55/55 |
-| PASS | every keyboard stop shows a focus ring on settings (`/settings`) | 24/24 |
+| PASS | every keyboard stop shows a focus ring on the admin overview (`/settings`) | 17/17 |
+| PASS | every keyboard stop shows a focus ring on integrations (`/settings/integrations`) | 19/19 |
+| PASS | every keyboard stop shows a focus ring on accounts page 2 (`/settings/accounts?page=2`) | 16/16 |
+| PASS | every keyboard stop shows a focus ring on invitations (`/settings/invitations`) | 8/8 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 54/54 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 9/9 |
@@ -432,11 +468,12 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the series keyboard pass reaches all six season rows | 6 rows: 1 / 2 / 3 / 4 / 5 / 0 |
 | PASS | the season page's back link is the first content stop, with a ring | a:← The Chosen |
 | PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 54 |
-| PASS | the settings tab order reaches both integrations | 24 stops, page / form / radarr / sonarr |
-| PASS | the settings tab order reaches the account controls | 24 stops |
-| PASS | the settings tab order reaches the update check | Requester / Settings / Alexandra WhitmoreAlexandra Whitmore▾ / New key / Save TMDB key / Name / Address / API key / Save / Test connection / Name / Address / API key / Save / Test connection / Role / Save role / Ban / Name / Email / Initial password / Add account / Check now / Back to the shelf |
-| PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
-| PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Settings / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse |
-| PASS | the list's retry is a keyboard stop | a:Requester / a:Settings / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:The Lord of the Rings: The Rings of Powe / a:Encanto / a:Dune / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
+| PASS | the integrations tab order reaches both integrations | 19 stops, page / form / radarr / sonarr |
+| PASS | the accounts tab order reaches the add form and a role control | 16 stops |
+| PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Test a connection / See all requests / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Raya and the Last Dragon / Zack Snyder's Justice League / Manage accounts / Check now / Back to the shelf |
+| PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Add an account instead |
+| PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
+| PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse |
+| PASS | the list's retry is a keyboard stop | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:The Lord of the Rings: The Rings of Powe / a:Encanto / a:Dune / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
 | PASS | signing out and back in returns to the shelf | / |
 | PASS | no console errors on the normal path |  |

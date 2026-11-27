@@ -6,6 +6,17 @@
  * "144m" on another is the kind of drift a person notices before a reviewer.
  */
 
+/**
+ * "1 request", "4 requests" — the count phrase every surface shares.
+ *
+ * Pluralising in one place is the same rule as the formatters below: the admin
+ * panel writes counts in captions, summaries and chart tooltips, and "1 films"
+ * on one of them is the drift a reviewer sees before a person does.
+ */
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 /** Minutes as the facts line has always written them: "148m", "2h 24m". */
 export function formatRuntime(minutes: number): string {
   const hours = Math.floor(minutes / 60);

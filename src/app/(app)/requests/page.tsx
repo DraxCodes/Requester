@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { posterUrl } from "@/lib/poster";
-import { askedLabel, failureSentence } from "@/lib/request-copy";
+import { askedLabel, failureSentence, untitledLabel } from "@/lib/request-copy";
 import { RequestControl } from "@/components/request/request-control";
 import { getSessionUser } from "@/server/auth/session";
 import { listChoices, storedDefaults } from "@/server/arr";
@@ -39,7 +39,7 @@ function metaFor(item: RequestListItem): string {
 function RequestRow({ item, isAdmin }: { item: RequestListItem; isAdmin: boolean }) {
   const href = `/browse/${item.mediaType}/${item.tmdbId}`;
   const poster = posterUrl(item.posterPath, "w92");
-  const name = item.title ?? (item.mediaType === "tv" ? "Untitled series" : "Untitled film");
+  const name = item.title ?? untitledLabel(item.mediaType);
 
   return (
     <li className="flex gap-4 py-5">
@@ -126,15 +126,15 @@ export default async function RequestsPage({
           <p className="text-sm text-foreground">Requests aren’t connected yet.</p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             {isAdmin
-              ? "Add Radarr or Sonarr in Settings, then come back to choose where requests go."
-              : "Ask your admin to add Radarr or Sonarr in Settings."}
+              ? "Add Radarr or Sonarr in Integrations, then come back to choose where requests go."
+              : "Ask your admin to add Radarr or Sonarr in Integrations."}
           </p>
           {isAdmin ? (
             <Link
-              href="/settings"
+              href="/settings/integrations"
               className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
             >
-              Open settings
+              Open integrations
             </Link>
           ) : null}
         </section>

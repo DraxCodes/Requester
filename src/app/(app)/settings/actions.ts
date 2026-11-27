@@ -63,7 +63,7 @@ export async function saveTmdb(_previous: SettingsState, formData: FormData): Pr
   const result = saveTmdbCredential(secret);
   if (!result.ok) return { kind: "save", ok: false, message: result.error };
 
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   revalidatePath("/");
   return { kind: "save", ok: true, message: "Saved. The next shelf load uses the new key." };
 }
@@ -92,7 +92,7 @@ export async function addAccount(
   );
   if (!result.ok) return { kind: "create", ok: false, message: result.error };
 
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   return {
     kind: "create",
     ok: true,
@@ -112,7 +112,7 @@ export async function updateRole(
   const result = await changeRole(actor, userId, role, { headers: await headers() });
   if (!result.ok) return { kind: "role", ok: false, message: result.error };
 
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   return {
     kind: "role",
     ok: true,
@@ -135,7 +135,7 @@ export async function setAccountBanned(
   const result = await setBanned(actor, userId, banned, { headers: await headers() });
   if (!result.ok) return { kind: "ban", ok: false, message: result.error };
 
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   return {
     kind: "ban",
     ok: true,
@@ -159,7 +159,7 @@ export async function checkUpdate(): Promise<void> {
     force: true,
   });
 
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
 }
 
 export async function saveArr(_previous: SettingsState, formData: FormData): Promise<SettingsState> {
@@ -199,7 +199,7 @@ export async function saveArr(_previous: SettingsState, formData: FormData): Pro
   const result = saveIntegration({ type, label: text(formData.get("label")), baseUrl, secret });
   if (!result.ok) return { kind: "save", ok: false, message: result.error };
 
-  revalidatePath("/settings");
+  revalidatePath("/settings", "layout");
   revalidatePath("/");
   return { kind: "save", ok: true, message: `${name} settings saved.` };
 }

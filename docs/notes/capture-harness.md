@@ -43,7 +43,7 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   including `/setup`, which used to be a single 375/dark shot.
 - The signed-in name is legible at 375 — the visible text fits without an ellipsis, and the
   full name is on the element as its `title` — and sign-out is on screen.
-- The wordmark is a link home and Settings carries `aria-current="page"` on its own page.
+- The wordmark is a link home and Admin carries `aria-current="page"` inside the admin area.
 - Search reports a busy state while it runs, and the zero-result copy appears after.
 - The wall shows at least 12 posters, every box is 2:3 within 0.01, and CLS stays under
   0.01 while the images load. (Historically; the surface is now three rails — see the rail
@@ -75,11 +75,21 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   keeps its own label and both are disabled.
 - A saved key comes back as `••••` plus its last four, the field is cleared, and the
   plaintext appears nowhere in the page.
-- `/settings` states the encryption promise exactly once, and all three cards name the empty
-  key state the same way ("Current key not set").
-- Every keyboard stop on `/`, `/browse` and `/settings` shows a focus ring, the two list
-  pages record at least 49 stops each (a capped pass is a truncated pass), and the settings
-  pass reaches both `radarr` and `sonarr` contexts.
+- `/settings/integrations` states the encryption promise exactly once, and all three cards name
+  the empty key state the same way ("Current key not set").
+- The overview is photographed empty (three zero numbers, the designed empty chart, no attention
+  row) and populated (eight weeks, the caption's counts, the status rule, the failed row). Neither
+  state contains the word "Connected": the health strip is a past-tense verdict from a stamp.
+- A stored Radarr test that fails turns the overview's verdict to `Needs attention — Radarr's last
+  check failed` in the danger tone, not a live status; restoring the address puts the stamp back.
+- Every keyboard stop on `/`, `/browse`, the overview, integrations, accounts page 2 and
+  invitations shows a focus ring, the two list pages record at least 49 stops each (a capped pass
+  is a truncated pass), and the integrations pass reaches both `radarr` and `sonarr` contexts.
+- Accounts page one of eleven shows ten cards, `Showing 1–10 of 11`, a Next link and no Previous;
+  page two shows one card and the way back. `?page=999` lands on the last page, not an empty one.
+  With only two accounts the summary still says `Showing 1–2 of 2` and no pager is drawn.
+- Invitations says invite links "aren't built yet", renders exactly one link (to Accounts), draws no
+  form, and states that this build stores no invitation token.
 - A title page shows a six-card cast rail with one initials fallback, every card in
   a 4:5 box, and the rail overflows its scroller.
 - A title page offers one trailer disclosure per playable video, named in TMDB's
@@ -120,6 +130,18 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   visited element (`data-kb-pass`) and stop on the first repeat instead; the record then
   proves coverage, and a `Context` column from the form's `input[name="type"]` keeps the two
   integration groups distinguishable.
+- **The admin panel is four routes; `/settings` is the overview.** A capture that still looks
+  for `#radarr-url` on `/settings` times out and reads like the form vanished. Keys live on
+  `/settings/integrations`, accounts on `/settings/accounts`, invitations on
+  `/settings/invitations`. A server action posts back to the route that renders it, so the
+  held-POST matcher has to name `/settings/integrations`, not `/settings`.
+- **Pagination evidence creates nine extra accounts through the real form.** That loop is the
+  slowest part of the run, and it is deliberate: eleven accounts fill page one at ten and leave
+  exactly one on page two. The roster is oldest-first, so the first admin and Dana stay on page
+  one and the last-created account proves the Previous link.
+- **A link count on an admin page includes the section nav.** Counting `a[href="/settings/accounts"]`
+  on Invitations finds two (the Accounts tab and the CTA), so the assertion matches the CTA's text
+  as well. Assertions that count controls on these routes must name the control, not the href.
 - **Saving a key scrolls the page** (Playwright clicks a low button), so the sticky header
   lands mid-image on the next full-page shot. Scroll to the top before every
   `page.screenshot({ fullPage: true })`, not just the first.
@@ -161,12 +183,12 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   and "the first season view costs exactly one" into assertions. The stub does **not** answer
   title-detail endpoints, so a warm title that decides to refetch 404s into "showing what we
   had" — which is why the seed must leave a real detail payload.
-- **Waiting for a role instead of for the action races the server action.** An idle `/settings`
-  has no `[role="status"], [role="alert"]` node at all (measured), and the save sentence appears
-  about 125 ms after the click — but a transient empty node can be matched first. Then the run
-  navigates to `/` before the credential is committed, the shelf renders "connect TMDB" while the
-  key is already in the database, and it reads like a broken fetch. Wait for the success sentence
-  or the mask value, never for the existence of the role. `scripts/capture.mjs` now carries
+- **Waiting for a role instead of for the action races the server action.** An idle
+  `/settings/integrations` has no `[role="status"], [role="alert"]` node at all (measured), and the
+  save sentence appears about 125 ms after the click — but a transient empty node can be matched
+  first. Then the run navigates to `/` before the credential is committed, the shelf renders
+  "connect TMDB" while the key is already in the database, and it reads like a broken fetch. Wait
+  for the success sentence or the mask value, never for the existence of the role. `scripts/capture.mjs` now carries
   `waitForText(page, selector, text)` for this: the accounts and stamp flows wait for the sentence
   the action is about to render ("is now an admin.", "settings saved.", "answered"). The full story
   is in `docs/evidence/live-tmdb.md` → "What cost time".
@@ -243,15 +265,22 @@ card), `title-season-single-375-dark.png` (a one-season series), `season-{375,90
 `season-error-375-dark.png` and `season-stale-375-dark.png` (the season states),
 `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
 (zero matches, catalogue search),
-`settings-{375,900}-{dark,light}.png`, `settings-test-375-dark.png` (the connection
+`settings-{375,900}-{dark,light}.png` (the administration overview, empty),
+`settings-overview-populated-{375-dark,900-light}.png` (the overview with five requests:
+three numbers, the status rule, eight weeks, the attention row),
+`settings-integrations-{375,900}-{dark,light}.png` (the keys form),
+`settings-invitations-{375,900}-{dark,light}.png` (the empty invitation seam),
+`settings-test-375-dark.png` (the connection
 result), `settings-saved-{375-dark,900-light}.png` (a key saved and masked),
 `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp turns
 danger-toned),
-`settings-accounts-{375-dark,900-light}.png` (a created account: its role, the cleared
-password and the one-time sentence),
+`settings-accounts-{375-dark,900-light}.png` (page one of eleven accounts: ten cards and
+the shared control), `settings-accounts-page2-375-dark.png` (page two: one card, a Previous
+link and no Next),
 `settings-update-375-dark.png` (the update row naming a newer release beside `Check now`),
 `search-pending-375-dark.png`, `search-empty-375-dark.png`, plus `keyboard.md` (tab order
-and focus behaviour on `/`, `/settings`, browse results and a title page) and `capture.md`
+and focus behaviour on `/`, the overview, integrations, accounts and invitations, browse
+results and a title page) and `capture.md`
 (the run log). `docs/evidence/capture.md` is the artefact to cite in a review; the images
 alone are not.
 

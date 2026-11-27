@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { addAccount, setAccountBanned, updateRole, type AccountsState } from "./actions";
+import { addAccount, setAccountBanned, updateRole, type AccountsState } from "../actions";
 
 /**
  * Everyone who can sign in.
@@ -208,25 +208,33 @@ function AccountCard({ account }: { account: AccountRow }) {
 
 export function AccountsSection({
   accounts,
+  pagination,
 }: {
   accounts: AccountRow[];
+  /** The shared control, rendered between the roster and the add form. */
+  pagination?: React.ReactNode;
 }) {
   return (
-    <section aria-labelledby="accounts-heading" className="mt-12">
-      <h2 id="accounts-heading" className="text-lg font-semibold tracking-tight text-foreground">
-        Accounts
+    <section aria-labelledby="roster-heading" className="mt-8">
+      <h2 id="roster-heading" className="text-lg font-semibold tracking-tight text-foreground">
+        Roster
       </h2>
-      <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
-        Everyone who can sign in. New accounts are created here; there is no public sign-up.
-      </p>
 
-      <div className="mt-5 space-y-3">
-        {accounts.map((account) => (
-          <AccountCard key={account.id} account={account} />
-        ))}
-      </div>
+      {accounts.length === 0 ? (
+        <div className="mt-5 rounded-[var(--radius)] border border-dashed border-border p-5">
+          <p className="text-sm leading-relaxed text-muted">No accounts on this page.</p>
+        </div>
+      ) : (
+        <div className="mt-5 space-y-3">
+          {accounts.map((account) => (
+            <AccountCard key={account.id} account={account} />
+          ))}
+        </div>
+      )}
 
-      <Card className="mt-5">
+      {pagination}
+
+      <Card className="mt-5" id="add-account">
         <h3 className="text-base font-semibold tracking-tight text-foreground">Add an account</h3>
         <AddAccount />
       </Card>

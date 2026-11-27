@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { AccountMenu, SettingsNavLink } from "@/components/app-nav";
+import { AccountMenu, AdminNavLink } from "@/components/app-nav";
 import { setupRequired } from "@/server/auth/bootstrap";
 import { devAutoLoginEnabled } from "@/server/auth/dev-login";
 import { requireUser } from "@/server/auth/session";
@@ -24,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const current = await requireUser();
   // "Alexandra Whitmore" measures 111px at text-xs and needs 129px at text-sm,
-  // against 77px of room beside Settings and Sign out at 375 — which is why the
+  // against 77px of room beside Admin and Sign out at 375 — which is why the
   // old header clipped it to "Alexandra …". The first name is what identifies the
   // account on a shared phone; the whole name stays on the element as its title
   // and as the accessible name, so nothing is lost to a screen reader.
@@ -47,8 +47,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Requester
           </Link>
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-            {current.role === "admin" ? <SettingsNavLink /> : null}
-            {/* Identity, not a third control competing with Settings: one size
+            {current.role === "admin" ? <AdminNavLink /> : null}
+            {/* Identity, not a third control competing with Admin: one size
                 down and a weight heavier than the links beside it, and the menu
                 it opens is where Requests and Sign out live. Always present,
                 never just at sm+: on a shared phone the reader has to know

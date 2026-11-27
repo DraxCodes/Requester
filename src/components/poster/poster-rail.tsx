@@ -22,7 +22,7 @@ export function PosterRail({ section, priority = false }: { section: BrowseSecti
   const note =
     section.titles.length === 0
       ? section.state === "unconfigured"
-        ? "Connect TMDB in Settings to fill this list."
+        ? "Connect TMDB in Integrations to fill this list."
         : section.state === "fresh"
           // A fresh, empty list is an answer, not a failure: TMDB had nothing
           // this week. Borrowing the failure voice would send someone to check a

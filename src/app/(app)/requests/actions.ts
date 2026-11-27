@@ -36,7 +36,7 @@ export async function saveRequestDefaults(
   if (!type) return { ok: false, message: "Unknown integration type." };
 
   if (!listIntegrations().some((row) => row.type === type)) {
-    return { ok: false, message: `Add ${integrationLabel(type)} in Settings first.` };
+    return { ok: false, message: `Add ${integrationLabel(type)} in Integrations first.` };
   }
 
   const qualityProfileId = Number(text(formData.get("qualityProfileId")));
