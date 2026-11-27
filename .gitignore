@@ -40,6 +40,9 @@ id_rsa*
 .opencode/.workflow-backup/
 .opencode/.workflow-stage/
 
+# Scratch diff dumps; the lane specs and council records stay tracked
+.scratch/**/*.diff
+
 # OS / editor noise
 .DS_Store
 Thumbs.db
