@@ -2,7 +2,7 @@
 
 **Type:** defect (ops surface)
 **Status:** fixed — 2026-11-18, task 4
-**Origin:** user report after task 3: `http://draxdesktop.tail53246b.ts.net:3001` unavailable throughout
+**Origin:** user report after task 3: `http://<tailscale-host>:3001` unavailable throughout
 **Spec:** `../spec.md` §9 (task 3 as built) · **Intent:** `../../docs/ops/live-dev.md`, commit `d9f678f`
 
 ## The report

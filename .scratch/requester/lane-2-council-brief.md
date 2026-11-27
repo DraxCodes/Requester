@@ -1,7 +1,7 @@
 # Council brief — lane 2: Requests & integrations
 
 **Date:** 2026-11-18 · **Fixed point:** `b5539cf` (lane 1 shipped, `main`, tree clean)
-**Repo:** `C:\Users\joelp\code\Requester` · **Seam:** `.opencode/workflow.json`, base `drax-ai-workflow` 0.5.2
+**Repo:** the repository root · **Seam:** `.opencode/workflow.json`, base `drax-ai-workflow` 0.5.2
 **Chair:** `task-orchestrator` on `surplus/deepseek-v4.1-flash-1017#low`
 
 ## The question, in one sentence

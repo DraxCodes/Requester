@@ -65,5 +65,5 @@ write the script to a temp file first.
 - The live dev server runs as a background process; `taskkill /PID <pid> /T /F` stops it. It does
   not need stopping before a build any more: dev output lives in `.next/dev/` since `next 16.4.6`
   (`docs/notes/next-16.md`).
-- `%TEMP%` is `C:\Users\joelp\AppData\Local\Temp` and is the approved scratch directory for
+- `%TEMP%` is `C:\Users\<you>\AppData\Local\Temp` and is the approved scratch directory for
   handoffs, commit messages and probe scripts.

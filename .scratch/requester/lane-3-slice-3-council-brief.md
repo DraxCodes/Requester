@@ -1,7 +1,7 @@
 # Council brief — lane 3, slice 3: TV seasons and episodes
 
 **Date:** 2026-11-19 · **Fixed point:** `0e482b0` (`main`, tree clean)
-**Repo:** `C:\Users\joelp\code\Requester` · **Seam:** `.opencode/workflow.json`, base `drax-ai-workflow` 0.5.3
+**Repo:** the repository root · **Seam:** `.opencode/workflow.json`, base `drax-ai-workflow` 0.5.3
 **Chair:** `task-orchestrator` on `surplus/deepseek-v4.1-flash-1017`
 **Seats:** `plan-architect` (shape), `quality-gatekeeper` (experience), `security-auditor` (risk)
 

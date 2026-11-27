@@ -262,7 +262,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | ban asks first and names the consequence | Dana Whitmore User dana@example.test Role User Admin Save role Dana Whitmore will be signed out and can’t sign in until unbanned. Ban Dana Cancel |
 | PASS | a banned account reads Banned, offers Unban, and no role control | user, 0 select(s) |
 | PASS | unban restores the account without changing its role | user, banned false |
-| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / Database<repo>\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) / UpdateUp to date · checked just nowCheck now |
 | PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
 | PASS | no horizontal overflow on settings at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on settings at 900 dark | 900 <= 900 |
