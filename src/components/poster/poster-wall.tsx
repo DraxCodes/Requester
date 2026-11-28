@@ -1,3 +1,4 @@
+import type { AvailabilityMap } from "@/lib/library";
 import type { ShelfTitle } from "@/server/metadata";
 import { PosterCard } from "./poster-card";
 
@@ -6,8 +7,17 @@ import { PosterCard } from "./poster-card";
  *
  * `priority` belongs to the page, not the wall: on `/browse` the first row is
  * above the fold and the rows under it are not, so only that row loads eagerly.
+ * `availability` is the page's one batch read and is passed through untouched.
  */
-export function PosterWall({ titles, priority = true }: { titles: ShelfTitle[]; priority?: boolean }) {
+export function PosterWall({
+  titles,
+  priority = true,
+  availability,
+}: {
+  titles: ShelfTitle[];
+  priority?: boolean;
+  availability?: AvailabilityMap;
+}) {
   return (
     <ul
       role="list"
@@ -17,6 +27,7 @@ export function PosterWall({ titles, priority = true }: { titles: ShelfTitle[]; 
         <PosterCard
           key={`${title.mediaType}-${title.tmdbId}`}
           title={title}
+          availability={availability}
           // The first row is above the fold at every declared width; below it,
           // lazy loading is the honest default.
           priority={priority && index < 4}

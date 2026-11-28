@@ -1,0 +1,177 @@
+import { relativeTime } from "@/server/settings";
+import type { AvailabilityMap } from "@/lib/library";
+import { fetchPlexTitles } from "./plex";
+import {
+  listMediaServers,
+  ownedForTitles,
+  ownedTitle,
+  readMediaCheck,
+  readMediaServer,
+  recordSyncFailure,
+  replaceLibrarySnapshot,
+  saveMediaServer,
+  writeMediaCheck,
+  clearMediaCheck,
+} from "./store";
+import type {
+  LibraryDeps,
+  LibraryFailure,
+  LibrarySource,
+  MediaServerSummary,
+  OwnedTitle,
+} from "./types";
+
+/**
+ * The library seam.
+ *
+ * Pages ask `ownedTitle` / `ownedForTitles`, which are SQLite reads. A sync is
+ * the only thing that waits on a media server, and only two callers run one:
+ * the admin's **Sync now**, and `createRequest` when the index is older than the
+ * TTL. That split is the lane's promise: a render never waits on Plex, and a
+ * duplicate request is worth one sync.
+ */
+
+export { listMediaServers, ownedForTitles, ownedTitle, readMediaCheck, saveMediaServer, writeMediaCheck, clearMediaCheck };
+export type {
+  LibraryDeps,
+  LibraryFailure,
+  LibrarySource,
+  LibraryTitle,
+  MediaServerKind,
+  MediaServerSummary,
+  OwnedTitle,
+  SaveMediaServerInput,
+  SaveMediaServerResult,
+} from "./types";
+export { normalizeMediaServerUrl } from "./url";
+export { testPlex } from "./plex";
+
+export const SYNC_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * The one batch a page runs: `(mediaType, tmdbId)` in, the sources for each
+ * owned title out. Cards then look themselves up by key.
+ */
+export function availabilityForTitles(
+  titles: Array<{ mediaType: "movie" | "tv"; tmdbId: number }>,
+): AvailabilityMap {
+  const map: AvailabilityMap = new Map();
+  for (const [key, owned] of ownedForTitles(titles)) map.set(key, owned.sources);
+  // A title that is not owned has no entry; the card renders no tag. Keeping the
+  // map sparse means "not owned" and "not asked" cannot look different.
+  return map;
+}
+
+export type SyncOutcome =
+  | { ok: true; titles: number; seenAt: Date }
+  | { ok: false; failure: LibraryFailure };
+
+/**
+ * Run one full Plex snapshot.
+ *
+ * The fetch happens before the transaction, so a half-read library can never
+ * replace a complete one. On failure the old rows and `last_synced_at` stay put
+ * and only the cause is recorded — a Plex outage must not empty the shelf's
+ * tags.
+ */
+export async function syncPlex(deps: LibraryDeps = {}): Promise<SyncOutcome> {
+  const server = readMediaServer("plex");
+  if (!server || !server.readable) return { ok: false, failure: "unconfigured" };
+
+  const result = await fetchPlexTitles(deps);
+  if (!result.ok) {
+    recordSyncFailure(server.id, result.failure);
+    return { ok: false, failure: result.failure };
+  }
+
+  const now = deps.now?.() ?? Date.now();
+  const seenAt = replaceLibrarySnapshot(server.id, result.titles, now);
+  return { ok: true, titles: result.titles.length, seenAt };
+}
+
+/** True when a readable Plex row exists, which is what makes a sync possible. */
+export function plexConfigured(): boolean {
+  const server = readMediaServer("plex");
+  return server !== null && server.readable;
+}
+
+/**
+ * Refresh the index before a request decides.
+ *
+ * A title page never calls this. A tap does, because asking arr about a film
+ * Plex already has is the duplicate the lane exists to prevent. A failed sync
+ * is not an error the person sees: the previous index is still the best answer
+ * we have, and arr remains the fallback.
+ */
+export async function ensurePlexFresh(deps: LibraryDeps = {}): Promise<void> {
+  const server = readMediaServer("plex");
+  if (!server || !server.readable) return;
+
+  const now = deps.now?.() ?? Date.now();
+  const last = server.lastSyncedAt?.getTime() ?? 0;
+  if (now - last < SYNC_TTL_MS) return;
+
+  await syncPlex(deps);
+}
+
+/** `1,234 titles` — the count is an inventory, so it reads as one. */
+function titleCount(count: number): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "title" : "titles"}`;
+}
+
+/**
+ * The admin card's freshness line.
+ *
+ * A failed sync keeps the old snapshot, so the sentence says both facts instead
+ * of pretending either is the other. It names no URL, body or token.
+ */
+export function mediaSyncLine(summary: MediaServerSummary | null, now: number = Date.now()): string | null {
+  if (!summary) return null;
+
+  const name = summary.label;
+  if (summary.lastSyncError) {
+    return summary.lastSyncedAt
+      ? `Couldn’t reach ${name}. Showing the last synced library.`
+      : `Couldn’t reach ${name}. Nothing has been synced yet.`;
+  }
+
+  if (!summary.lastSyncedAt) return "Not synced yet";
+  return `Last synced ${relativeTime(summary.lastSyncedAt.getTime(), now)} · ${titleCount(summary.itemCount)}`;
+}
+
+/** The one line above the Plex form, in the arr check-stamp voice. */
+export function mediaCheckLine(summary: MediaServerSummary | null, check: { ok: boolean; at: number } | null, now: number = Date.now()): string | null {
+  if (!summary) return null;
+  if (!check) return "Not tested yet";
+  return check.ok
+    ? `Last check passed · ${relativeTime(check.at, now)}`
+    : `Last check failed · ${relativeTime(check.at, now)}`;
+}
+
+/** A Test result, in a sentence. The token never appears. */
+export function mediaTestMessage(
+  result: ({ ok: true; sections: number } | { ok: false; failure: LibraryFailure }) & {
+    attempted?: boolean;
+  },
+  kind: "plex" | "jellyfin" = "plex",
+): string {
+  const name = kind === "plex" ? "Plex" : "Jellyfin";
+  if (result.ok) {
+    return result.sections === 1
+      ? `${name} answered. One library can be read.`
+      : `${name} answered. ${result.sections} libraries can be read.`;
+  }
+
+  switch (result.failure) {
+    case "unconfigured":
+      return `Paste the ${name} token first, then test again.`;
+    case "unreachable":
+      return `Couldn’t reach that address. Is ${name} running and on the same network?`;
+    case "refused":
+      return `${name} rejected that token. Copy it again from Plex Web → Get Info → View XML.`;
+    case "notfound":
+      return `That address answered, but not with a ${name} library. Check the URL and port.`;
+    case "rejected":
+      return `${name} answered but would not list its libraries. Check the token’s access.`;
+  }
+}

@@ -1,3 +1,4 @@
+import type { AvailabilityMap } from "@/lib/library";
 import type { BrowseSection } from "@/server/metadata";
 import { ScrollRail } from "@/components/ui/scroll-rail";
 import { PosterCard } from "./poster-card";
@@ -17,7 +18,15 @@ import { PosterCard } from "./poster-card";
  * would reflow the page as its neighbours arrive and read as a missing feature;
  * a stale rail says it is the copy we saved, the same honesty the shelf uses.
  */
-export function PosterRail({ section, priority = false }: { section: BrowseSection; priority?: boolean }) {
+export function PosterRail({
+  section,
+  priority = false,
+  availability,
+}: {
+  section: BrowseSection;
+  priority?: boolean;
+  availability?: AvailabilityMap;
+}) {
   const headingId = `rail-${section.id}`;
   const note =
     section.titles.length === 0
@@ -71,6 +80,7 @@ export function PosterRail({ section, priority = false }: { section: BrowseSecti
               <PosterCard
                 key={`${title.mediaType}-${title.tmdbId}`}
                 title={title}
+                availability={availability}
                 // The first rail is above the fold at every declared width; below
                 // it, lazy loading is the honest default.
                 priority={priority && index < 4}

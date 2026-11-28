@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `4abd7cc` + uncommitted changes
+- Commit: `48ce9fd` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3110, verify-only secrets
@@ -175,6 +175,19 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the empty shelf at 900 light | 900 <= 900 |
 | PASS | browse with no credential names the cause once and who can fix it | Find something to watch — cause true, repeats 1, settings true |
 | PASS | the verify rows were seeded | 5 rows, 70 titles |
+| PASS | a Plex test of the saved row leaves a past-tense stamp | stamp present |
+| PASS | the Plex block reports the last sync and its inventory | line present |
+| PASS | the Plex block offers Test and Sync now | controls present |
+| PASS | the shelf tags the film Plex owns and leaves the others alone | owned On Plex, unowned (none) |
+| PASS | the availability pill stays inside the poster box | inside |
+| PASS | a shelf render opened no Plex socket | 0 call(s) during render |
+| PASS | an owned title page says Ready to watch with On Plex, and offers no request | On Plex; Ready to watchOn Plex; stale false |
+| PASS | asking for an owned title answers ready and posts nothing to arr | HTTP 200, status ready, sources plex |
+| PASS | no horizontal overflow on an owned title at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on an owned title at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on an owned title at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on an owned title at 900 light | 900 <= 900 |
+| PASS | the owned title was photographed at both widths and themes | 4 combinations |
 | PASS | the home page shows the three rails, named | popular:Popular this week / cinemas:Films in cinemas soon / airing:Airing this week |
 | PASS | every rail renders its titles | 19 / 12 / 12 |
 | PASS | every poster sits in a 2:3 box | 43 boxes |
@@ -271,7 +284,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the overview leads with three zero numbers when nothing has been asked | Administration: week 0, ready 0, failed 0 |
 | PASS | the empty overview draws its designed empty chart, not an axis of nothing | No requests in the last 8 weeks.The chart fills in as people ask.Browse titles |
 | PASS | the section nav names all four routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/invitations |
-| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (4 of 4) |
+| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (5 of 5) |
 | PASS | the overview never says Connected | absent |
 | PASS | no horizontal overflow on the overview at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the overview at 900 dark | 900 <= 900 |
@@ -294,7 +307,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on invitations at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on invitations at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on invitations at 900 light | 900 <= 900 |
-| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (4 of 4 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (5 of 5 migrations) / UpdateUp to date · checked just nowCheck now |
 | PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
 | PASS | a reload inside the freshness window does not check the feed again | 1 then 1 calls |
 | PASS | Check now names a newer release in place | 1 call(s) |
@@ -424,7 +437,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | an unknown or malformed episode URL is a 404 | 404 / 404 / 404 / 404 |
 | PASS | a rejected episode URL never reaches TMDB | 0 calls |
 | PASS | an empty season says so instead of rendering an empty list | {"rows":0,"empty":"TMDB lists no episodes for this season yet.","heading":"Specials","poster":null,"fallback":"S0"} |
-| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “4 Dec 2026” |
+| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “5 Dec 2026” |
 | PASS | a season that fails with nothing cached offers a retry | status 200, error shown, retry true |
 | PASS | an episode that fails with nothing cached offers a retry | error true, retry true |
 | PASS | a failed refresh keeps the cached episodes and says they are old | stale true, 8 rows |
@@ -438,11 +451,13 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading, the rails and the chips | Results for “dune” — 0 rails, 0 chip groups |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23613 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 23636 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 light | 900 <= 900 |
+| PASS | a search result Plex owns carries the tag, and its neighbour does not | owned On Plex, unowned (none) |
+| PASS | a search render opened no Plex socket | 0 call(s) during render |
 | PASS | a search with no results names the query and offers a way back | line true, posters 0, clear true |
 | PASS | the second page names its position and offers the way back | Results for “dune” — Page 2 of 2; /browse?q=dune |
 | PASS | a failed search says so, keeps the query and offers a retry | Results for “boom” — says true, retry true |
@@ -451,7 +466,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 55/55 |
 | PASS | every keyboard stop shows a focus ring on the admin overview (`/settings`) | 17/17 |
-| PASS | every keyboard stop shows a focus ring on integrations (`/settings/integrations`) | 19/19 |
+| PASS | every keyboard stop shows a focus ring on integrations (`/settings/integrations`) | 26/26 |
 | PASS | every keyboard stop shows a focus ring on accounts page 2 (`/settings/accounts?page=2`) | 16/16 |
 | PASS | every keyboard stop shows a focus ring on invitations (`/settings/invitations`) | 8/8 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 54/54 |
@@ -468,7 +483,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the series keyboard pass reaches all six season rows | 6 rows: 1 / 2 / 3 / 4 / 5 / 0 |
 | PASS | the season page's back link is the first content stop, with a ring | a:← The Chosen |
 | PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 54 |
-| PASS | the integrations tab order reaches both integrations | 19 stops, page / form / radarr / sonarr |
+| PASS | the integrations tab order reaches both integrations | 26 stops, page / form / radarr / sonarr |
 | PASS | the accounts tab order reaches the add form and a role control | 16 stops |
 | PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Test a connection / See all requests / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Raya and the Last Dragon / Zack Snyder's Justice League / Manage accounts / Check now / Back to the shelf |
 | PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Add an account instead |

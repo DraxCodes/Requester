@@ -1,0 +1,66 @@
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+
+/**
+ * Lane 7 owns this file.
+ *
+ * A media server is not an arr. Plex and Jellyfin answer "what do I already
+ * own"; Radarr and Sonarr answer "what am I managing". They share an address
+ * shape and an encrypted secret, and nothing else — which is why this is a
+ * second table rather than two more nullable columns on `integration`.
+ */
+export const mediaServer = sqliteTable(
+  "media_server",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: ["plex", "jellyfin"] }).notNull(),
+    label: text("label").notNull(),
+    baseUrl: text("base_url").notNull(),
+    secretEnc: text("secret_enc").notNull(),
+    /** Only a successful full snapshot writes this. */
+    lastSyncedAt: integer("last_synced_at", { mode: "timestamp" }),
+    /** An enum id (`unreachable`, `refused`, `rejected`, `notfound`), never a body. */
+    lastSyncError: text("last_sync_error"),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [uniqueIndex("media_server_kind_unique").on(table.kind)],
+);
+
+/**
+ * One title the media server has, keyed the way the rest of the app keys a
+ * title. A film and a series may share a TMDB id, so `media_type` is part of
+ * the key and not a property of the id.
+ *
+ * `source_item_id` is the server's own id. The poster tag does not need it; the
+ * future season/episode lane does, and keeping it here means that lane can add
+ * children without re-reading the whole library.
+ *
+ * `seen_at` is the sync run, not the time the title was added to Plex. The
+ * snapshot upserts with the run's start and then deletes anything older, which
+ * is how a removed title loses its tag.
+ */
+export const libraryItem = sqliteTable(
+  "library_item",
+  {
+    id: text("id").primaryKey(),
+    mediaServerId: text("media_server_id")
+      .notNull()
+      .references(() => mediaServer.id, { onDelete: "cascade" }),
+    sourceItemId: text("source_item_id").notNull(),
+    mediaType: text("media_type", { enum: ["movie", "tv"] }).notNull(),
+    tmdbId: integer("tmdb_id").notNull(),
+    title: text("title").notNull(),
+    year: integer("year"),
+    /** Plex `leafCount` for a show; null for a film or when Plex omitted it. */
+    episodeCount: integer("episode_count"),
+    seenAt: integer("seen_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("library_item_source_title_unique").on(
+      table.mediaServerId,
+      table.mediaType,
+      table.tmdbId,
+    ),
+    index("library_item_title_idx").on(table.mediaType, table.tmdbId),
+  ],
+);

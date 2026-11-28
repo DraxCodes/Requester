@@ -16,6 +16,7 @@ before debugging. Do not duplicate the spec (`.scratch/requester/spec.md`), the 
 | [sqlite-drizzle.md](sqlite-drizzle.md) | One connection per process, the four pragmas, migrations, `DATABASE_PATH` defaults |
 | [auth-better-auth.md](auth-better-auth.md) | Lazy construction, `disableSignUp`, cookies from `BASE_URL`, what the guards assume |
 | [capture-harness.md](capture-harness.md) | `npm run capture` end to end, what it asserts, why it builds first |
+| [plex-api.md](plex-api.md) | `Guid[].id` vs `guid`, `includeGuids=1`, body-counted pagination, `leafCount` |
 | [windows-powershell.md](windows-powershell.md) | The UTF-8 BOM, `Get-Content` decoding, the false `$LASTEXITCODE`, `git push` on stderr |
 | [docker-dev.md](docker-dev.md) | The `dev` profile, why Turbopack cannot see bind-mount edits, Compose Watch and the volumes |
 | [surplus-seats.md](surplus-seats.md) | The catalogue endpoint, price units, listed-vs-routable, seat routing limits |

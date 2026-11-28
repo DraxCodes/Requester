@@ -137,7 +137,24 @@ export const SHELF_FIXTURES = [
   { tmdbId: 566525, mediaType: "movie", title: "Shang-Chi and the Legend of the Ten Rings", year: 2021, posterPath: "/1BIoJGKbXjdFDAqUEiA2VHqkK1Z.jpg" },
   { tmdbId: 550988, mediaType: "movie", title: "Free Guy", year: 2021, posterPath: "/xmbU4JTUm8rsdtn7Y3Fcm30GpeT.jpg" },
   { tmdbId: 512195, mediaType: "movie", title: "Red Notice", year: 2021, posterPath: "/zHxB7uqSrDwynNzj0LPJW1cHoCU.jpg" },
-  { tmdbId: 475557, mediaType: "movie", title: "Joker", year: 2019, posterPath: "/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg" },
+  // The film Plex owns in the capture, so its title page is the availability
+  // evidence: a full cached payload, not a card-only row with a stale warning
+  // under the pill.
+  {
+    tmdbId: 475557,
+    mediaType: "movie",
+    title: "Joker",
+    year: 2019,
+    posterPath: "/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg",
+    overview:
+      "A party clown in a failing city keeps getting knocked down, and the man who gets back up is not the one who went down.",
+    runtimeMinutes: 122,
+    genres: ["Crime", "Thriller", "Drama"],
+    cast: [
+      { name: "Joaquin Phoenix", character: "Arthur Fleck" },
+      { name: "Robert De Niro", character: "Murray Franklin" },
+    ],
+  },
   // Four series, so the mixed `/trending/all/week` row is really mixed: the All
   // view's popular rail has to lose them when the filter switches to Films, and
   // an all-film fixture set would photograph as the same rail twice.

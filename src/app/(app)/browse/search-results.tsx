@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { AvailabilityMap } from "@/lib/library";
 import { PosterWall } from "@/components/poster/poster-wall";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import type { SearchResult } from "@/server/metadata";
@@ -15,7 +16,15 @@ import type { SearchResult } from "@/server/metadata";
  * carries exactly one primary action, and each sets its own `hover` because
  * these are anchors styled as the primary button, not the `Button` component.
  */
-export function SearchResults({ search, isAdmin }: { search: SearchResult; isAdmin: boolean }) {
+export function SearchResults({
+  search,
+  isAdmin,
+  availability,
+}: {
+  search: SearchResult;
+  isAdmin: boolean;
+  availability?: AvailabilityMap;
+}) {
   const { query, titles, page, totalPages, state } = search;
 
   return (
@@ -74,7 +83,7 @@ export function SearchResults({ search, isAdmin }: { search: SearchResult; isAdm
       ) : (
         <>
           <div className="mt-2">
-            <PosterWall titles={titles} />
+            <PosterWall titles={titles} availability={availability} />
           </div>
 
           {totalPages > 1 ? (

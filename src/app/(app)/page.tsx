@@ -3,6 +3,7 @@ import { TypeFilter } from "@/components/browse/type-filter";
 import { PosterRails } from "@/components/poster/poster-rails";
 import { filterHref, parseBrowseFilter, subtitleFor, withRefresh, type BrowseFilter } from "@/lib/browse-filter";
 import { getSessionUser } from "@/server/auth/session";
+import { availabilityForTitles } from "@/server/library";
 import { getBrowseSections, sectionsOutlook } from "@/server/metadata";
 import { ShelfSearch } from "./shelf-search";
 
@@ -46,6 +47,9 @@ export default async function ShelfPage({
 
   const matches = shown.reduce((total, section) => total + section.titles.length, 0);
   const hasRails = matches > 0;
+  // One batch read for every card the page is about to draw. A card never asks
+  // the library for itself.
+  const availability = availabilityForTitles(shown.flatMap((section) => section.titles));
   const outlook = sectionsOutlook(sections);
   // Two different questions, so two names: the subtitle describes lists that
   // actually have titles, while the filter is offered whenever a cut other than
@@ -119,7 +123,7 @@ export default async function ShelfPage({
 
       {filterOffered ? <TypeFilter path="/" filter={filter} q={query} /> : null}
 
-      {hasRails ? <PosterRails sections={shown} /> : null}
+      {hasRails ? <PosterRails sections={shown} availability={availability} /> : null}
 
       {hasRails && retryable ? (
         <p className="mt-8 text-sm text-muted">

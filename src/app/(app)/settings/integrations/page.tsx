@@ -1,6 +1,12 @@
 import { AdminSectionNav } from "@/components/admin/section-nav";
 import { requireAdmin } from "@/server/auth/session";
 import {
+  listMediaServers,
+  mediaCheckLine,
+  mediaSyncLine,
+  readMediaCheck,
+} from "@/server/library";
+import {
   checkLine,
   getTmdbCredentialSummary,
   listIntegrations,
@@ -13,7 +19,9 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Integrations" };
 
 /** Only the fields the screen needs; the encrypted value never leaves the server. */
-function toFormValue(row: IntegrationSummary | null): IntegrationFormValue {
+function toFormValue(
+  row: { label: string; baseUrl: string; maskedSecret: string; readable: boolean } | null,
+): IntegrationFormValue {
   return row
     ? {
         label: row.label,
@@ -43,7 +51,18 @@ export default async function IntegrationsPage() {
   const radarr = integrations.find((row) => row.type === "radarr") ?? null;
   const sonarr = integrations.find((row) => row.type === "sonarr") ?? null;
   const tmdb = getTmdbCredentialSummary();
+  const plex = listMediaServers().find((row) => row.kind === "plex") ?? null;
+  const plexCheck = readMediaCheck("plex");
   const now = Date.now();
+
+  const plexCheckValue: ArrCheckValue = {
+    line: mediaCheckLine(plex, plexCheck, now),
+    failed: plex !== null && plexCheck !== null && !plexCheck.ok,
+  };
+  const plexSyncValue: ArrCheckValue = {
+    line: mediaSyncLine(plex, now),
+    failed: plex !== null && plex.lastSyncError !== null,
+  };
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-10 sm:px-6 sm:pt-14">
@@ -70,6 +89,9 @@ export default async function IntegrationsPage() {
             sonarr={toFormValue(sonarr)}
             radarrCheck={toCheckValue("radarr", radarr, now)}
             sonarrCheck={toCheckValue("sonarr", sonarr, now)}
+            plex={toFormValue(plex)}
+            plexCheck={plexCheckValue}
+            plexSync={plexSyncValue}
           />
         </div>
       </div>

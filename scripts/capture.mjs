@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import { clearRequests, clearRow, seed, seedRequests, seedRows, seedSeasons, SEASON_FIXTURES, readAdminUserId } from "./seed.mjs";
 import { settleImages } from "./settle-images.mjs";
 import { startArrStub } from "./arr-stub.mjs";
+import { startPlexStub } from "./plex-stub.mjs";
 import { startUpdateStub } from "./update-stub.mjs";
 import {
   ADMIN,
@@ -552,9 +553,35 @@ const stub = createServer((request, response) => {
       return;
     }
     const body =
-      query === "zzzzz"
-        ? { page: 1, total_pages: 0, total_results: 0, results: [] }
-        : SEARCH_STUB;
+      query === "one piece"
+        ? {
+            page: 1,
+            total_pages: 1,
+            total_results: 2,
+            results: [
+              {
+                id: 37854,
+                media_type: "tv",
+                name: "One Piece",
+                first_air_date: "1999-10-20",
+                overview: "A rubber man and his crew go looking for the world's greatest treasure.",
+                poster_path: "/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg",
+                vote_average: 8.7,
+              },
+              {
+                id: 438631,
+                media_type: "movie",
+                title: "Dune",
+                release_date: "2021-09-15",
+                overview: "Spice, sand and a very large worm.",
+                poster_path: "/d5NXSklXo0qyIYkgV94XAgMIckC.jpg",
+                vote_average: 7.8,
+              },
+            ],
+          }
+        : query === "zzzzz"
+          ? { page: 1, total_pages: 0, total_results: 0, results: [] }
+          : SEARCH_STUB;
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
     return;
@@ -592,6 +619,11 @@ process.env.TMDB_API_ROOT = `http://127.0.0.1:${stubPort}/3`;
 // below, so one run can photograph all four words.
 const radarrStub = await startArrStub({ kind: "radarr", postDelayMs: 900 });
 const sonarrStub = await startArrStub({ kind: "sonarr" });
+
+// Plex, for the availability tag and the request guard. Its token is fixed so
+// the settings form can be filled deterministically; the stub records every
+// call so the evidence can prove a page render never opened one.
+const plexStub = await startPlexStub({});
 
 // The operator's release manifest. Started before the server because the row
 // checks on the first settings render; the version and a failure are switched
@@ -798,6 +830,49 @@ try {
     `${seededRows.rows} rows, ${seededRows.titles} titles`,
   );
 
+  // Plex is configured through the real form, tested, and synced against the
+  // stub before any shelf shot. That makes the tag below the product's own write
+  // path rather than a fixture inserted behind the app's back.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings/integrations`, { waitUntil: "networkidle" });
+  await page.fill("#plex-url", plexStub.url);
+  await page.fill("#plex-secret", plexStub.token);
+  await page.click('form:has(#plex-url) button[value="save"]');
+  await waitForText(page, 'form:has(#plex-url) p[role="status"]', "Plex settings saved");
+
+  await page.click('form:has(#plex-url) button[value="test"]');
+  await waitForText(page, 'form:has(#plex-url) p[role="status"]', "answered");
+  await page.reload({ waitUntil: "networkidle" });
+  const plexCardText = () =>
+    page.evaluate(
+      () => document.querySelector("form:has(#plex-url)")?.parentElement?.textContent ?? "",
+    );
+  const plexCheckLine = await plexCardText();
+  check(
+    "a Plex test of the saved row leaves a past-tense stamp",
+    /Last check passed · just now/.test(plexCheckLine),
+    plexCheckLine.includes("Last check") ? "stamp present" : "no stamp",
+  );
+
+  await page.click('form:has(#plex-url) button[value="sync"]');
+  await waitForText(page, 'form:has(#plex-url) p[role="status"]', "Synced 2 titles");
+  await page.reload({ waitUntil: "networkidle" });
+  const plexSyncLine = await plexCardText();
+  check(
+    "the Plex block reports the last sync and its inventory",
+    /Last synced .* · 2 titles/.test(plexSyncLine),
+    plexSyncLine.includes("Last synced") ? "line present" : "no line",
+  );
+  check(
+    "the Plex block offers Test and Sync now",
+    (await page.locator('form:has(#plex-url) button[value="test"]').count()) === 1 &&
+      (await page.locator('form:has(#plex-url) button[value="sync"]').count()) === 1,
+    "controls present",
+  );
+
+  // Everything below is a page render: none of them may open a Plex socket.
+  const plexCallsAfterSetup = plexStub.calls.length;
+
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript(() => {
     window.__layoutShifts = [];
@@ -860,6 +935,112 @@ try {
       overflow: document.documentElement.scrollWidth - window.innerWidth,
     };
   });
+
+  // The tag is a page-time fact from SQLite. A render must not add a Plex call,
+  // and the pill must sit inside the poster box rather than over the title art.
+  const shelfTags = await page.evaluate(() => {
+    const tags = {};
+    let inside = true;
+    for (const link of document.querySelectorAll('main a[href^="/browse/"]')) {
+      const pill = link.querySelector("[data-availability]");
+      const href = link.getAttribute("href");
+      tags[href] = pill ? pill.textContent.trim() : null;
+      if (pill) {
+        const box = link.querySelector("div");
+        const pillBox = pill.getBoundingClientRect();
+        const posterBox = box.getBoundingClientRect();
+        if (
+          pillBox.left < posterBox.left - 0.5 ||
+          pillBox.top < posterBox.top - 0.5 ||
+          pillBox.right > posterBox.right + 0.5 ||
+          pillBox.bottom > posterBox.bottom + 0.5
+        ) {
+          inside = false;
+        }
+      }
+    }
+    return { tags, inside };
+  });
+  check(
+    "the shelf tags the film Plex owns and leaves the others alone",
+    shelfTags.tags["/browse/movie/475557"] === "On Plex" &&
+      shelfTags.tags["/browse/movie/634649"] == null,
+    `owned ${shelfTags.tags["/browse/movie/475557"] ?? "(none)"}, unowned ${
+      shelfTags.tags["/browse/movie/634649"] ?? "(none)"
+    }`,
+  );
+  check(
+    "the availability pill stays inside the poster box",
+    shelfTags.inside === true,
+    shelfTags.inside ? "inside" : "overflows",
+  );
+  check(
+    "a shelf render opened no Plex socket",
+    plexStub.calls.length === plexCallsAfterSetup,
+    `${plexStub.calls.length - plexCallsAfterSetup} call(s) during render`,
+  );
+
+  // The pill's placement is the kind of thing a sentence cannot score, so the
+  // gate gets the card itself: the tag over the poster's top-left corner, in
+  // both themes, at the width where the poster is smallest.
+  const ownedCard = page.locator('main a[href="/browse/movie/475557"]').first();
+  await ownedCard.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await ownedCard.screenshot({ path: join(EVIDENCE_DIR, "poster-on-plex-375-dark.png") });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.waitForTimeout(150);
+  await ownedCard.screenshot({ path: join(EVIDENCE_DIR, "poster-on-plex-375-light.png") });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  await page.goto(`${BASE_URL}/browse/movie/475557`, { waitUntil: "networkidle" });
+  const ownedTitlePage = await page.evaluate(() => ({
+    tag: document.querySelector("main [data-availability]")?.textContent?.trim() ?? null,
+    control: (document.querySelector("[data-request-control]")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    ask: (document.querySelector("[data-request-control]")?.textContent ?? "").includes("Ask for it"),
+    stale: document.body.innerText.includes("Showing what we saved earlier"),
+  }));
+  check(
+    "an owned title page says Ready to watch with On Plex, and offers no request",
+    ownedTitlePage.tag === "On Plex" &&
+      ownedTitlePage.control.includes("Ready to watch") &&
+      ownedTitlePage.control.includes("On Plex") &&
+      ownedTitlePage.ask === false &&
+      ownedTitlePage.stale === false,
+    `${ownedTitlePage.tag}; ${ownedTitlePage.control}; stale ${ownedTitlePage.stale}`,
+  );
+
+  const ownedAsk = await page.evaluate(async () => {
+    const response = await fetch("/api/request", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mediaType: "movie", tmdbId: 475557, intent: "request" }),
+    });
+    return { status: response.status, body: await response.json() };
+  });
+  check(
+    "asking for an owned title answers ready and posts nothing to arr",
+    ownedAsk.status === 200 &&
+      ownedAsk.body.status === "ready" &&
+      Array.isArray(ownedAsk.body.sources) &&
+      ownedAsk.body.sources.includes("plex") &&
+      !radarrStub.calls.some((call) => call.startsWith("POST")),
+    `HTTP ${ownedAsk.status}, status ${ownedAsk.body.status}, sources ${(ownedAsk.body.sources ?? []).join("+")}`,
+  );
+
+  const ownedShots = await captureMatrix(page, "title-owned", "on an owned title", "/browse/movie/475557");
+  check(
+    "the owned title was photographed at both widths and themes",
+    ownedShots.length === 4,
+    `${ownedShots.length} combinations`,
+  );
+
+  // The shelf checks below read the DOM, so come back to the page they describe
+  // after the title-page detour.
+  await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
 
   check(
     "the home page shows the three rails, named",
@@ -3443,6 +3624,33 @@ try {
   );
 
   const searchShots = await captureMatrix(page, "search", "on search results", "/browse?q=dune");
+
+  // Search is the third surface that draws the availability pill, and it builds
+  // its own batch map rather than reusing the rails'. One owned result beside an
+  // unowned one is the evidence, and neither may open a Plex socket: by now the
+  // snapshot is minutes old, so the TTL matters here rather than on first load.
+  const plexCallsBeforeSearch = plexStub.calls.length;
+  await page.goto(`${BASE_URL}/browse?q=one%20piece`, { waitUntil: "networkidle" });
+  const searchTags = await page.evaluate(() => {
+    const tags = {};
+    for (const link of document.querySelectorAll('main a[href^="/browse/"]')) {
+      const pill = link.querySelector("[data-availability]");
+      tags[link.getAttribute("href")] = pill ? pill.textContent.trim() : null;
+    }
+    return tags;
+  });
+  check(
+    "a search result Plex owns carries the tag, and its neighbour does not",
+    searchTags["/browse/tv/37854"] === "On Plex" && searchTags["/browse/movie/438631"] == null,
+    `owned ${searchTags["/browse/tv/37854"] ?? "(none)"}, unowned ${
+      searchTags["/browse/movie/438631"] ?? "(none)"
+    }`,
+  );
+  check(
+    "a search render opened no Plex socket",
+    plexStub.calls.length === plexCallsBeforeSearch,
+    `${plexStub.calls.length - plexCallsBeforeSearch} call(s) during render`,
+  );
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE_URL}/browse?q=zzzzz`, { waitUntil: "networkidle" });

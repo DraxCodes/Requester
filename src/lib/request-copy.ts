@@ -1,4 +1,5 @@
 import { integrationLabel, type IntegrationType } from "@/lib/integration";
+import type { LibrarySource } from "@/lib/library";
 
 /**
  * Every word this lane says to a person, in one place.
@@ -130,6 +131,8 @@ export type RequestStateView = {
   stale: boolean;
   failure: RequestFailure | null;
   blocked: "unconfigured" | "unset" | null;
+  /** Media servers that already hold it; empty when nothing local owns it. */
+  sources: LibrarySource[];
 };
 
 /** Rank of a state, so a refresh can never walk a chip backwards. */

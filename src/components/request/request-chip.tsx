@@ -78,16 +78,20 @@ export function RequestStatusChip({
   label,
   checkedAt,
   stale,
+  sourceLine,
   innerRef,
 }: {
   status: RequestStatus;
   label?: string;
   checkedAt?: string | null;
   stale?: boolean;
+  /** `On Plex` replaces the freshness line when a library already has it. */
+  sourceLine?: string | null;
   innerRef?: React.Ref<HTMLParagraphElement>;
 }) {
   const tone = toneFor(status);
-  const sub = checkedAt === undefined ? null : checkedLabel(checkedAt ? new Date(checkedAt) : null, stale ?? false);
+  const checked = checkedAt === undefined ? null : checkedLabel(checkedAt ? new Date(checkedAt) : null, stale ?? false);
+  const sub = sourceLine ?? checked;
 
   return (
     <div>

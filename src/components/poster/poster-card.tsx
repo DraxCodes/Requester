@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { availabilityKey, availabilityName, type AvailabilityMap } from "@/lib/library";
 import { posterUrl } from "@/lib/poster";
 import type { ShelfTitle } from "@/server/metadata";
+import { AvailabilityTag } from "./availability-tag";
 
 /**
  * One title on the wall, and the way into its detail page.
@@ -14,13 +16,26 @@ import type { ShelfTitle } from "@/server/metadata";
  * four cards is a keyboard tax, and the card has one destination. The link takes
  * its accessible name from `aria-label`, so a screen reader hears the title once
  * instead of the alt text, the caption and the meta row in sequence.
+ *
+ * `availability` is the page's one batch read, keyed by `mediaType:tmdbId`. A
+ * card never asks the database or Plex for itself.
  */
-export function PosterCard({ title, priority = false }: { title: ShelfTitle; priority?: boolean }) {
+export function PosterCard({
+  title,
+  priority = false,
+  availability,
+}: {
+  title: ShelfTitle;
+  priority?: boolean;
+  availability?: AvailabilityMap;
+}) {
   const full = posterUrl(title.posterPath, "w342");
   const retina = posterUrl(title.posterPath, "w500");
   const blur = posterUrl(title.posterPath, "w92");
   const kind = title.mediaType === "tv" ? "Series" : "Film";
   const label = `${title.title}${title.year ? ` (${title.year})` : ""}`;
+  const sources = availability?.get(availabilityKey(title.mediaType, title.tmdbId)) ?? [];
+  const ownedName = availabilityName(sources);
 
   return (
     // A grid cell stretches to its row's height, so a column with the title in a
@@ -29,7 +44,7 @@ export function PosterCard({ title, priority = false }: { title: ShelfTitle; pri
     <li className="flex min-w-0 flex-col">
       <Link
         href={`/browse/${title.mediaType}/${title.tmdbId}`}
-        aria-label={label}
+        aria-label={ownedName ? `${label}, ${ownedName}` : label}
         className="group flex min-w-0 flex-1 flex-col rounded-[var(--radius)]"
       >
         <div className="relative aspect-[2/3] w-full shrink-0 overflow-hidden rounded-[var(--radius)] border border-border bg-elevated transition-colors group-hover:border-muted">
@@ -63,6 +78,8 @@ export function PosterCard({ title, priority = false }: { title: ShelfTitle; pri
               {title.title.slice(0, 1)}
             </span>
           )}
+
+          <AvailabilityTag sources={sources} />
         </div>
 
         <h2 className="mt-2 line-clamp-2 min-h-[2lh] text-sm font-medium leading-snug text-foreground group-hover:underline group-hover:underline-offset-4">

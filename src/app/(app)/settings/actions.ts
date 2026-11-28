@@ -13,6 +13,15 @@ import {
 import { integrationLabel, isIntegrationType, type IntegrationType } from "@/lib/integration";
 import { loadEnv } from "@/server/env";
 import {
+  listMediaServers,
+  mediaTestMessage,
+  normalizeMediaServerUrl,
+  saveMediaServer,
+  syncPlex,
+  testPlex,
+  writeMediaCheck,
+} from "@/server/library";
+import {
   listIntegrations,
   saveIntegration,
   saveTmdbCredential,
@@ -202,4 +211,79 @@ export async function saveArr(_previous: SettingsState, formData: FormData): Pro
   revalidatePath("/settings", "layout");
   revalidatePath("/");
   return { kind: "save", ok: true, message: `${name} settings saved.` };
+}
+
+export type MediaServerState = { kind: "save" | "test" | "sync"; ok: boolean; message: string } | null;
+
+/**
+ * The Plex block's three intents.
+ *
+ * `Test` reads `/library/sections` and never writes a library row; `Sync now`
+ * writes a full snapshot; `Save` stores the address and token. A check stamp is
+ * only written when the test described the saved row: a rehearsal with a typed
+ * address must not vouch for an address nobody saved.
+ */
+export async function savePlex(
+  _previous: MediaServerState,
+  formData: FormData,
+): Promise<MediaServerState> {
+  if (!(await isAdmin())) {
+    return { kind: "save", ok: false, message: "Only an admin can change settings." };
+  }
+
+  const intent = text(formData.get("intent"));
+  const baseUrl = text(formData.get("baseUrl"));
+  const secret = text(formData.get("secret"));
+  const stored = listMediaServers().find((row) => row.kind === "plex") ?? null;
+
+  if (intent === "test") {
+    const url = normalizeMediaServerUrl(baseUrl);
+    if (!url.ok) return { kind: "test", ok: false, message: url.error };
+
+    const usedStoredRow = stored !== null && !secret.trim() && url.value === stored.baseUrl;
+    const result = await testPlex({ baseUrl: url.value, secret });
+    if (usedStoredRow && result.attempted) {
+      writeMediaCheck("plex", result.ok);
+    }
+    return { kind: "test", ok: result.ok, message: mediaTestMessage(result) };
+  }
+
+  if (intent === "sync") {
+    if (!stored) {
+      return { kind: "sync", ok: false, message: "Save the Plex address and token first, then sync." };
+    }
+
+    const result = await syncPlex();
+    if (!result.ok) {
+      return {
+        kind: "sync",
+        ok: false,
+        message: "Couldn’t reach Plex. The last synced library is still showing.",
+      };
+    }
+
+    revalidatePath("/");
+    revalidatePath("/browse");
+    revalidatePath("/settings", "layout");
+    return {
+      kind: "sync",
+      ok: true,
+      message: `Synced ${result.titles.toLocaleString("en-US")} ${result.titles === 1 ? "title" : "titles"}.`,
+    };
+  }
+
+  const result = saveMediaServer({
+    kind: "plex",
+    label: text(formData.get("label")),
+    baseUrl,
+    secret,
+  });
+  if (!result.ok) return { kind: "save", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  return {
+    kind: "save",
+    ok: true,
+    message: "Plex settings saved. Sync now to tag what you already have.",
+  };
 }

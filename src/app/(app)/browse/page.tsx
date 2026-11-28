@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { filterHref, parseBrowseFilter, subtitleFor, withRefresh } from "@/lib/browse-filter";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { getSessionUser } from "@/server/auth/session";
+import { availabilityForTitles } from "@/server/library";
 import { getBrowseSections, searchTitles } from "@/server/metadata";
 import { SearchResults } from "./search-results";
 
@@ -34,6 +35,10 @@ export default async function BrowsePage({
 
   const search = requesting ? await searchTitles({ query, page }) : null;
   const sections = search ? [] : await getBrowseSections({ filter, force: refresh === "1" });
+  // One batch for whichever surface is about to draw: search results or rails.
+  const availability = availabilityForTitles(
+    search ? search.titles : sections.flatMap((section) => section.titles),
+  );
 
   const current = await getSessionUser();
   const isAdmin = current?.role === "admin";
@@ -117,7 +122,7 @@ export default async function BrowsePage({
         </Button>
       </form>
 
-      {search ? <SearchResults search={search} isAdmin={isAdmin} /> : null}
+      {search ? <SearchResults search={search} isAdmin={isAdmin} availability={availability} /> : null}
 
       {unconfigured ? (
         <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
@@ -177,7 +182,7 @@ export default async function BrowsePage({
           the page cannot be filtered at all (a search owns it, or no key). */}
       {!search && !unconfigured ? <TypeFilter path="/browse" filter={filter} /> : null}
 
-      {!search && hasRails ? <PosterRails sections={sections} /> : null}
+      {!search && hasRails ? <PosterRails sections={sections} availability={availability} /> : null}
 
       {!search && hasRails && retryable ? (
         <p className="mt-10 text-sm text-muted">

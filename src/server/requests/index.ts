@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { user } from "@/server/db/schema";
 import { getDb } from "@/server/db";
 import type { SessionUser } from "@/server/auth/session";
+import type { LibrarySource, OwnedTitle } from "@/server/library";
+import { ensurePlexFresh, ownedTitle } from "@/server/library";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
 import type { RequestFailure, RequestStateView, RequestStatus } from "@/lib/request-copy";
 import { integrationFor } from "@/lib/request-copy";
@@ -34,6 +36,8 @@ export type RequestState = {
   failure: RequestFailure | null;
   /** Why a request cannot be honoured right now — decided from SQLite, never a socket. */
   blocked: "unconfigured" | "unset" | null;
+  /** Media servers that hold the title. Empty when nothing local owns it. */
+  sources: LibrarySource[];
 };
 
 export type RequestListItem = RequestState & {
@@ -49,9 +53,13 @@ export type RequestListItem = RequestState & {
   createdAt: Date;
 };
 
-function stateFor(row: RequestRow | null, blocked: "unconfigured" | "unset" | null): RequestState {
+function stateFor(
+  row: RequestRow | null,
+  blocked: "unconfigured" | "unset" | null,
+  sources: LibrarySource[] = [],
+): RequestState {
   if (!row) {
-    return { status: "none", checkedAt: null, stale: false, failure: null, blocked };
+    return { status: "none", checkedAt: null, stale: false, failure: null, blocked, sources };
   }
   return {
     status: row.status,
@@ -59,11 +67,36 @@ function stateFor(row: RequestRow | null, blocked: "unconfigured" | "unset" | nu
     stale: row.statusStale,
     failure: (row.lastError as RequestFailure | null) ?? null,
     blocked: null,
+    sources,
+  };
+}
+
+/**
+ * A title a media server already holds.
+ *
+ * It is `ready`, not `requested`: the library row records ownership, not
+ * intent, and it can disappear from Plex without anyone having asked for
+ * anything. `checkedAt` is the sync that saw it, so the chip can date the claim
+ * without a socket.
+ */
+function ownedState(owned: OwnedTitle): RequestState {
+  return {
+    status: "ready",
+    checkedAt: owned.lastSeenAt,
+    stale: false,
+    failure: null,
+    blocked: null,
+    sources: owned.sources,
   };
 }
 
 /** SQLite only. Safe to call while a server component renders. */
 export function getRequestState(mediaType: MediaType, tmdbId: number): RequestState {
+  // Ownership is a stronger fact than a request row, and it works when arr is
+  // not configured at all: the title is watchable because it is already here.
+  const owned = ownedTitle(mediaType, tmdbId);
+  if (owned) return ownedState(owned);
+
   const row = readRequest(mediaType, tmdbId);
   return stateFor(row, row ? null : setupBlock(mediaType));
 }
@@ -92,6 +125,9 @@ export async function refreshRequest(
   { mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number },
   deps: ArrDeps = {},
 ): Promise<RequestState> {
+  const owned = ownedTitle(mediaType, tmdbId);
+  if (owned) return ownedState(owned);
+
   const row = readRequest(mediaType, tmdbId);
   if (!row) return stateFor(null, setupBlock(mediaType));
 
@@ -125,6 +161,14 @@ export async function createRequest(
   actor: SessionUser | null,
   deps: ArrDeps = {},
 ): Promise<RequestState> {
+  // The index is refreshed before the decision, not on every render. If Plex is
+  // down `ensurePlexFresh` keeps the previous snapshot and this falls through to
+  // arr, so a media-server outage cannot make requests impossible.
+  await ensurePlexFresh(deps);
+
+  const owned = ownedTitle(mediaType, tmdbId);
+  if (owned) return ownedState(owned);
+
   const blocked = setupBlock(mediaType);
   if (blocked) return stateFor(readRequest(mediaType, tmdbId), blocked);
 
@@ -207,7 +251,7 @@ function failRequest({
     return stateFor(readRequest(mediaType, tmdbId), null);
   }
 
-  return { status: "none", checkedAt: null, stale: true, failure, blocked: null };
+  return { status: "none", checkedAt: null, stale: true, failure, blocked: null, sources: [] };
 }
 
 /**
@@ -255,5 +299,6 @@ export function toView(state: RequestState): RequestStateView {
     stale: state.stale,
     failure: state.failure,
     blocked: state.blocked,
+    sources: state.sources,
   };
 }

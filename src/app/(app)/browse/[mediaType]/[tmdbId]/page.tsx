@@ -6,6 +6,7 @@ import { formatRuntime } from "@/lib/format";
 import { toMediaType, toTmdbId } from "@/lib/media-route";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { RequestControl } from "@/components/request/request-control";
+import { AvailabilityTag } from "@/components/poster/availability-tag";
 import { CastRail } from "@/components/title/cast-rail";
 import { SeasonList } from "@/components/title/season-list";
 import { TrailerSection } from "@/components/title/trailer-section";
@@ -175,6 +176,7 @@ export default async function TitlePage({
                 {title.title.slice(0, 1)}
               </span>
             )}
+            <AvailabilityTag sources={requestState.sources} />
           </div>
         </div>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { availabilitySourcesLine } from "@/lib/library";
 import {
   failureSentence,
   integrationFor,
@@ -133,6 +134,7 @@ export function RequestControl({
           status={chipStatus}
           checkedAt={state.checkedAt}
           stale={state.stale}
+          sourceLine={availabilitySourcesLine(state.sources)}
           innerRef={statusRef}
         />
       )}

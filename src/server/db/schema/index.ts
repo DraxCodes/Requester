@@ -6,5 +6,6 @@
  */
 export * from "./auth";
 export * from "./foundation";
+export * from "./library";
 export * from "./media";
 export * from "./requests";
