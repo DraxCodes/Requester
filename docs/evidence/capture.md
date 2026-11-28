@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `2e6f78f` + uncommitted changes
+- Commit: `ced79bf` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3110, verify-only secrets
@@ -19,6 +19,23 @@
 - `browse-900-dark.png` (browse, three rails)
 - `browse-375-light.png` (browse, three rails)
 - `browse-900-light.png` (browse, three rails)
+- `browse-genre-sci-fi-375-dark.png` (a genre page, both kinds)
+- `browse-genre-sci-fi-900-dark.png` (a genre page, both kinds)
+- `browse-genre-sci-fi-375-light.png` (a genre page, both kinds)
+- `browse-genre-sci-fi-900-light.png` (a genre page, both kinds)
+- `browse-genre-sci-fi-upcoming-375-dark.png` (a genre page, coming soon)
+- `browse-genre-sci-fi-upcoming-900-dark.png` (a genre page, coming soon)
+- `browse-genre-sci-fi-upcoming-375-light.png` (a genre page, coming soon)
+- `browse-genre-sci-fi-upcoming-900-light.png` (a genre page, coming soon)
+- `browse-genre-sci-fi-films-375-dark.png` (a genre page narrowed to films)
+- `browse-genre-sci-fi-films-900-dark.png` (a genre page narrowed to films)
+- `browse-genre-sci-fi-films-375-light.png` (a genre page narrowed to films)
+- `browse-genre-sci-fi-films-900-light.png` (a genre page narrowed to films)
+- `title-genres-375-dark.png` (a title's genre chips)
+- `title-genres-900-dark.png` (a title's genre chips)
+- `title-genres-375-light.png` (a title's genre chips)
+- `title-genres-900-light.png` (a title's genre chips)
+- `poster-genre-375-dark.png`, `poster-genre-375-light.png` (the card meta line with its genre)
 - `browse-films-375-dark.png` (browse, the films filter)
 - `browse-films-900-dark.png` (browse, the films filter)
 - `browse-films-375-light.png` (browse, the films filter)
@@ -180,7 +197,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the empty shelf at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the empty shelf at 900 light | 900 <= 900 |
 | PASS | browse with no credential names the cause once and who can fix it | Find something to watch — cause true, repeats 1, settings true |
-| PASS | the verify rows were seeded | 5 rows, 70 titles |
+| PASS | the verify rows were seeded | 9 rows, 77 titles |
 | PASS | a Plex test of the saved row leaves a past-tense stamp | stamp present |
 | PASS | the Plex block reports the last sync and its title and episode inventory | line present |
 | PASS | the Plex block offers Test and Sync now | controls present |
@@ -223,10 +240,38 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the third poster is cut off, so the rail reads as a rail | 2 whole, 3 in view |
 | PASS | browse offers three kinds and marks the current one | All (current) / Films / Series |
 | PASS | browse search is a plain GET form | get /browse |
+| PASS | a genre page names the genre and draws its two rails | Sci-Fi: Popular sci-fi films / Popular sci-fi & fantasy series |
+| PASS | the genre rails render their seeded titles | 3 / 1 |
+| PASS | the genre menu marks the chosen genre and offers the rest | All genres / Sci-Fi (current) / Action / Comedy / Drama / Crime / Animation / Family / Mystery / Documentary / Horror |
+| PASS | a genre page offers Popular and Upcoming, with Popular current | Popular (current) / Upcoming |
+| PASS | a genre card says its genre on the meta line | 2021 · Film · Sci-Fi / 2021 · Film · Sci-Fi / 2021 · Film · Action / 2022 · Series · Sci-Fi |
+| PASS | Upcoming renames both genre rails and is marked current | Sci-fi films coming soon / Sci-fi & fantasy series coming soon |
+| PASS | the Upcoming rows render their seeded titles | 2 / 1 |
+| PASS | the type filter narrows a genre without losing it | Popular sci-fi films; All / Films (current) / Series |
+| PASS | an unknown genre falls back to the default page | Find something to watch; 3 rails |
+| PASS | More genres reaches a non-featured genre | Adventure→/browse?genre=adventure / Fantasy→/browse?genre=fantasy / History→/browse?genre=history / Kids→/browse?genre=kids / Music→/browse?genre=music / News→/browse?genre=news / Reality→/browse?genre=reality / Romance→/browse?genre=romance / Soap→/browse?genre=soap / Talk→/browse?genre=talk / Thriller→/browse?genre=thriller / TV Movie→/browse?genre=tv-movie / War→/browse?genre=war / Western→/browse?genre=western |
+| PASS | a film-only genre under Series says so instead of drawing an empty rail | 0 rails, films link true |
+| PASS | a title's genre chips link to the canonical genre page | Science Fiction→/browse?genre=sci-fi / Adventure→/browse?genre=adventure |
 | PASS | no horizontal overflow on browse at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on browse at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on browse at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on browse at 900 light | 900 <= 900 |
+| PASS | no horizontal overflow on a genre page at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on a genre page at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on a genre page at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on a genre page at 900 light | 900 <= 900 |
+| PASS | no horizontal overflow on the upcoming genre page at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the upcoming genre page at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the upcoming genre page at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the upcoming genre page at 900 light | 900 <= 900 |
+| PASS | no horizontal overflow on the genre page narrowed to films at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the genre page narrowed to films at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the genre page narrowed to films at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the genre page narrowed to films at 900 light | 900 <= 900 |
+| PASS | no horizontal overflow on a title's genre chips at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on a title's genre chips at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on a title's genre chips at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on a title's genre chips at 900 light | 900 <= 900 |
 | PASS | a rail scrolls from its own focus | focused true, scrollLeft 0 → 152 |
 | PASS | at 900 a poster rail shows the same forward arrow and disabled back arrow | {"rail":true,"scrollLeft":0,"scrollable":true,"prev":{"disabled":true,"shown":true},"next":{"disabled":false,"shown":true}} |
 | PASS | a poster rail's forward arrow scrolls it | scrolled true, scrollLeft 960 |
@@ -467,7 +512,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading, the rails and the chips | Results for “dune” — 0 rails, 0 chip groups |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23636 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 23645 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
@@ -485,12 +530,12 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | every keyboard stop shows a focus ring on integrations (`/settings/integrations`) | 26/26 |
 | PASS | every keyboard stop shows a focus ring on accounts page 2 (`/settings/accounts?page=2`) | 16/16 |
 | PASS | every keyboard stop shows a focus ring on invitations (`/settings/invitations`) | 8/8 |
-| PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 54/54 |
+| PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 66/66 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 4/4 |
-| PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 5/5 |
-| PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 13/13 |
+| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 12/12 |
+| PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 6/6 |
+| PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 6/6 |
+| PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 15/15 |
 | PASS | every keyboard stop shows a focus ring on a season (`/browse/tv/85077/season/1`) | 12/12 |
 | PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 10/10 |
 | PASS | every keyboard stop shows a focus ring on the request list, empty (`/requests`) | 5/5 |
@@ -498,13 +543,13 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the title keyboard pass reaches the cast rail and every trailer summary | cast reached · summaries Alexandra WhitmoreAlexandra Whitmore▾ / Official Trailer / Official Teaser Trailer / First 10 Minutes |
 | PASS | the series keyboard pass reaches all six season rows | 6 rows: 1 / 2 / 3 / 4 / 5 / 0 |
 | PASS | the season page's back link is the first content stop, with a ring | a:← The Chosen |
-| PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 54 |
+| PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 66 |
 | PASS | the integrations tab order reaches both integrations | 26 stops, page / form / radarr / sonarr |
 | PASS | the accounts tab order reaches the add form and a role control | 16 stops |
 | PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Test a connection / See all requests / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Raya and the Last Dragon / Zack Snyder's Justice League / Manage accounts / Check now / Back to the shelf |
 | PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Add an account instead |
-| PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it |
-| PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse |
+| PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it / a:Science Fiction |
+| PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse / Animation / Adventure |
 | PASS | the list's retry is a keyboard stop | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:The Lord of the Rings: The Rings of Powe / a:Encanto / a:Dune / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
 | PASS | signing out and back in returns to the shelf | / |
 | PASS | no console errors on the normal path |  |
