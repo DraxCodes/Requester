@@ -39,3 +39,18 @@ read it back from `:3001`, revert, read the original back, no restart.
 `scripts/dev-live.mjs` and `devAutoLoginEnabled` refuse the production path, and `/data` is the
 production mount. `dev-next` holds `.next`, so a production build in the same checkout and the
 container do not share it.
+
+## Updating the dev snapshot
+
+The image bakes the source, so a committed feature is **not** on `:3001` by itself. With no
+watcher attached, run:
+
+```bash
+npm run dev:docker:update     # docker compose --profile dev up -d --build dev
+```
+
+It builds `requester-dev:local` and recreates the container; `dev:live` runs the migrations on
+boot and `dev-data` keeps the dev database. The build happens before the recreate, so a failed
+build leaves the running container alone. The user works in this instance — update it alongside
+`requester` on `:3000` whenever a feature lands, and check it afterwards (health route, the new
+screen) before calling the feature done.

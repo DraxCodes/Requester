@@ -249,6 +249,26 @@ seat's model is unroutable, repoint it to the fallback named above, say why in t
 commit, and put it back when the market recovers. Probing a candidate is one
 `subagent` call with a one-token brief.
 
+## Local Docker instances
+
+Two containers run this checkout: `requester` on **:3000** (production shape, `./data`) and
+`requester-dev` on **:3001** (the `dev` profile, hot reload, its own `dev-data` volume).
+**The user works in the dev instance on :3001**, so a feature is not delivered until that
+container serves it too.
+
+After any feature, update both — build first, so a failed build leaves the running
+container untouched:
+
+```bash
+docker compose build requester && docker compose up -d requester
+npm run dev:docker:update        # docker compose --profile dev up -d --build dev
+```
+
+`npm run dev:docker` attaches Compose Watch and syncs edits live, but it is foreground and
+does not survive the session; `dev:docker:update` is the durable path. After updating the
+dev container, verify it (health, migrations, the new route) before reporting the feature
+done. Details: `docs/notes/docker-dev.md`.
+
 ### Optional local models
 
 Cloud is the default: chair, shape and the experience gate all run DeepSeek 4.1
