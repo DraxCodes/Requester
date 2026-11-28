@@ -50,6 +50,41 @@ A show carries `leafCount` (episode count) when Plex knows it. A show with
 `leafCount: 0` is an empty series and should not count as owned; a **missing** `leafCount`
 is not zero, and the show should count, because Plex omitted the field.
 
+## Episodes come from the same section, with `type=4`
+
+One request per page of 500 episodes for the whole show section, not one per season:
+
+```
+GET /library/sections/{showSectionKey}/all?includeGuids=1&type=4
+```
+
+Each row is an episode with:
+
+```json
+{
+  "ratingKey": "12345",
+  "type": "episode",
+  "grandparentRatingKey": "791373",
+  "parentIndex": 1,
+  "index": 4
+}
+```
+
+`grandparentRatingKey` is the **series'** `ratingKey`, not its TMDB id. Resolve it through a
+map built from the `type=2` sweep of the same section; a show Plex could not match to a
+TMDB GUID has no identity for its episodes, so drop those rows rather than guess. An
+episode with no `parentIndex` or `index` is not a numbered episode and is skipped too.
+
+Two traps:
+
+- `type` is a query parameter. Without it Plex defaults to the section's own type, so a
+  `type=4` request that forgot the parameter would return shows and look like an empty
+  episode index.
+- `parentIndex`/`index` are Plex's numbering, which can be **absolute** for anime (season 0
+  or 1, episode 1..1000) while TMDB numbers within a season. The index then does not line
+  up, and a season page can claim episodes missing that are present under another number.
+  The title-level tag is unaffected; TVDB GUIDs are the future fix, not a title match.
+
 ## Token
 
 The token is a request header, never a query parameter:

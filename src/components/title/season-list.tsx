@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { posterUrl } from "@/lib/poster";
+import { seasonCardLine } from "@/lib/library";
 import { formatEpisodeCount } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Season } from "@/server/metadata";
@@ -18,8 +19,20 @@ import type { Season } from "@/server/metadata";
  *
  * A single-season series keeps one card labelled **Episodes** — today's word —
  * because a grid of one is furniture.
+ *
+ * `ownership` is the one batch the page already read from SQLite, keyed by
+ * season. Null means the show has no episode index, and every card stays
+ * silent rather than claiming "None on Plex" from an empty list.
  */
-export function SeasonList({ tmdbId, seasons }: { tmdbId: number; seasons: Season[] }) {
+export function SeasonList({
+  tmdbId,
+  seasons,
+  ownership,
+}: {
+  tmdbId: number;
+  seasons: Season[];
+  ownership: Map<number, number> | null;
+}) {
   if (seasons.length === 0) return null;
 
   const single = seasons.length === 1;
@@ -45,7 +58,13 @@ export function SeasonList({ tmdbId, seasons }: { tmdbId: number; seasons: Seaso
         )}
       >
         {seasons.map((season) => (
-          <SeasonCard key={season.number} tmdbId={tmdbId} season={season} single={single} />
+          <SeasonCard
+            key={season.number}
+            tmdbId={tmdbId}
+            season={season}
+            single={single}
+            owned={ownership?.get(season.number) ?? null}
+          />
         ))}
       </ul>
 
@@ -63,21 +82,25 @@ function SeasonCard({
   tmdbId,
   season,
   single,
+  owned,
 }: {
   tmdbId: number;
   season: Season;
   single: boolean;
+  /** Owned episode numbers for this season, or null when the show is unindexed. */
+  owned: number | null;
 }) {
   const full = posterUrl(season.posterPath, "w185");
   const retina = posterUrl(season.posterPath, "w342");
   const label = single ? "Episodes" : season.name;
+  const availability = owned === null ? null : seasonCardLine(owned, season.episodeCount);
 
   return (
     <li className="flex min-w-0 flex-col">
       <Link
         href={`/browse/tv/${tmdbId}/season/${season.number}`}
         data-season-row={season.number}
-        aria-label={`${label}${season.airYear ? `, ${season.airYear}` : ""}`}
+        aria-label={`${label}${season.airYear ? `, ${season.airYear}` : ""}${availability ? `, ${availability}` : ""}`}
         className="group flex min-w-0 flex-1 flex-col rounded-[var(--radius)]"
       >
         <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[var(--radius)] border border-border bg-elevated transition-colors group-hover:border-muted">
@@ -107,6 +130,14 @@ function SeasonCard({
         </p>
         <p className="mt-auto pt-0.5 text-xs text-muted">
           {formatEpisodeCount(season.episodeCount, season.airYear)}
+        </p>
+        {/* Reserved whether or not there is a word: a grid where one card is
+            taller than its neighbours reads as a rendering fault. */}
+        <p
+          data-season-card-availability={availability ? "" : undefined}
+          className="min-h-[1lh] text-xs text-muted"
+        >
+          {availability}
         </p>
       </Link>
     </li>

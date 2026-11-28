@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `48ce9fd` + uncommitted changes
+- Commit: `2e6f78f` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3110, verify-only secrets
@@ -55,6 +55,12 @@
 - `season-900-dark.png` (a season page)
 - `season-375-light.png` (a season page)
 - `season-900-light.png` (a season page)
+- `season-availability-375-dark.png` (a partly owned season: On Plex, Missing, Upcoming on one page)
+- `season-availability-900-dark.png` (a partly owned season: On Plex, Missing, Upcoming on one page)
+- `season-availability-375-light.png` (a partly owned season: On Plex, Missing, Upcoming on one page)
+- `season-availability-900-light.png` (a partly owned season: On Plex, Missing, Upcoming on one page)
+- `title-season-availability-375-dark.png`, `title-season-availability-375-light.png` (a partly owned season card close up)
+- `title-season-availability-900-dark.png`, `title-season-availability-900-light.png` (the same card at 900)
 - `season-empty-375-dark.png` (a season TMDB has no episodes for)
 - `season-unaired-375-dark.png` (a season with unaired episodes, muted)
 - `season-error-375-dark.png` (TMDB down, nothing cached)
@@ -176,7 +182,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | browse with no credential names the cause once and who can fix it | Find something to watch — cause true, repeats 1, settings true |
 | PASS | the verify rows were seeded | 5 rows, 70 titles |
 | PASS | a Plex test of the saved row leaves a past-tense stamp | stamp present |
-| PASS | the Plex block reports the last sync and its inventory | line present |
+| PASS | the Plex block reports the last sync and its title and episode inventory | line present |
 | PASS | the Plex block offers Test and Sync now | controls present |
 | PASS | the shelf tags the film Plex owns and leaves the others alone | owned On Plex, unowned (none) |
 | PASS | the availability pill stays inside the poster box | inside |
@@ -284,7 +290,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the overview leads with three zero numbers when nothing has been asked | Administration: week 0, ready 0, failed 0 |
 | PASS | the empty overview draws its designed empty chart, not an axis of nothing | No requests in the last 8 weeks.The chart fills in as people ask.Browse titles |
 | PASS | the section nav names all four routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/invitations |
-| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (5 of 5) |
+| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (6 of 6) |
 | PASS | the overview never says Connected | absent |
 | PASS | no horizontal overflow on the overview at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the overview at 900 dark | 900 <= 900 |
@@ -307,7 +313,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on invitations at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on invitations at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on invitations at 900 light | 900 <= 900 |
-| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (5 of 5 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (6 of 6 migrations) / UpdateUp to date · checked just nowCheck now |
 | PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
 | PASS | a reload inside the freshness window does not check the feed again | 1 then 1 calls |
 | PASS | Check now names a newer release in place | 1 call(s) |
@@ -403,6 +409,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | a series page lists its seasons after the cast rail | {"heading":"Seasons","castBefore":true,"beforeTrailer":true} |
 | PASS | every season card names its season, links to its page and five carry their own poster | Season 1: 8 episodes · 2019 art / Season 2: 8 episodes · 2021 art / Season 3: 8 episodes · 2022 art / Season 4: 8 episodes · 2024 art / Season 5: 8 episodes · 2025 art / Specials: 0 episodes · 2017 type:S0 |
 | PASS | specials sort last and keep their own name | Season 1 / Season 2 / Season 3 / Season 4 / Season 5 / Specials |
+| PASS | a show with no episode index makes no season-card claim | (none) / (none) / (none) / (none) / (none) / (none) |
 | PASS | the season rows say a request covers the whole series | Asking for a series requests every season. |
 | PASS | a warm series page makes no TMDB call at all | 0 season, 0 detail |
 | PASS | no horizontal overflow on a series page at 375 dark | 375 <= 375 |
@@ -411,19 +418,28 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on a series page at 900 light | 900 <= 900 |
 | PASS | the seasons read as a two-column grid at 375 | grid 163.5px 163.5px |
 | PASS | at 900 the season grid grows to at least four columns | grid 198px 198px 198px 198px |
-| PASS | a one-season series drops the heading and labels its row Episodes | {"heading":null,"rows":[{"number":"1","label":"Episodes","meta":"10 episodes · 2025","href":"/browse/tv/259909/season/1","poster":"/api/img/t/p/w185/hRD9kvYLbySRvtt9Nh7QK6XECZX.jpg","fallback":null}]} |
+| PASS | a one-season series drops the heading and labels its row Episodes | {"heading":null,"rows":[{"number":"1","label":"Episodes","meta":"10 episodes · 2025","href":"/browse/tv/259909/season/1","poster":"/api/img/t/p/w185/hRD9kvYLbySRvtt9Nh7QK6XECZX.jpg","fallback":null,"availability":null}]} |
 | PASS | a film has no seasons block | no section |
 | PASS | the first visit to a season fetches it exactly once | 0 → 1 |
 | PASS | a second visit serves the cached season without a call | 1 → 1 |
 | PASS | a season page names the season, its count and its series | {"heading":"Season 1","meta":"8 episodes · 2019","back":"← The Chosen"} |
 | PASS | the season page lists every episode in order with its date and runtime | 8 rows, first “I Have Called You by Name” 21 Apr 2019 · 54m |
 | PASS | the season page carries the season synopsis and no request chip | overview present, chip 0 |
+| PASS | a show with no episode index shows no status line and no episode pill | header (none), pills 0 |
 | PASS | the season page has its own cover over the series backdrop | hero true, poster yes, backdrop yes |
 | PASS | every episode row has a still, a synopsis and a link to its page | 8 stills, first has a synopsis |
 | PASS | no horizontal overflow on a season page at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on a season page at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on a season page at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on a season page at 900 light | 900 <= 900 |
+| PASS | a partly owned show's season card counts what is on Plex | 3 of 6 on Plex |
+| PASS | the season header splits owned, missing and upcoming | 3 of 6 on Plex · 1 missing · 2 upcoming |
+| PASS | every episode row carries its own status | 1:on-plex / 2:on-plex / 3:on-plex / 4:missing / 5:upcoming / 6:upcoming |
+| PASS | episode statuses render from SQLite without opening a Plex socket | 0 call(s) during render |
+| PASS | no horizontal overflow on an availability season page at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on an availability season page at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on an availability season page at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on an availability season page at 900 light | 900 <= 900 |
 | PASS | the episode page opens from the season cache without another season call | 0 call(s) |
 | PASS | an episode page shows the banner, the episode identity and its synopsis | S1E1 · 21 Apr 2019 · 54m · banner yes |
 | PASS | the episode page links back to its season and on to the next episode | back /browse/tv/85077/season/1, prev null, next /browse/tv/85077/season/1/episode/2 |

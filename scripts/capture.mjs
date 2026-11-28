@@ -309,6 +309,8 @@ async function seasonSectionState(page) {
         fallback: node.querySelector("[data-season-poster]")
           ? null
           : (node.querySelector("div > span[aria-hidden]")?.textContent?.trim() ?? null),
+        availability:
+          node.querySelector("[data-season-card-availability]")?.textContent?.trim() || null,
       };
     });
     const cast = document.querySelector("[data-cast-section]");
@@ -345,12 +347,15 @@ async function seasonPageState(page) {
         synopsis: paragraphs[2]?.textContent?.trim() ?? null,
         still: node.querySelector("[data-episode-still]")?.getAttribute("src") ?? null,
         href: node.querySelector("[data-episode-link]")?.getAttribute("href") ?? null,
+        status: node.querySelector("[data-episode-status]")?.getAttribute("data-episode-status") ?? null,
+        statusText: node.querySelector("[data-episode-status]")?.textContent?.trim() ?? null,
       };
     });
 
     return {
       heading: document.querySelector("h1")?.textContent?.trim() ?? null,
       meta: document.querySelector("[data-season-meta]")?.textContent?.trim() ?? null,
+      availability: document.querySelector("[data-season-availability]")?.textContent?.trim() ?? null,
       overview: document.querySelector("[data-season-overview]")?.textContent?.trim() ?? null,
       backText: document.querySelector("[data-season-back]")?.textContent?.trim() ?? null,
       backHref: document.querySelector("[data-season-back]")?.getAttribute("href") ?? null,
@@ -505,6 +510,21 @@ const SEARCH_STUB = {
  * one that must look like a real answer.
  */
 const SEASON_STUB = {
+  "37854:1": {
+    name: "Season 1",
+    overview: "A rubber boy sets out from the East Blue to find the world's greatest treasure.",
+    air_date: "1999-10-20",
+    episodes: [
+      { episode_number: 1, name: "I'm Luffy!", air_date: "1999-10-20", runtime: 24, overview: "Luffy sets out to sea and meets a boy who wants to be a pirate." },
+      { episode_number: 2, name: "The Man in the Straw Hat", air_date: "1999-11-03", runtime: 24, overview: "A swordsman is held captive by a navy captain with a grudge." },
+      { episode_number: 3, name: "Morgan versus Luffy!", air_date: "1999-11-10", runtime: 24, overview: "The crew gains a swordsman and the navy loses an officer." },
+      { episode_number: 4, name: "Luffy's Past!", air_date: "1999-11-17", runtime: 24, overview: "A childhood memory explains the hat and the promise behind it." },
+      // Far enough out that the evidence does not turn into a screenshot of
+      // "Missing" when the calendar catches up with it.
+      { episode_number: 5, name: "A New Morning", air_date: "2030-12-05", runtime: 24, overview: "A new island, a new crewmate, and a morning nobody expected." },
+      { episode_number: 6, name: "The Great Adventure", air_date: "2030-12-12", runtime: 24, overview: "The crew sets a course the map does not have a name for." },
+    ],
+  },
   "85077:2": {
     name: "Season 2",
     overview: "The group grows, the opposition notices, and the sermons start to cost something.",
@@ -859,8 +879,8 @@ try {
   await page.reload({ waitUntil: "networkidle" });
   const plexSyncLine = await plexCardText();
   check(
-    "the Plex block reports the last sync and its inventory",
-    /Last synced .* · 2 titles/.test(plexSyncLine),
+    "the Plex block reports the last sync and its title and episode inventory",
+    /Last synced .* · 2 titles · 3 episodes/.test(plexSyncLine),
     plexSyncLine.includes("Last synced") ? "line present" : "no line",
   );
   check(
@@ -3184,6 +3204,11 @@ try {
     seasonRows.map((row) => row.label).join(" / "),
   );
   check(
+    "a show with no episode index makes no season-card claim",
+    seasonRows.every((row) => row.availability === null),
+    seasonRows.map((row) => row.availability ?? "(none)").join(" / "),
+  );
+  check(
     "the season rows say a request covers the whole series",
     seasonBlock.scope === "Asking for a series requests every season.",
     seasonBlock.scope ?? "missing",
@@ -3294,6 +3319,11 @@ try {
     `overview ${seasonOne.overview ? "present" : "missing"}, chip ${seasonOne.chip}`,
   );
   check(
+    "a show with no episode index shows no status line and no episode pill",
+    seasonOne.availability === null && seasonOne.rows.every((row) => row.status === null),
+    `header ${seasonOne.availability ?? "(none)"}, pills ${seasonOne.rows.filter((row) => row.status).length}`,
+  );
+  check(
     "the season page has its own cover over the series backdrop",
     seasonOne.hero &&
       (seasonOne.poster ?? "").startsWith("/api/img/t/p/") &&
@@ -3314,6 +3344,75 @@ try {
   );
 
   const seasonShots = await captureMatrix(page, "season", "on a season page", "/browse/tv/85077/season/1");
+
+  // ---- Lane 8 — episode availability -------------------------------------
+  // Plex indexes One Piece but owns three of the six episodes TMDB lists. The
+  // season card and the season page must describe that one snapshot in their
+  // own vocabulary: a count on the title page, a status on every row.
+  const plexCallsBeforeEpisodes = plexStub.calls.length;
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/tv/37854`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+  const ownedShow = await seasonSectionState(page);
+  check(
+    "a partly owned show's season card counts what is on Plex",
+    ownedShow.rows?.length === 1 && ownedShow.rows[0]?.availability === "3 of 6 on Plex",
+    ownedShow.rows?.map((row) => row.availability ?? "(none)").join(" / ") ?? "no rows",
+  );
+  await shotBlock(page, "[data-season-section]", "title-season-availability-375-dark.png");
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await shotBlock(page, "[data-season-section]", "title-season-availability-375-light.png");
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await shotBlock(page, "[data-season-section]", "title-season-availability-900-dark.png");
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await shotBlock(page, "[data-season-section]", "title-season-availability-900-light.png");
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/tv/37854/season/1`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  await settleImages(page);
+  const ownedSeason = await seasonPageState(page);
+  check(
+    "the season header splits owned, missing and upcoming",
+    ownedSeason.availability === "3 of 6 on Plex · 1 missing · 2 upcoming",
+    ownedSeason.availability ?? "(none)",
+  );
+  check(
+    "every episode row carries its own status",
+    ownedSeason.rows.length === 6 &&
+      ownedSeason.rows.slice(0, 3).every((row) => row.status === "on-plex") &&
+      ownedSeason.rows[3]?.status === "missing" &&
+      ownedSeason.rows[4]?.status === "upcoming" &&
+      ownedSeason.rows[5]?.status === "upcoming" &&
+      ownedSeason.rows[0]?.statusText === "On Plex" &&
+      ownedSeason.rows[3]?.statusText === "Missing" &&
+      ownedSeason.rows[4]?.statusText === "Upcoming 5 Dec 2030",
+    ownedSeason.rows.map((row) => `${row.number}:${row.status ?? "(none)"}`).join(" / "),
+  );
+  check(
+    "episode statuses render from SQLite without opening a Plex socket",
+    plexStub.calls.length === plexCallsBeforeEpisodes,
+    `${plexStub.calls.length - plexCallsBeforeEpisodes} call(s) during render`,
+  );
+  const seasonAvailabilityShots = await captureMatrix(
+    page,
+    "season-availability",
+    "on an availability season page",
+    "/browse/tv/37854/season/1",
+  );
 
   // ---- The episode page ---------------------------------------------------
   // Rendered from the same season payload: a warm season must cost no call.
@@ -4041,6 +4140,11 @@ try {
       "- `title-seasons-900-light.png`, `title-seasons-hover-900-light.png` (the four-column season grid at 900)",
       "- `title-season-single-375-dark.png` (a one-season series: one card, no heading)",
       ...seasonShots.map((name) => `- \`${name}\` (a season page)`),
+      ...seasonAvailabilityShots.map(
+        (name) => `- \`${name}\` (a partly owned season: On Plex, Missing, Upcoming on one page)`,
+      ),
+      "- `title-season-availability-375-dark.png`, `title-season-availability-375-light.png` (a partly owned season card close up)",
+      "- `title-season-availability-900-dark.png`, `title-season-availability-900-light.png` (the same card at 900)",
       "- `season-empty-375-dark.png` (a season TMDB has no episodes for)",
       "- `season-unaired-375-dark.png` (a season with unaired episodes, muted)",
       "- `season-error-375-dark.png` (TMDB down, nothing cached)",

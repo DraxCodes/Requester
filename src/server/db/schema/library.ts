@@ -27,13 +27,49 @@ export const mediaServer = sqliteTable(
 );
 
 /**
+ * One episode the media server has.
+ *
+ * Keyed by the series' TMDB id rather than by the parent's `source_item_id`:
+ * identity in this app is `(mediaType, tmdbId)`, and a row that points at a
+ * title row would be orphaned the first time Plex re-keys the show. The
+ * columns are what a status needs — season, episode, and the run that saw it.
+ * `source_item_id` is the episode's own Plex ratingKey, kept for a later lane.
+ *
+ * Only shows Plex recognised as a TMDB title get rows. A show with no rows is
+ * "not indexed", which is rendered as no claim at all, never as "all missing".
+ */
+export const libraryEpisode = sqliteTable(
+  "library_episode",
+  {
+    id: text("id").primaryKey(),
+    mediaServerId: text("media_server_id")
+      .notNull()
+      .references(() => mediaServer.id, { onDelete: "cascade" }),
+    showTmdbId: integer("show_tmdb_id").notNull(),
+    sourceItemId: text("source_item_id").notNull(),
+    seasonNumber: integer("season_number").notNull(),
+    episodeNumber: integer("episode_number").notNull(),
+    seenAt: integer("seen_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("library_episode_unique").on(
+      table.mediaServerId,
+      table.showTmdbId,
+      table.seasonNumber,
+      table.episodeNumber,
+    ),
+    index("library_episode_show_idx").on(table.showTmdbId, table.seasonNumber),
+  ],
+);
+
+/**
  * One title the media server has, keyed the way the rest of the app keys a
  * title. A film and a series may share a TMDB id, so `media_type` is part of
  * the key and not a property of the id.
  *
  * `source_item_id` is the server's own id. The poster tag does not need it; the
- * future season/episode lane does, and keeping it here means that lane can add
- * children without re-reading the whole library.
+ * episode lane uses it for nothing yet, and keeping it here means a later lane
+ * can add children without re-reading the whole library.
  *
  * `seen_at` is the sync run, not the time the title was added to Plex. The
  * snapshot upserts with the run's start and then deletes anything older, which

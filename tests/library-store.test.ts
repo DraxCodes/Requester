@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/server/db";
-import { libraryItem, mediaServer } from "@/server/db/schema";
+import { libraryEpisode, libraryItem, mediaServer } from "@/server/db/schema";
 import {
   listMediaServers,
   normalizeMediaServerUrl,
@@ -10,7 +10,13 @@ import {
   saveMediaServer,
   writeMediaCheck,
 } from "@/server/library";
-import { readMediaServer, replaceLibrarySnapshot } from "@/server/library/store";
+import {
+  episodeCountsBySeason,
+  episodesForSeason,
+  hasEpisodeIndex,
+  readMediaServer,
+  replaceLibrarySnapshot,
+} from "@/server/library/store";
 
 /**
  * The index, with no sockets. These are the facts a page is allowed to read
@@ -45,8 +51,18 @@ function title(
   };
 }
 
+function episode(showTmdbId: number, seasonNumber: number, episodeNumber: number) {
+  return {
+    showTmdbId,
+    sourceItemId: `${showTmdbId}-${seasonNumber}-${episodeNumber}`,
+    seasonNumber,
+    episodeNumber,
+  };
+}
+
 beforeEach(() => {
   const db = getDb();
+  db.delete(libraryEpisode).run();
   db.delete(libraryItem).run();
   db.delete(mediaServer).run();
 });
@@ -209,5 +225,98 @@ describe("reading ownership", () => {
     replaceLibrarySnapshot(jellyfin.id, [title("movie", 603)], newer);
 
     expect(ownedTitle("movie", 603)?.lastSeenAt.getTime()).toBe(newer);
+  });
+});
+
+describe("the episode index", () => {
+  it("writes episodes beside the titles and deletes one the server no longer has", () => {
+    const plex = server("plex");
+    const at = Date.UTC(2026, 10, 28, 12, 0, 0);
+
+    replaceLibrarySnapshot(
+      plex.id,
+      [title("tv", 1399, { episodeCount: 3 })],
+      at,
+      [episode(1399, 1, 1), episode(1399, 1, 2), episode(1399, 2, 1)],
+    );
+
+    expect(listMediaServers()[0]?.episodeCount).toBe(3);
+    expect(episodesForSeason(1399, 1).map((row) => row.episodeNumber).sort()).toEqual([1, 2]);
+
+    replaceLibrarySnapshot(
+      plex.id,
+      [title("tv", 1399, { episodeCount: 2 })],
+      at + 60_000,
+      [episode(1399, 1, 1), episode(1399, 2, 1)],
+    );
+
+    const remaining = getDb().select().from(libraryEpisode).all();
+    expect(remaining.map((row) => row.episodeNumber).sort()).toEqual([1, 1]);
+    expect(episodesForSeason(1399, 1).map((row) => row.episodeNumber)).toEqual([1]);
+    expect(hasEpisodeIndex(1399)).toBe(true);
+  });
+
+  it("clears an old episode index when a later snapshot carries none", () => {
+    const plex = server("plex");
+    const at = Date.UTC(2026, 10, 28, 12, 0, 0);
+
+    replaceLibrarySnapshot(plex.id, [title("tv", 1399)], at, [episode(1399, 1, 1)]);
+    expect(hasEpisodeIndex(1399)).toBe(true);
+
+    // The lane-7 shape: titles only. An index that is not reported is not
+    // evidence that the episodes are still there.
+    replaceLibrarySnapshot(plex.id, [title("tv", 1399)], at + 60_000);
+
+    expect(hasEpisodeIndex(1399)).toBe(false);
+    expect(listMediaServers()[0]?.episodeCount).toBe(0);
+  });
+
+  it("merges two servers into one set of owned episode numbers", () => {
+    const plex = server("plex");
+    const jellyfin = server("jellyfin");
+    const at = Date.UTC(2026, 10, 28, 12, 0, 0);
+
+    replaceLibrarySnapshot(plex.id, [title("tv", 1399)], at, [
+      episode(1399, 1, 1),
+      episode(1399, 1, 2),
+    ]);
+    replaceLibrarySnapshot(jellyfin.id, [title("tv", 1399)], at, [episode(1399, 1, 1)]);
+
+    expect(episodesForSeason(1399, 1)).toHaveLength(2);
+    expect(episodeCountsBySeason(1399).get(1)).toBe(2);
+  });
+
+  it("groups counts by season and answers zero rows for a show it never saw", () => {
+    const plex = server("plex");
+    replaceLibrarySnapshot(
+      plex.id,
+      [title("tv", 1399)],
+      Date.UTC(2026, 10, 28, 12, 0, 0),
+      [episode(1399, 0, 1), episode(1399, 1, 1), episode(1399, 1, 2), episode(1399, 2, 1)],
+    );
+
+    const counts = episodeCountsBySeason(1399);
+    expect([...counts.entries()].sort(([a], [b]) => a - b)).toEqual([
+      [0, 1],
+      [1, 2],
+      [2, 1],
+    ]);
+    expect(hasEpisodeIndex(999)).toBe(false);
+    expect(episodesForSeason(999, 1)).toHaveLength(0);
+    expect(episodeCountsBySeason(999).size).toBe(0);
+  });
+
+  it("removes episodes when the server row is deleted", () => {
+    const plex = server("plex");
+    replaceLibrarySnapshot(
+      plex.id,
+      [title("tv", 1399)],
+      Date.now(),
+      [episode(1399, 1, 1)],
+    );
+
+    getDb().delete(mediaServer).run();
+
+    expect(getDb().select().from(libraryEpisode).all()).toHaveLength(0);
   });
 });

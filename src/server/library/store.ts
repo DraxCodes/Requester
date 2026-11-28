@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, count, eq, inArray, lt } from "drizzle-orm";
+import { and, count, countDistinct, eq, inArray, lt } from "drizzle-orm";
 import { decryptSecret, encryptSecret, maskSecret } from "@/server/crypto";
 import { getDb } from "@/server/db";
-import { libraryItem, mediaServer } from "@/server/db/schema";
+import { libraryEpisode, libraryItem, mediaServer } from "@/server/db/schema";
 import { readSetting, removeSetting, writeSetting } from "@/server/settings/store";
 import { normalizeMediaServerUrl } from "./url";
 import type {
+  LibraryEpisode,
   LibraryFailure,
   LibraryTitle,
   MediaServerKind,
@@ -66,6 +67,16 @@ function countItems(mediaServerId: string): number {
   );
 }
 
+function countEpisodes(mediaServerId: string): number {
+  return (
+    getDb()
+      .select({ n: count() })
+      .from(libraryEpisode)
+      .where(eq(libraryEpisode.mediaServerId, mediaServerId))
+      .all()[0]?.n ?? 0
+  );
+}
+
 function toSummary(row: MediaServerRow): MediaServerSummary {
   const secret = secretMask(row.secretEnc);
   return {
@@ -78,6 +89,7 @@ function toSummary(row: MediaServerRow): MediaServerSummary {
     lastSyncedAt: row.lastSyncedAt,
     lastSyncError: (row.lastSyncError as LibraryFailure | null) ?? null,
     itemCount: countItems(row.id),
+    episodeCount: countEpisodes(row.id),
     updatedAt: row.updatedAt,
   };
 }
@@ -190,11 +202,17 @@ export function saveMediaServer(input: SaveMediaServerInput): SaveMediaServerRes
  * that instant is deleted. The stamp is forced a second past the previous
  * successful run so two syncs in the same second cannot leave a removed title
  * behind — SQLite timestamps are stored to the second.
+ *
+ * Episodes travel beside the titles rather than inside them because a show's
+ * row and its episodes are reported by different Plex requests; a failure
+ * between them must not produce a half-replaced library. They share the run's
+ * `seenAt`, so the same delete removes a show and its episodes together.
  */
 export function replaceLibrarySnapshot(
   mediaServerId: string,
   titles: LibraryTitle[],
   now: number,
+  episodes: LibraryEpisode[] = [],
 ): Date {
   const db = getDb();
   const previous = db.select().from(mediaServer).where(eq(mediaServer.id, mediaServerId)).get();
@@ -228,8 +246,36 @@ export function replaceLibrarySnapshot(
         .run();
     }
 
+    for (const episode of episodes) {
+      tx.insert(libraryEpisode)
+        .values({
+          id: randomUUID(),
+          mediaServerId,
+          showTmdbId: episode.showTmdbId,
+          sourceItemId: episode.sourceItemId,
+          seasonNumber: episode.seasonNumber,
+          episodeNumber: episode.episodeNumber,
+          seenAt,
+        })
+        .onConflictDoUpdate({
+          target: [
+            libraryEpisode.mediaServerId,
+            libraryEpisode.showTmdbId,
+            libraryEpisode.seasonNumber,
+            libraryEpisode.episodeNumber,
+          ],
+          set: { sourceItemId: episode.sourceItemId, seenAt },
+        })
+        .run();
+    }
+
     tx.delete(libraryItem)
       .where(and(eq(libraryItem.mediaServerId, mediaServerId), lt(libraryItem.seenAt, seenAt)))
+      .run();
+    tx.delete(libraryEpisode)
+      .where(
+        and(eq(libraryEpisode.mediaServerId, mediaServerId), lt(libraryEpisode.seenAt, seenAt)),
+      )
       .run();
 
     tx.update(mediaServer)
@@ -329,4 +375,72 @@ export function ownedTitle(mediaType: "movie" | "tv", tmdbId: number): OwnedTitl
   const owned = new Map<string, OwnedTitle>();
   for (const row of rows) mergeInto(owned, row);
   return owned.get(`${mediaType}:${tmdbId}`) ?? null;
+}
+
+/**
+ * Whether the index has ever seen an episode of this show.
+ *
+ * This is the gate for the word *Missing*. A show synced by lane 7 has title
+ * rows but no episode rows, and every episode would look absent; the season
+ * page must stay silent rather than claim a library it never read.
+ */
+export function hasEpisodeIndex(showTmdbId: number): boolean {
+  return (
+    getDb()
+      .select({ id: libraryEpisode.id })
+      .from(libraryEpisode)
+      .where(eq(libraryEpisode.showTmdbId, showTmdbId))
+      .limit(1)
+      .all().length > 0
+  );
+}
+
+export type OwnedEpisode = {
+  episodeNumber: number;
+  /** The successful sync that last saw it. */
+  seenAt: Date;
+};
+
+/**
+ * The episodes of one season the index holds, deduplicated by number.
+ *
+ * Two servers may both own an episode; the season page only asks whether the
+ * number is present, so the newest sighting answers for both.
+ */
+export function episodesForSeason(showTmdbId: number, seasonNumber: number): OwnedEpisode[] {
+  const rows = getDb()
+    .select({
+      episodeNumber: libraryEpisode.episodeNumber,
+      seenAt: libraryEpisode.seenAt,
+    })
+    .from(libraryEpisode)
+    .where(
+      and(
+        eq(libraryEpisode.showTmdbId, showTmdbId),
+        eq(libraryEpisode.seasonNumber, seasonNumber),
+      ),
+    )
+    .all();
+
+  const merged = new Map<number, OwnedEpisode>();
+  for (const row of rows) {
+    const existing = merged.get(row.episodeNumber);
+    if (!existing || row.seenAt > existing.seenAt) merged.set(row.episodeNumber, row);
+  }
+  return [...merged.values()];
+}
+
+/** Owned episode numbers per season for one show. Empty when nothing is indexed. */
+export function episodeCountsBySeason(showTmdbId: number): Map<number, number> {
+  const rows = getDb()
+    .select({
+      seasonNumber: libraryEpisode.seasonNumber,
+      owned: countDistinct(libraryEpisode.episodeNumber),
+    })
+    .from(libraryEpisode)
+    .where(eq(libraryEpisode.showTmdbId, showTmdbId))
+    .groupBy(libraryEpisode.seasonNumber)
+    .all();
+
+  return new Map(rows.map((row) => [row.seasonNumber, row.owned]));
 }

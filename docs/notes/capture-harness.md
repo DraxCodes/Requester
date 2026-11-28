@@ -184,14 +184,17 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   title-detail endpoints, so a warm title that decides to refetch 404s into "showing what we
   had" — which is why the seed must leave a real detail payload.
 - **Plex has its own stub, and a tag renders must not call it.** `scripts/plex-stub.mjs` answers
-  `/library/sections` and one page per section; `plexStub.calls` is the record, so "a page render
-  opened no Plex socket" is an assertion, not an assumption. Plex is configured through the real
-  form and synced with **Sync now** before any shelf shot. Two placement rules: the search-result
-  tag check must sit in the search section, because search needs the TMDB key the run saves late
-  and the Plex block runs while the verify database is deliberately unconfigured; and the owned
-  card's title (`475557`) needs a seeded detail payload (genres/runtime/cast), or its page is a
-  card-only row with the stale sentence under the pill — the same trap as the fixture overwrite
-  above.
+  `/library/sections` and one page per section, filtering on the request's `type` so a `type=4`
+  episode sweep cannot be served the show rows and look like an empty index. `plexStub.calls` is
+  the record, so "a page render opened no Plex socket" is an assertion, not an assumption. Plex is
+  configured through the real form and synced with **Sync now** before any shelf shot. Two
+  placement rules: the search-result tag check must sit in the search section, because search
+  needs the TMDB key the run saves late and the Plex block runs while the verify database is
+  deliberately unconfigured; and the owned card's title (`475557`) needs a seeded detail payload
+  (genres/runtime/cast), or its page is a card-only row with the stale sentence under the pill —
+  the same trap as the fixture overwrite above. The episode evidence reuses the trap: One Piece
+  (`37854`) is enriched in `SHELF_FIXTURES` with a season, and its S1 payload lives in
+  `SEASON_STUB`, because the TMDB stub answers no title-detail endpoints at all.
 - **Waiting for a role instead of for the action races the server action.** An idle
   `/settings/integrations` has no `[role="status"], [role="alert"]` node at all (measured), and the
   save sentence appears about 125 ms after the click — but a transient empty node can be matched

@@ -12,6 +12,7 @@ import { SeasonList } from "@/components/title/season-list";
 import { TrailerSection } from "@/components/title/trailer-section";
 import { getSessionUser } from "@/server/auth/session";
 import { getTitleDetail, type MediaType, type ShelfTitle } from "@/server/metadata";
+import { seasonOwnership } from "@/server/library";
 import { getRequestState, toView } from "@/server/requests";
 
 export const dynamic = "force-dynamic";
@@ -138,6 +139,9 @@ export default async function TitlePage({
   const trailers = title.trailers ?? [];
   // SQLite only: the row this person may already have, or why they cannot ask.
   const requestState = getRequestState(mediaType, tmdbId);
+  // One read for the whole season grid, and only when there is a grid to draw.
+  // Null means the show has no episode index, so a card claims nothing.
+  const seasonCounts = mediaType === "tv" && seasons.length > 0 ? seasonOwnership(tmdbId) : null;
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
@@ -235,7 +239,7 @@ export default async function TitlePage({
           competes with the poster. Each block is absent when the payload has
           nothing to show. */}
       <CastRail cast={cast} />
-      <SeasonList tmdbId={tmdbId} seasons={seasons} />
+      <SeasonList tmdbId={tmdbId} seasons={seasons} ownership={seasonCounts} />
       <TrailerSection trailers={trailers} />
 
       {state === "stale" ? (

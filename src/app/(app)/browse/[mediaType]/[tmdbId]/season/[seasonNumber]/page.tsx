@@ -2,12 +2,19 @@ import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { posterUrl } from "@/lib/poster";
+import {
+  episodeAvailability,
+  episodeAvailabilityLabel,
+  seasonSummaryLine,
+  type EpisodeAvailability,
+} from "@/lib/library";
 import { formatAirDate, formatEpisodeCount, formatRuntime, formatSeasonName, synopsisExcerpt, todayIso } from "@/lib/format";
 import { toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { cn } from "@/lib/utils";
 import { getSessionUser } from "@/server/auth/session";
 import { getSeason, getTitleDetail, type Episode } from "@/server/metadata";
+import { seasonAvailability } from "@/server/library";
 
 export const dynamic = "force-dynamic";
 
@@ -108,6 +115,22 @@ export default async function SeasonPage({
   const today = todayIso();
   const backdrop = posterUrl(title.backdropPath, "w1280");
 
+  // One SQLite read for the season. Nothing here opens a socket: the index was
+  // filled by the last sync, and a page render never waits on Plex.
+  const availability = seasonAvailability(tmdbId, seasonNumber);
+  const statuses = new Map<number, EpisodeAvailability>();
+  const counts = { owned: 0, missing: 0, upcoming: 0 };
+  if (availability.indexed) {
+    for (const episode of episodes) {
+      const status = episodeAvailability(availability.owned, episode, today);
+      statuses.set(episode.number, status);
+      if (status === "on-plex") counts.owned += 1;
+      else if (status === "missing") counts.missing += 1;
+      else counts.upcoming += 1;
+    }
+  }
+  const summary = availability.indexed ? seasonSummaryLine(counts, episodes.length) : null;
+
   return (
     <SeasonShell tmdbId={tmdbId} seriesTitle={title.title}>
       {/* The season's own cover, over the series backdrop: TMDB issues no
@@ -167,6 +190,11 @@ export default async function SeasonPage({
             <p data-season-meta="" className="mt-2 text-sm text-muted">
               {formatEpisodeCount(episodes.length, listed.airYear)}
             </p>
+            {summary ? (
+              <p data-season-availability="" className="mt-1 text-pretty text-sm text-muted">
+                {summary}
+              </p>
+            ) : null}
           </div>
         </div>
       </header>
@@ -188,6 +216,7 @@ export default async function SeasonPage({
               seasonNumber={seasonNumber}
               episode={episode}
               today={today}
+              status={statuses.get(episode.number) ?? null}
             />
           ))}
         </ol>
@@ -243,11 +272,13 @@ function EpisodeRow({
   seasonNumber,
   episode,
   today,
+  status,
 }: {
   tmdbId: number;
   seasonNumber: number;
   episode: Episode;
   today: string;
+  status: EpisodeAvailability | null;
 }) {
   const unaired = episode.airDate !== null && episode.airDate > today;
   const meta = [
@@ -300,9 +331,12 @@ function EpisodeRow({
         </div>
 
         <div className="min-w-0 flex-1">
-          <p className={cn("text-sm font-medium", unaired ? "text-muted" : "text-foreground")}>
-            {episode.name}
-          </p>
+          <div className="flex items-start justify-between gap-2">
+            <p className={cn("text-sm font-medium", unaired ? "text-muted" : "text-foreground")}>
+              {episode.name}
+            </p>
+            {status ? <EpisodeStatusPill status={status} airDate={episode.airDate} /> : null}
+          </div>
           <p className="mt-0.5 text-xs text-muted">{meta}</p>
           {excerpt ? (
             <p className="mt-1.5 break-words text-sm leading-relaxed text-foreground/70">
@@ -312,5 +346,33 @@ function EpisodeRow({
         </div>
       </Link>
     </li>
+  );
+}
+
+/**
+ * One episode's availability, in the poster tag's language.
+ *
+ * Text carries the meaning and the dot is decoration, so the row survives a
+ * person who cannot see colour. It sits inside the row's one link; it is a fact
+ * about the episode, not a second destination.
+ */
+function EpisodeStatusPill({
+  status,
+  airDate,
+}: {
+  status: EpisodeAvailability;
+  airDate: string | null;
+}) {
+  const dot =
+    status === "on-plex" ? "bg-[#e5a00d]" : status === "missing" ? "bg-danger" : "bg-muted";
+
+  return (
+    <span
+      data-episode-status={status}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-background/90 px-2 py-0.5 text-[10px] font-medium leading-4 text-foreground shadow-sm"
+    >
+      <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
+      {episodeAvailabilityLabel(status, airDate)}
+    </span>
   );
 }

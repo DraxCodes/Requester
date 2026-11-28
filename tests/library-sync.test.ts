@@ -5,6 +5,8 @@ import {
   ensurePlexFresh,
   listMediaServers,
   saveMediaServer,
+  seasonAvailability,
+  seasonOwnership,
   SYNC_TTL_MS,
   syncPlex,
 } from "@/server/library";
@@ -93,6 +95,117 @@ describe("a successful sync", () => {
     expect(row?.lastSyncedAt?.getTime()).toBe(now);
     expect(row?.lastSyncError).toBeNull();
     expect(row?.itemCount).toBe(1);
+  });
+
+  it("writes each show's episodes beside the title and reports the inventory", async () => {
+    configurePlex();
+    const at = Date.UTC(2026, 10, 28, 12, 0, 0);
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === "string" ? input : String(input));
+      const reply = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+
+      if (url.pathname === "/library/sections") {
+        return reply({
+          MediaContainer: {
+            size: 1,
+            Directory: [{ key: "2", type: "show", title: "TV Shows" }],
+          },
+        });
+      }
+      if (url.pathname === "/library/sections/2/all") {
+        if (url.searchParams.get("type") === "2") {
+          return reply({
+            MediaContainer: {
+              size: 1,
+              totalSize: 1,
+              Metadata: [
+                {
+                  ratingKey: "10",
+                  type: "show",
+                  title: "One Piece",
+                  year: 1999,
+                  leafCount: 3,
+                  Guid: [{ id: "tmdb://1399" }],
+                },
+              ],
+            },
+          });
+        }
+        return reply({
+          MediaContainer: {
+            size: 3,
+            totalSize: 3,
+            Metadata: [1, 2, 3].map((index) => ({
+              ratingKey: `10-1-${index}`,
+              type: "episode",
+              grandparentRatingKey: "10",
+              parentIndex: 1,
+              index,
+            })),
+          },
+        });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch;
+
+    const result = await syncPlex({ fetchImpl, now: () => at });
+
+    expect(result).toMatchObject({ ok: true, titles: 1, episodes: 3 });
+    expect(listMediaServers()[0]?.episodeCount).toBe(3);
+    const season = seasonAvailability(1399, 1);
+    expect(season.indexed).toBe(true);
+    expect([...season.owned].sort()).toEqual([1, 2, 3]);
+    expect(seasonOwnership(1399)?.get(1)).toBe(3);
+  });
+
+  it("claims no episode index when the episode sweep is empty", async () => {
+    configurePlex();
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = new URL(typeof input === "string" ? input : String(input));
+      const body =
+        url.pathname === "/library/sections"
+          ? {
+              MediaContainer: {
+                size: 1,
+                Directory: [{ key: "2", type: "show", title: "TV Shows" }],
+              },
+            }
+          : url.searchParams.get("type") === "2"
+            ? {
+                MediaContainer: {
+                  size: 1,
+                  totalSize: 1,
+                  Metadata: [
+                    {
+                      ratingKey: "10",
+                      type: "show",
+                      title: "One Piece",
+                      year: 1999,
+                      leafCount: 0,
+                      Guid: [{ id: "tmdb://1399" }],
+                    },
+                  ],
+                },
+              }
+            : { MediaContainer: { size: 0, totalSize: 0, Metadata: [] } };
+
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const result = await syncPlex({ fetchImpl });
+
+    // An empty shell is not a title, so the sweep is empty; either way there is
+    // no episode row and the page must make no claim.
+    expect(result).toMatchObject({ ok: true, episodes: 0 });
+    expect(seasonAvailability(1399, 1).indexed).toBe(false);
+    expect(seasonOwnership(1399)).toBeNull();
   });
 });
 

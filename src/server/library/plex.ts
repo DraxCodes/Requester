@@ -1,4 +1,4 @@
-import type { LibraryTitle } from "./types";
+import type { LibraryEpisode, LibraryTitle } from "./types";
 import { readMediaServer, readMediaServerSecret } from "./store";
 import type { LibraryDeps, LibraryFailure } from "./types";
 
@@ -177,56 +177,99 @@ export async function testPlex(
  * its name: a false "you already have it" is worse than a duplicate request.
  */
 export function parsePlexPage(body: unknown): PlexTitle[] {
-  const titles: PlexTitle[] = [];
-
-  for (const row of containerRows(body, "Metadata")) {
-    const record = asRecord(row);
-    if (!record) continue;
-
-    const type = record.type;
-    const mediaType = type === "movie" ? "movie" : type === "show" ? "tv" : null;
-    if (!mediaType) continue;
-
-    const sourceItemId =
-      stringField(record, "ratingKey") ?? numberField(record, "ratingKey")?.toString() ?? null;
-    const title = stringField(record, "title");
-    if (!sourceItemId || !title) continue;
-
-    const guids = asArray(record.Guid) ?? [];
-    let tmdbId: number | null = null;
-    for (const entry of guids) {
-      const guid = asRecord(entry);
-      const id = guid ? stringField(guid, "id") : null;
-      if (!id || !id.startsWith("tmdb://")) continue;
-      const parsed = Number(id.slice("tmdb://".length));
-      if (Number.isInteger(parsed) && parsed > 0) {
-        tmdbId = parsed;
-        break;
-      }
-    }
-    if (tmdbId === null) continue;
-
-    const episodeCount = mediaType === "tv" ? numberField(record, "leafCount") : null;
-    // A show with a known zero episode count is an empty shell, not a title
-    // someone can watch. A missing count is Plex omitting the field, not zero.
-    if (mediaType === "tv" && episodeCount !== null && episodeCount <= 0) continue;
-
-    titles.push({
-      sourceItemId,
-      mediaType,
-      tmdbId,
-      title,
-      year: numberField(record, "year"),
-      episodeCount,
-    });
-  }
-
-  return titles;
+  return containerRows(body, "Metadata").flatMap((row) => {
+    const title = parsePlexRow(row);
+    return title ? [title] : [];
+  });
 }
 
-/** How many rows the page carried, including rows with no TMDB GUID. */
-function pageRowCount(body: unknown): number {
-  return containerRows(body, "Metadata").length;
+/** One `Metadata` row as a title, or null when it is not one this app can key. */
+export function parsePlexRow(row: unknown): PlexTitle | null {
+  const record = asRecord(row);
+  if (!record) return null;
+
+  const type = record.type;
+  const mediaType = type === "movie" ? "movie" : type === "show" ? "tv" : null;
+  if (!mediaType) return null;
+
+  const sourceItemId =
+    stringField(record, "ratingKey") ?? numberField(record, "ratingKey")?.toString() ?? null;
+  const title = stringField(record, "title");
+  if (!sourceItemId || !title) return null;
+
+  const guids = asArray(record.Guid) ?? [];
+  let tmdbId: number | null = null;
+  for (const entry of guids) {
+    const guid = asRecord(entry);
+    const id = guid ? stringField(guid, "id") : null;
+    if (!id || !id.startsWith("tmdb://")) continue;
+    const parsed = Number(id.slice("tmdb://".length));
+    if (Number.isInteger(parsed) && parsed > 0) {
+      tmdbId = parsed;
+      break;
+    }
+  }
+  if (tmdbId === null) return null;
+
+  const episodeCount = mediaType === "tv" ? numberField(record, "leafCount") : null;
+  // A show with a known zero episode count is an empty shell, not a title
+  // someone can watch. A missing count is Plex omitting the field, not zero.
+  if (mediaType === "tv" && episodeCount !== null && episodeCount <= 0) return null;
+
+  return {
+    sourceItemId,
+    mediaType,
+    tmdbId,
+    title,
+    year: numberField(record, "year"),
+    episodeCount,
+  };
+}
+
+/**
+ * One episode page, resolved against the show's own TMDB identity.
+ *
+ * Plex numbers episodes with `parentIndex` (season) and `index` (episode), and
+ * names the series by `grandparentRatingKey`. Rows for a show the title sweep
+ * skipped — no TMDB GUID, or an empty shell — have no identity to key on, so
+ * they are dropped rather than guessed at. A row missing either index is not a
+ * season episode and is skipped too.
+ */
+export function parseEpisodePage(
+  body: unknown,
+  showsByKey: Map<string, number>,
+): LibraryEpisode[] {
+  return containerRows(body, "Metadata").flatMap((row) => {
+    const episode = parseEpisodeRow(row, showsByKey);
+    return episode ? [episode] : [];
+  });
+}
+
+/** One `Metadata` row as an episode, or null when it has no show/index. */
+export function parseEpisodeRow(
+  row: unknown,
+  showsByKey: Map<string, number>,
+): LibraryEpisode | null {
+  const record = asRecord(row);
+  if (!record) return null;
+
+  const parent =
+    stringField(record, "grandparentRatingKey") ??
+    numberField(record, "grandparentRatingKey")?.toString() ??
+    null;
+  if (!parent) return null;
+  const showTmdbId = showsByKey.get(parent);
+  if (showTmdbId === undefined) return null;
+
+  const sourceItemId =
+    stringField(record, "ratingKey") ?? numberField(record, "ratingKey")?.toString() ?? null;
+  const seasonNumber = numberField(record, "parentIndex");
+  const episodeNumber = numberField(record, "index");
+  if (!sourceItemId || seasonNumber === null || episodeNumber === null) return null;
+  if (!Number.isInteger(seasonNumber) || seasonNumber < 0) return null;
+  if (!Number.isInteger(episodeNumber) || episodeNumber < 0) return null;
+
+  return { showTmdbId, sourceItemId, seasonNumber, episodeNumber };
 }
 
 function totalSize(body: unknown): number | null {
@@ -234,18 +277,22 @@ function totalSize(body: unknown): number | null {
   return container ? numberField(container, "totalSize") : null;
 }
 
+/** Plex section types: 1 movies, 2 shows, 4 episodes. */
+type SectionType = 1 | 2 | 4;
+
 async function readSectionPage({
   location,
   section,
+  type,
   start,
   deps,
 }: {
   location: PlexLocation;
   section: PlexSection;
+  type: SectionType;
   start: number;
   deps: LibraryDeps;
 }): Promise<PlexReply<unknown>> {
-  const type = section.type === "movie" ? 1 : 2;
   const path =
     `/library/sections/${encodeURIComponent(section.key)}/all` +
     `?includeGuids=1&type=${type}` +
@@ -254,16 +301,62 @@ async function readSectionPage({
 }
 
 /**
- * The full movie/show inventory, deduplicated by `(mediaType, tmdbId)`.
+ * Every row of one section type.
  *
- * `sourceItemId` is the first Plex item seen for a title. A 4K and an HD copy
- * are one owned title; the future episode lane will use the show's own
- * ratingKey, which is the same for both versions of a show.
+ * Rows are accumulated rather than streamed: a page is already a parsed JSON
+ * document, and the caller needs the whole set to deduplicate. Pagination
+ * counts rows, not headers, because Plex reports `totalSize` in the body.
+ *
+ * Hitting the page cap is a failure, not a short answer. A truncated sweep
+ * would be stored as a complete snapshot, and the stale-row delete would then
+ * remove episodes the sweep never reached — the season page would call them
+ * Missing. Refusing the run keeps the previous snapshot and records the cause.
  */
-export async function fetchPlexTitles(
-  deps: LibraryDeps = {},
-): Promise<
-  | { ok: true; sections: number; titles: PlexTitle[] }
+async function readEveryRow({
+  location,
+  section,
+  type,
+  deps,
+}: {
+  location: PlexLocation;
+  section: PlexSection;
+  type: SectionType;
+  deps: LibraryDeps;
+}): Promise<{ ok: true; rows: unknown[] } | { ok: false; failure: LibraryFailure }> {
+  const rows: unknown[] = [];
+  let start = 0;
+
+  for (let page = 0; page < MAX_PAGES_PER_SECTION; page += 1) {
+    const reply = await readSectionPage({ location, section, type, start, deps });
+    if (!reply.ok) return { ok: false, failure: reply.failure };
+
+    const pageRows = containerRows(reply.body, "Metadata");
+    rows.push(...pageRows);
+
+    const total = totalSize(reply.body);
+    // Stop on an empty page, on a short page when Plex gave no total, or when
+    // the declared total has been reached. Rows with no TMDB GUID still count
+    // toward the page, so a skipped title cannot end pagination early.
+    if (pageRows.length === 0) return { ok: true, rows };
+    if (total !== null && start + pageRows.length >= total) return { ok: true, rows };
+    if (total === null && pageRows.length < PAGE_SIZE) return { ok: true, rows };
+    start += pageRows.length;
+  }
+
+  return { ok: false, failure: "rejected" };
+}
+
+/**
+ * The full library: titles deduplicated by `(mediaType, tmdbId)`, plus every
+ * episode of every show that has a TMDB identity.
+ *
+ * Shows are swept first so the episode sweep can resolve `grandparentRatingKey`
+ * to a TMDB id. That map is also the filter: an episode of a show Plex could
+ * not match to TMDB has nowhere to belong, and a guessed match would tag the
+ * wrong series.
+ */
+export async function fetchPlexLibrary(deps: LibraryDeps = {}): Promise<
+  | { ok: true; sections: number; titles: PlexTitle[]; episodes: LibraryEpisode[] }
   | { ok: false; failure: LibraryFailure }
 > {
   const location = storedLocation();
@@ -274,28 +367,42 @@ export async function fetchPlexTitles(
   const sections = parseSections(sectionsReply.body);
 
   const byKey = new Map<string, PlexTitle>();
-  for (const section of sections) {
-    let start = 0;
-    for (let page = 0; page < MAX_PAGES_PER_SECTION; page += 1) {
-      const reply = await readSectionPage({ location, section, start, deps });
-      if (!reply.ok) return { ok: false, failure: reply.failure };
-
-      for (const title of parsePlexPage(reply.body)) {
-        const key = `${title.mediaType}:${title.tmdbId}`;
-        if (!byKey.has(key)) byKey.set(key, title);
-      }
-
-      const rows = pageRowCount(reply.body);
-      const total = totalSize(reply.body);
-      // Stop on an empty page, on a short page when Plex gave no total, or when
-      // the declared total has been reached. Rows without a TMDB GUID still
-      // count toward the page, so a skipped title cannot end pagination early.
-      if (rows === 0) break;
-      if (total !== null && start + rows >= total) break;
-      if (total === null && rows < PAGE_SIZE) break;
-      start += rows;
+  for (const section of sections.filter((entry) => entry.type === "movie")) {
+    const page = await readEveryRow({ location, section, type: 1, deps });
+    if (!page.ok) return { ok: false, failure: page.failure };
+    for (const title of page.rows.flatMap((row) => parsePlexRow(row) ?? [])) {
+      const key = `${title.mediaType}:${title.tmdbId}`;
+      if (!byKey.has(key)) byKey.set(key, title);
     }
   }
 
-  return { ok: true, sections: sections.length, titles: [...byKey.values()] };
+  const showsByKey = new Map<string, number>();
+  for (const section of sections.filter((entry) => entry.type === "show")) {
+    const page = await readEveryRow({ location, section, type: 2, deps });
+    if (!page.ok) return { ok: false, failure: page.failure };
+    for (const title of page.rows.flatMap((row) => parsePlexRow(row) ?? [])) {
+      const key = `${title.mediaType}:${title.tmdbId}`;
+      if (!byKey.has(key)) byKey.set(key, title);
+      showsByKey.set(title.sourceItemId, title.tmdbId);
+    }
+  }
+
+  const episodesByKey = new Map<string, LibraryEpisode>();
+  for (const section of sections.filter((entry) => entry.type === "show")) {
+    const page = await readEveryRow({ location, section, type: 4, deps });
+    if (!page.ok) return { ok: false, failure: page.failure };
+    for (const episode of page.rows.flatMap((row) => parseEpisodeRow(row, showsByKey) ?? [])) {
+      episodesByKey.set(
+        `${episode.showTmdbId}:${episode.seasonNumber}:${episode.episodeNumber}`,
+        episode,
+      );
+    }
+  }
+
+  return {
+    ok: true,
+    sections: sections.length,
+    titles: [...byKey.values()],
+    episodes: [...episodesByKey.values()],
+  };
 }

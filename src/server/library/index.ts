@@ -1,7 +1,10 @@
 import { relativeTime } from "@/server/settings";
 import type { AvailabilityMap } from "@/lib/library";
-import { fetchPlexTitles } from "./plex";
+import { fetchPlexLibrary } from "./plex";
 import {
+  episodeCountsBySeason,
+  episodesForSeason,
+  hasEpisodeIndex,
   listMediaServers,
   ownedForTitles,
   ownedTitle,
@@ -34,6 +37,7 @@ import type {
 export { listMediaServers, ownedForTitles, ownedTitle, readMediaCheck, saveMediaServer, writeMediaCheck, clearMediaCheck };
 export type {
   LibraryDeps,
+  LibraryEpisode,
   LibraryFailure,
   LibrarySource,
   LibraryTitle,
@@ -62,8 +66,34 @@ export function availabilityForTitles(
   return map;
 }
 
+/**
+ * The episodes of one season the index holds, and whether it holds any at all.
+ *
+ * `indexed` is what makes *Missing* sayable. A show with no episode rows — never
+ * swept, or synced by lane 7 — returns `indexed: false`, and the page draws no
+ * claim rather than calling every episode absent.
+ */
+export function seasonAvailability(
+  tmdbId: number,
+  seasonNumber: number,
+): { indexed: boolean; owned: Set<number> } {
+  const episodes = episodesForSeason(tmdbId, seasonNumber);
+  if (episodes.length > 0) {
+    return { indexed: true, owned: new Set(episodes.map((episode) => episode.episodeNumber)) };
+  }
+  // An empty season is only distinguishable from an unswept show by asking
+  // whether the show has episodes anywhere; that second read is the rare case.
+  return { indexed: hasEpisodeIndex(tmdbId), owned: new Set() };
+}
+
+/** Owned episode numbers per season, or null when the show has no index. */
+export function seasonOwnership(tmdbId: number): Map<number, number> | null {
+  const counts = episodeCountsBySeason(tmdbId);
+  return counts.size > 0 ? counts : null;
+}
+
 export type SyncOutcome =
-  | { ok: true; titles: number; seenAt: Date }
+  | { ok: true; titles: number; episodes: number; seenAt: Date }
   | { ok: false; failure: LibraryFailure };
 
 /**
@@ -78,15 +108,20 @@ export async function syncPlex(deps: LibraryDeps = {}): Promise<SyncOutcome> {
   const server = readMediaServer("plex");
   if (!server || !server.readable) return { ok: false, failure: "unconfigured" };
 
-  const result = await fetchPlexTitles(deps);
+  const result = await fetchPlexLibrary(deps);
   if (!result.ok) {
     recordSyncFailure(server.id, result.failure);
     return { ok: false, failure: result.failure };
   }
 
   const now = deps.now?.() ?? Date.now();
-  const seenAt = replaceLibrarySnapshot(server.id, result.titles, now);
-  return { ok: true, titles: result.titles.length, seenAt };
+  const seenAt = replaceLibrarySnapshot(server.id, result.titles, now, result.episodes);
+  return {
+    ok: true,
+    titles: result.titles.length,
+    episodes: result.episodes.length,
+    seenAt,
+  };
 }
 
 /** True when a readable Plex row exists, which is what makes a sync possible. */
@@ -119,6 +154,10 @@ function titleCount(count: number): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? "title" : "titles"}`;
 }
 
+function episodeCount(count: number): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "episode" : "episodes"}`;
+}
+
 /**
  * The admin card's freshness line.
  *
@@ -136,7 +175,11 @@ export function mediaSyncLine(summary: MediaServerSummary | null, now: number = 
   }
 
   if (!summary.lastSyncedAt) return "Not synced yet";
-  return `Last synced ${relativeTime(summary.lastSyncedAt.getTime(), now)} · ${titleCount(summary.itemCount)}`;
+  // Titles alone answer "is the library here"; episodes answer "what is inside
+  // it", and a lane-7 snapshot has none to report.
+  const parts = [titleCount(summary.itemCount)];
+  if (summary.episodeCount > 0) parts.push(episodeCount(summary.episodeCount));
+  return `Last synced ${relativeTime(summary.lastSyncedAt.getTime(), now)} · ${parts.join(" · ")}`;
 }
 
 /** The one line above the Plex form, in the arr check-stamp voice. */

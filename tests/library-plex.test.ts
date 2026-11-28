@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/server/db";
 import { libraryItem, mediaServer } from "@/server/db/schema";
 import {
+  listMediaServers,
   saveMediaServer,
   syncPlex,
   testPlex,
@@ -205,7 +206,11 @@ describe("reading the library", () => {
     const result = await syncPlex({ fetchImpl });
 
     expect(result.ok).toBe(true);
-    expect(calls.filter((call) => call.path.startsWith("/library/sections/2/all"))).toHaveLength(1);
+    expect(
+      calls.filter(
+        (call) => call.path.startsWith("/library/sections/2/all") && call.path.includes("type=2"),
+      ),
+    ).toHaveLength(1);
   });
 
   it("reports a refused token as an enum, never as the token", async () => {
@@ -218,6 +223,32 @@ describe("reading the library", () => {
 
     expect(result).toEqual({ ok: false, failure: "refused" });
     expect(JSON.stringify(result)).not.toContain(PLEX_TOKEN);
+  });
+
+  it("refuses a sweep that hits the page cap instead of storing a truncated one", async () => {
+    configurePlex();
+    const fullPage = Array.from({ length: 500 }, (_, index) => movie(`m${index}`, 1000 + index));
+    const { fetchImpl, calls } = stub({
+      "/library/sections": () => ({
+        status: 200,
+        body: sections([{ key: "1", type: "movie", title: "Movies" }]),
+      }),
+      // Always claims one more row exists, so only the cap can end the sweep.
+      "/library/sections/1/all": () => ({
+        status: 200,
+        body: { MediaContainer: { size: 500, totalSize: 100_001, Metadata: fullPage } },
+      }),
+    });
+
+    const result = await syncPlex({ fetchImpl });
+
+    expect(result).toEqual({ ok: false, failure: "rejected" });
+    expect(calls).toHaveLength(201);
+    expect(listMediaServers()[0]).toMatchObject({
+      itemCount: 0,
+      lastSyncedAt: null,
+      lastSyncError: "rejected",
+    });
   });
 
   it("reports an unreachable host without a body", async () => {

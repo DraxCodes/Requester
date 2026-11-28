@@ -23,6 +23,7 @@ function summary(extra: Partial<MediaServerSummary> = {}): MediaServerSummary {
     lastSyncedAt: null,
     lastSyncError: null,
     itemCount: 0,
+    episodeCount: 0,
     updatedAt: new Date(NOW),
     ...extra,
   };
@@ -43,6 +44,26 @@ describe("the sync line", () => {
       NOW,
     );
     expect(line).toBe("Last synced 2 minutes ago · 1,234 titles");
+  });
+
+  it("reports the episode inventory beside the titles", () => {
+    const line = mediaSyncLine(
+      summary({
+        lastSyncedAt: new Date(NOW - 2 * 60_000),
+        itemCount: 42,
+        episodeCount: 1_234,
+      }),
+      NOW,
+    );
+    expect(line).toBe("Last synced 2 minutes ago · 42 titles · 1,234 episodes");
+  });
+
+  it("names a single episode as one episode", () => {
+    const line = mediaSyncLine(
+      summary({ lastSyncedAt: new Date(NOW - 2 * 60_000), itemCount: 1, episodeCount: 1 }),
+      NOW,
+    );
+    expect(line).toBe("Last synced 2 minutes ago · 1 title · 1 episode");
   });
 
   it("keeps both facts when a sync failed over an older snapshot", () => {

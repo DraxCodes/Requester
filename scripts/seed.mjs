@@ -208,7 +208,22 @@ export const SHELF_FIXTURES = [
     // the trailer" is a claim about DOM order and needs a page that has both.
     trailers: [{ key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" }],
   },
-  { tmdbId: 37854, mediaType: "tv", title: "One Piece", year: 1999, posterPath: "/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg" },
+  {
+    tmdbId: 37854,
+    mediaType: "tv",
+    title: "One Piece",
+    year: 1999,
+    posterPath: "/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg",
+    // The partially owned series the episode evidence opens. Plex has three of
+    // these six episodes; the season page and card are what turn that into a
+    // photograph of all three statuses. No season poster on purpose: the
+    // typographic fallback is a state the season grid must survive anyway.
+    overview: "A rubber man and his crew go looking for the world's greatest treasure.",
+    genres: ["Animation", "Action", "Adventure"],
+    seasonCount: 1,
+    episodeCount: 6,
+    seasons: [{ number: 1, name: "Season 1", episodeCount: 6, airYear: 1999 }],
+  },
 ].map((title) => ({
   overview: "",
   backdropPath: null,

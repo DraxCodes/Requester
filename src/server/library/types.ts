@@ -25,6 +25,20 @@ export type LibraryTitle = {
   episodeCount: number | null;
 };
 
+/**
+ * One episode as a media server reported it.
+ *
+ * `showTmdbId` is the parent series, resolved by the client from Plex's
+ * `grandparentRatingKey`; an episode whose show is not itself a TMDB title is
+ * not reported at all.
+ */
+export type LibraryEpisode = {
+  showTmdbId: number;
+  sourceItemId: string;
+  seasonNumber: number;
+  episodeNumber: number;
+};
+
 export type OwnedTitle = {
   /** Every configured server that has the title. */
   sources: LibrarySource[];
@@ -46,6 +60,8 @@ export type MediaServerSummary = {
   lastSyncedAt: Date | null;
   lastSyncError: LibraryFailure | null;
   itemCount: number;
+  /** Episodes in the index. Zero on a library synced before the episode sweep. */
+  episodeCount: number;
   updatedAt: Date;
 };
 
