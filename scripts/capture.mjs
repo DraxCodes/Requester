@@ -841,12 +841,13 @@ try {
 
   // The rails. Fixtures supply the lists and the titles; the posters are real
   // TMDB files fetched through the app's own proxy, so this exercises the
-  // bounded image path rather than a local placeholder. All five rows are seeded
-  // here, because home now draws the same rails browse does.
+  // bounded image path rather than a local placeholder. All nine rows are seeded
+  // here, because home now draws the same rails browse does, and the four genre
+  // rows are the genre evidence.
   const seededRows = seedRows({ dbPath: DB_PATH });
   check(
     "the verify rows were seeded",
-    seededRows.rows === 5,
+    seededRows.rows === 9,
     `${seededRows.rows} rows, ${seededRows.titles} titles`,
   );
 
@@ -1230,11 +1231,31 @@ try {
         href: link.getAttribute("href"),
         current: link.getAttribute("aria-current"),
       }));
+      const genreChips = [
+        ...document.querySelectorAll('nav[aria-label="Filter by genre"] > ul a'),
+      ].map((link) => ({
+        label: link.textContent?.trim() ?? "",
+        href: link.getAttribute("href"),
+        current: link.getAttribute("aria-current"),
+      }));
+      const sortChips = [
+        ...document.querySelectorAll('nav[aria-label="Sort genre lists"] a'),
+      ].map((link) => ({
+        label: link.textContent?.trim() ?? "",
+        href: link.getAttribute("href"),
+        current: link.getAttribute("aria-current"),
+      }));
+      const metas = [...document.querySelectorAll("main [data-rail] li > a > p")].map(
+        (meta) => meta.textContent?.trim() ?? "",
+      );
       const form = document.querySelector('form[role="search"]');
       return {
         heading: document.querySelector("h1")?.textContent?.trim() ?? "",
         rails,
         chips,
+        genreChips,
+        sortChips,
+        metas,
         ratios: rails.flatMap((rail) => rail.ratios).filter((ratio) => ratio !== null),
         boxCount: rails.reduce((total, rail) => total + rail.ratios.length, 0),
         boxesHold: rails.every((rail) => rail.ratios.every((ratio) => Math.abs(ratio - 2 / 3) < 0.01)),
@@ -1298,7 +1319,163 @@ try {
     `${browse.formMethod} ${browse.formAction}`,
   );
 
+  // Lane 9, genres. The four rows are seeded, so an empty rail here means the
+  // row id in `genres.ts` and `seed.mjs` have drifted apart — the same trap the
+  // fixed rows already guard.
+  const genrePopular = await railState("/browse?genre=sci-fi");
+  check(
+    "a genre page names the genre and draws its two rails",
+    genrePopular.heading === "Sci-Fi" &&
+      genrePopular.rails.map((rail) => rail.label).join("|") ===
+        "Popular sci-fi films|Popular sci-fi & fantasy series",
+    `${genrePopular.heading}: ${genrePopular.rails.map((rail) => rail.label).join(" / ")}`,
+  );
+  check(
+    "the genre rails render their seeded titles",
+    genrePopular.rails.map((rail) => rail.cards).join("/") === "3/1",
+    genrePopular.rails.map((rail) => `${rail.cards}`).join(" / "),
+  );
+  check(
+    "the genre menu marks the chosen genre and offers the rest",
+    genrePopular.genreChips[0]?.label === "All genres" &&
+      genrePopular.genreChips.find((chip) => chip.label === "Sci-Fi")?.current === "true" &&
+      genrePopular.genreChips.filter((chip) => chip.current === "true").length === 1,
+    genrePopular.genreChips
+      .map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`)
+      .join(" / "),
+  );
+  check(
+    "a genre page offers Popular and Upcoming, with Popular current",
+    genrePopular.sortChips.map((chip) => chip.label).join("|") === "Popular|Upcoming" &&
+      genrePopular.sortChips.find((chip) => chip.label === "Popular")?.current === "true",
+    genrePopular.sortChips
+      .map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`)
+      .join(" / "),
+  );
+  check(
+    "a genre card says its genre on the meta line",
+    genrePopular.metas.some((meta) => meta.includes("Sci-Fi")),
+    genrePopular.metas.join(" / "),
+  );
+
+  // The card line is the part a sentence cannot score, so the gate gets the
+  // card itself at the width where the meta line is tightest.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const genreCard = page.locator('main a[href="/browse/movie/438631"]').first();
+  await genreCard.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  await genreCard.screenshot({ path: join(EVIDENCE_DIR, "poster-genre-375-dark.png") });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.waitForTimeout(150);
+  await genreCard.screenshot({ path: join(EVIDENCE_DIR, "poster-genre-375-light.png") });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  const genreUpcoming = await railState("/browse?genre=sci-fi&sort=upcoming");
+  check(
+    "Upcoming renames both genre rails and is marked current",
+    genreUpcoming.rails.map((rail) => rail.label).join("|") ===
+      "Sci-fi films coming soon|Sci-fi & fantasy series coming soon" &&
+      genreUpcoming.sortChips.find((chip) => chip.label === "Upcoming")?.current === "true",
+    genreUpcoming.rails.map((rail) => rail.label).join(" / "),
+  );
+  check(
+    "the Upcoming rows render their seeded titles",
+    genreUpcoming.rails.map((rail) => rail.cards).join("/") === "2/1",
+    genreUpcoming.rails.map((rail) => `${rail.cards}`).join(" / "),
+  );
+
+  const genreFilms = await railState("/browse?genre=sci-fi&type=films");
+  check(
+    "the type filter narrows a genre without losing it",
+    genreFilms.rails.length === 1 &&
+      genreFilms.rails[0]?.label === "Popular sci-fi films" &&
+      genreFilms.chips.find((chip) => chip.label === "Films")?.current === "true" &&
+      genreFilms.genreChips.find((chip) => chip.label === "Sci-Fi")?.current === "true",
+    `${genreFilms.rails.map((rail) => rail.label).join(" / ")}; ${genreFilms.chips
+      .map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`)
+      .join(" / ")}`,
+  );
+
+  const genreUnknown = await railState("/browse?genre=banana");
+  check(
+    "an unknown genre falls back to the default page",
+    genreUnknown.heading === "Find something to watch" && genreUnknown.rails.length === 3,
+    `${genreUnknown.heading}; ${genreUnknown.rails.length} rails`,
+  );
+
+  const moreGenres = await page.evaluate(() =>
+    [...document.querySelectorAll('nav[aria-label="Filter by genre"] details a')].map((link) => ({
+      label: link.textContent?.trim() ?? "",
+      href: link.getAttribute("href"),
+    })),
+  );
+  check(
+    "More genres reaches a non-featured genre",
+    moreGenres.some((genre) => genre.label === "History" && genre.href === "/browse?genre=history"),
+    moreGenres.map((genre) => `${genre.label}→${genre.href}`).join(" / "),
+  );
+
+  await page.goto(`${BASE_URL}/browse?genre=horror&type=series`, { waitUntil: "networkidle" });
+  const filmOnly = await page.evaluate(() => ({
+    text: document.querySelector("main")?.textContent ?? "",
+    rails: document.querySelectorAll("main [data-rail]").length,
+    hrefs: [...document.querySelectorAll("main a")].map((link) => link.getAttribute("href")),
+  }));
+  check(
+    "a film-only genre under Series says so instead of drawing an empty rail",
+    filmOnly.text.includes("This genre is films only.") &&
+      filmOnly.rails === 0 &&
+      filmOnly.hrefs.some((href) => href?.includes("genre=horror")),
+    `${filmOnly.rails} rails, films link ${filmOnly.hrefs.includes("/browse?type=films&genre=horror")}`,
+  );
+
+  await page.goto(`${BASE_URL}/browse/movie/438631`, { waitUntil: "networkidle" });
+  const titleGenreLinks = await page.evaluate(() =>
+    [...document.querySelectorAll("main article ul li a[data-genre-link]")].map((link) => ({
+      label: link.textContent?.trim() ?? "",
+      href: link.getAttribute("href"),
+    })),
+  );
+  check(
+    "a title's genre chips link to the canonical genre page",
+    titleGenreLinks.some(
+      (genre) => genre.label === "Science Fiction" && genre.href === "/browse?genre=sci-fi",
+    ) &&
+      titleGenreLinks.some(
+        (genre) => genre.label === "Adventure" && genre.href === "/browse?genre=adventure",
+      ),
+    titleGenreLinks.map((genre) => `${genre.label}→${genre.href}`).join(" / "),
+  );
+
   const browseShots = await captureMatrix(page, "browse", "on browse", "/browse");
+  const genreShots = await captureMatrix(
+    page,
+    "browse-genre-sci-fi",
+    "on a genre page",
+    "/browse?genre=sci-fi",
+  );
+  const genreUpcomingShots = await captureMatrix(
+    page,
+    "browse-genre-sci-fi-upcoming",
+    "on the upcoming genre page",
+    "/browse?genre=sci-fi&sort=upcoming",
+  );
+  const genreFilmsShots = await captureMatrix(
+    page,
+    "browse-genre-sci-fi-films",
+    "on the genre page narrowed to films",
+    "/browse?genre=sci-fi&type=films",
+  );
+  const titleGenreShots = await captureMatrix(
+    page,
+    "title-genres",
+    "on a title's genre chips",
+    "/browse/movie/438631",
+  );
 
   // A rail scrolls from its own focus, so a keyboard user does not have to enter
   // twenty-four cards to see the twentieth. The ring itself is the keyboard
@@ -4119,6 +4296,11 @@ try {
       ...emptyShots.map((name) => `- \`${name}\` (empty state)`),
       ...wallShots.map((name) => `- \`${name}\` (home, three rails)`),
       ...browseShots.map((name) => `- \`${name}\` (browse, three rails)`),
+      ...genreShots.map((name) => `- \`${name}\` (a genre page, both kinds)`),
+      ...genreUpcomingShots.map((name) => `- \`${name}\` (a genre page, coming soon)`),
+      ...genreFilmsShots.map((name) => `- \`${name}\` (a genre page narrowed to films)`),
+      ...titleGenreShots.map((name) => `- \`${name}\` (a title's genre chips)`),
+      "- `poster-genre-375-dark.png`, `poster-genre-375-light.png` (the card meta line with its genre)",
       ...filmsShots.map((name) => `- \`${name}\` (browse, the films filter)`),
       ...seriesShots.map((name) => `- \`${name}\` (browse, the series filter)`),
       "- `browse-rail-focus-375-dark.png`, `browse-rail-focus-900-light.png` (a rail focused and scrolled)",

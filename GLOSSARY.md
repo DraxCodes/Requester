@@ -30,6 +30,13 @@ per-rail control.
 
 **mediaType** — `movie` or `tv`. The discriminator that makes `tmdbId` unique.
 
+**Genre** — TMDB's classification of a title, and a browse cut. `src/lib/genres.ts` owns
+the catalogue and its slugs, pairing TMDB's two vocabularies where they are honest
+counterparts (a film's *Science Fiction* 878 with a series' *Sci-Fi & Fantasy* 10765, under
+`sci-fi`). A **genre chip** on a title page links to `/browse?genre=<slug>`; a **genre row**
+is a `shelf` row id `genre:<kind>:<id>:<sort>`. **Popular** and **Upcoming** are its two
+orders; upcoming is a window opening today, and no row prints a date.
+
 **Media cache** — the `media_cache` table: a TMDB payload per `(tmdbId, mediaType)` with
 `fetchedAt`. It is a cache, so losing it costs a refetch and nothing else.
 

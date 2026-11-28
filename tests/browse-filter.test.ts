@@ -3,7 +3,10 @@ import {
   BROWSE_FILTERS,
   FILTER_LABEL,
   filterHref,
+  genreHref,
   parseBrowseFilter,
+  parseBrowseGenre,
+  parseGenreSort,
   subtitleFor,
   withRefresh,
 } from "@/lib/browse-filter";
@@ -62,5 +65,60 @@ describe("the browse filter", () => {
     expect(subtitleFor("films")).not.toContain("airing");
     expect(subtitleFor("series")).toContain("Popular series");
     expect(subtitleFor("series")).not.toContain("cinemas");
+  });
+});
+
+describe("the genre filter", () => {
+  it("treats an unknown or absent genre as no genre", () => {
+    expect(parseBrowseGenre(undefined)).toBeNull();
+    expect(parseBrowseGenre("")).toBeNull();
+    expect(parseBrowseGenre("banana")).toBeNull();
+    expect(parseBrowseGenre("sci-fi")).toBe("sci-fi");
+    expect(parseBrowseGenre("  sci-fi  ")).toBe("sci-fi");
+  });
+
+  it("defaults the order to popular and accepts only upcoming", () => {
+    expect(parseGenreSort(undefined)).toBe("popular");
+    expect(parseGenreSort("upcoming")).toBe("upcoming");
+    expect(parseGenreSort("popular")).toBe("popular");
+    expect(parseGenreSort("newest")).toBe("popular");
+  });
+
+  it("writes the genre and only a non-default order", () => {
+    expect(filterHref({ path: "/browse", filter: "all", genre: "sci-fi" })).toBe(
+      "/browse?genre=sci-fi",
+    );
+    expect(filterHref({ path: "/browse", filter: "all", genre: "sci-fi", sort: "popular" })).toBe(
+      "/browse?genre=sci-fi",
+    );
+    expect(filterHref({ path: "/browse", filter: "all", genre: "sci-fi", sort: "upcoming" })).toBe(
+      "/browse?genre=sci-fi&sort=upcoming",
+    );
+  });
+
+  it("keeps the genre when the type changes and the type when the order changes", () => {
+    expect(
+      filterHref({ path: "/browse", filter: "films", genre: "sci-fi", sort: "upcoming" }),
+    ).toBe("/browse?type=films&genre=sci-fi&sort=upcoming");
+    expect(filterHref({ path: "/browse", filter: "series", genre: "sci-fi" })).toBe(
+      "/browse?type=series&genre=sci-fi",
+    );
+  });
+
+  it("drops the genre when All genres is chosen", () => {
+    expect(filterHref({ path: "/browse", filter: "films", genre: null, sort: "upcoming" })).toBe(
+      "/browse?type=films",
+    );
+  });
+
+  it("sends a title chip to the canonical genre page", () => {
+    expect(genreHref("sci-fi")).toBe("/browse?genre=sci-fi");
+    expect(genreHref("horror")).toBe("/browse?genre=horror");
+  });
+
+  it("keeps genre and order on a retry", () => {
+    expect(withRefresh(filterHref({ path: "/browse", filter: "all", genre: "sci-fi" }))).toBe(
+      "/browse?genre=sci-fi&refresh=1",
+    );
   });
 });

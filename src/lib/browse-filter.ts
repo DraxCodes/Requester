@@ -10,6 +10,8 @@
  * module to do it.
  */
 
+import { genreBySlug, type GenreSort } from "./genres";
+
 export type BrowseFilter = "all" | "films" | "series";
 
 /** In the order they are drawn: the widest choice first, then the two cuts. */
@@ -41,27 +43,58 @@ export function subtitleFor(filter: BrowseFilter): string {
 }
 
 /**
+ * The genre slug, as the URL spells it.
+ *
+ * An unknown slug is `null`, exactly like an unknown `type`: a hand-edited URL
+ * renders the default page rather than a 404 or a guess.
+ */
+export function parseBrowseGenre(raw: string | undefined | null): string | null {
+  const value = (raw ?? "").trim();
+  return genreBySlug(value) ? value : null;
+}
+
+/** Popular is the default, so it has one spelling and no parameter. */
+export function parseGenreSort(raw: string | undefined | null): GenreSort {
+  return raw === "upcoming" ? "upcoming" : "popular";
+}
+
+/**
  * The link that selects a filter.
  *
  * `all` is the canonical page and carries no parameter, so `/browse` is the one
  * URL for the default state; `q` survives the switch because on `/` the search
  * narrows the rails rather than replacing them.
+ *
+ * `genre` and `sort` are carried on every link that should keep them: the type
+ * chips narrow a genre, and the genre/sort chips must not widen it. `sort` is
+ * written only when it is `upcoming`, because popular is the default.
  */
 export function filterHref({
   path,
   filter,
   q,
+  genre,
+  sort,
 }: {
   path: string;
   filter: BrowseFilter;
   q?: string;
+  genre?: string | null;
+  sort?: GenreSort;
 }): string {
   const params = new URLSearchParams();
   if (filter !== "all") params.set("type", filter);
+  if (genre) params.set("genre", genre);
+  if (genre && sort === "upcoming") params.set("sort", "upcoming");
   const query = (q ?? "").trim();
   if (query) params.set("q", query);
   const search = params.toString();
   return search ? `${path}?${search}` : path;
+}
+
+/** A title chip's destination: the genre page, both kinds, popular. */
+export function genreHref(slug: string): string {
+  return filterHref({ path: "/browse", filter: "all", genre: slug });
 }
 
 /**

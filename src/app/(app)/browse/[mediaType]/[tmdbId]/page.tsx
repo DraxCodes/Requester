@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { posterUrl } from "@/lib/poster";
 import { formatRuntime } from "@/lib/format";
+import { genreHref } from "@/lib/browse-filter";
+import { titleGenres } from "@/lib/genres";
 import { toMediaType, toTmdbId } from "@/lib/media-route";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { RequestControl } from "@/components/request/request-control";
@@ -135,6 +137,7 @@ export default async function TitlePage({
   const blur = posterUrl(title.posterPath, "w92");
   const facts = factsFor(title);
   const cast = title.cast?.slice(0, 6) ?? [];
+  const genres = titleGenres(mediaType, title.genres, title.genreIds);
   const seasons = title.seasons ?? [];
   const trailers = title.trailers ?? [];
   // SQLite only: the row this person may already have, or why they cannot ask.
@@ -217,14 +220,23 @@ export default async function TitlePage({
             <p className="mt-5 text-base text-muted">No overview yet.</p>
           )}
 
-          {title.genres && title.genres.length > 0 ? (
+          {genres.length > 0 ? (
             <ul role="list" className="mt-6 flex flex-wrap gap-2">
-              {title.genres.map((genre) => (
-                <li
-                  key={genre}
-                  className="rounded-full border border-border px-3 py-1 text-xs text-muted"
-                >
-                  {genre}
+              {genres.map(({ name, genre }) => (
+                <li key={`${name}-${genre?.slug ?? "plain"}`}>
+                  {genre ? (
+                    <Link
+                      href={genreHref(genre.slug)}
+                      data-genre-link={genre.slug}
+                      className="inline-flex rounded-full border border-border px-3 py-1 text-xs text-muted transition-colors hover:border-muted hover:text-foreground hover:underline hover:underline-offset-4"
+                    >
+                      {name}
+                    </Link>
+                  ) : (
+                    <span className="inline-flex rounded-full border border-border px-3 py-1 text-xs text-muted">
+                      {name}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

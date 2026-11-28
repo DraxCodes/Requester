@@ -1,5 +1,6 @@
 import type { BrowseFilter } from "@/lib/browse-filter";
 import { todayIso } from "@/lib/format";
+import { genreBySlug, genreKindFor, genreKindsFor, genreRailLabel, genreRowId, type GenreSort } from "@/lib/genres";
 import { readTmdbCredential } from "@/server/settings";
 import {
   mergeTitlePayload,
@@ -34,6 +35,7 @@ export {
   fetchTitleDetail,
   fetchTrending,
   parseSeasonDetail,
+  rowSpecFor,
   ROW_SPECS,
   TmdbRequestError,
 } from "./tmdb";
@@ -123,6 +125,12 @@ export async function getRow(rowId: RowId, { force = false }: { force?: boolean 
 }
 
 /**
+ * One rail a page has asked for, before its row is resolved: what to call it,
+ * which `shelf` row backs it, and which section of the page it is.
+ */
+type SectionSpec = { id: BrowseSection["id"]; rowId: RowId; label: string };
+
+/**
  * The rails each kind filter shows, in the order they are drawn.
  *
  * Two of the three rows exist in one kind only — TMDB has no "shows in cinemas"
@@ -134,10 +142,7 @@ export async function getRow(rowId: RowId, { force = false }: { force?: boolean 
  * disagreed with the endpoint behind it would be a sentence the page cannot
  * keep.
  */
-const BROWSE_SECTIONS: Record<
-  BrowseFilter,
-  ReadonlyArray<{ id: BrowseSection["id"]; rowId: RowId; label: string }>
-> = {
+const BROWSE_SECTIONS: Record<BrowseFilter, readonly SectionSpec[]> = {
   all: [
     { id: "popular", rowId: "trending-week", label: "Popular this week" },
     { id: "cinemas", rowId: "films-upcoming", label: "Films in cinemas soon" },
@@ -159,16 +164,41 @@ const BROWSE_SECTIONS: Record<
  * Each row is resolved independently, so one dead endpoint costs one rail rather
  * than the page: a cold render makes up to three calls, and a stale rail still
  * renders while its neighbours are fresh.
+ *
+ * A genre page reuses the same resolution: its `(genre, kind, sort)` rows are
+ * ordinary `shelf` snapshots behind a parameterised id. An empty result means
+ * the chosen kind has no counterpart in that genre (Horror has films, not
+ * series), which the page explains rather than dressing up as a failure.
  */
 export async function getBrowseSections({
   filter = "all",
+  genre = null,
+  sort = "popular",
   force = false,
 }: {
   filter?: BrowseFilter;
+  genre?: string | null;
+  sort?: GenreSort;
   force?: boolean;
 } = {}): Promise<BrowseSection[]> {
+  const definition = genreBySlug(genre);
+  if (!definition) return resolveSections(BROWSE_SECTIONS[filter], force);
+
+  // `genreKindsFor` is the same answer the page's subtitle and missing-kind
+  // panel use, so the sentence and the rows cannot disagree about which kinds
+  // this genre has.
+  const specs: SectionSpec[] = genreKindsFor(definition, filter).map((kind) => ({
+    id: kind === "movie" ? "genre-films" : "genre-series",
+    rowId: genreRowId(kind, genreKindFor(definition, kind)!.id, sort),
+    label: genreRailLabel(definition, kind, sort),
+  }));
+
+  return resolveSections(specs, force);
+}
+
+function resolveSections(specs: readonly SectionSpec[], force: boolean): Promise<BrowseSection[]> {
   return Promise.all(
-    BROWSE_SECTIONS[filter].map(async (section) => {
+    specs.map(async (section) => {
       const result = await getRow(section.rowId, { force });
       return {
         id: section.id,

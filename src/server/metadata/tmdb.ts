@@ -1,4 +1,5 @@
-import { formatSeasonName } from "@/lib/format";
+import { formatSeasonName, todayIso } from "@/lib/format";
+import type { GenreSort } from "@/lib/genres";
 import type {
   CastMember,
   Episode,
@@ -42,6 +43,14 @@ const TIMEOUT_MS = 8000;
 const MAX_TRENDING = 24;
 /** A discovery row shows one screenful, not the shelf's full list. */
 const BROWSE_LIMIT = 12;
+/**
+ * The region films are released in, paired with `LANGUAGE`'s en-GB.
+ *
+ * One constant because two rows now name it, and a film row that said `GB` in
+ * one place and `US` in another would be a silent difference in what "upcoming"
+ * means rather than a typo.
+ */
+const REGION = "GB";
 export const SEARCH_PAGE_SIZE = 20;
 /**
  * TMDB stops paginating at 500. Clamping here rather than trusting the caller
@@ -69,6 +78,52 @@ function asNumber(value: unknown): number | null {
 
 function asPath(value: unknown): string | null {
   return typeof value === "string" && value.startsWith("/") ? value : null;
+}
+
+/**
+ * A list/search item's `genre_ids`, deduplicated.
+ *
+ * `undefined` means the payload had no list (keep a cached value); an empty
+ * array is a confirmed empty answer. Ids are integers TMDB issued — anything
+ * else is dropped rather than repaired, because a genre id is a lookup key.
+ */
+function toGenreIds(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const ids = raw.filter(
+    (value): value is number => typeof value === "number" && Number.isInteger(value) && value > 0,
+  );
+  return [...new Set(ids)];
+}
+
+/**
+ * A detail payload's `genres[]`, as names and (when every entry has one) ids.
+ *
+ * Names are the display vocabulary the app has always cached. Ids are what make
+ * a chip a link. They are written together only when the two arrays are aligned:
+ * a half-parsed pair would put the wrong destination on a chip, so an entry
+ * missing its id degrades the whole list to names, not to a silent shift.
+ */
+function toDetailGenres(raw: unknown): { genres?: string[]; genreIds?: number[] } {
+  if (!Array.isArray(raw)) return {};
+
+  const entries = raw.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const record = entry as Record<string, unknown>;
+    const name = asString(record.name);
+    if (!name) return [];
+    const id = asNumber(record.id);
+    return [{ name, id: id !== null && Number.isInteger(id) && id > 0 ? id : null }];
+  });
+
+  const names = entries.map((entry) => entry.name);
+  const aligned = entries.every((entry) => entry.id !== null);
+  // An unaligned payload answers "no ids" explicitly. Omitting them would let a
+  // merge keep ids from an older list payload, and the title page pairs names to
+  // ids by position — so "Science Fiction" could end up linking to Action.
+  return {
+    genres: names,
+    genreIds: aligned ? entries.map((entry) => entry.id as number) : [],
+  };
 }
 
 /**
@@ -109,6 +164,7 @@ function toTitle(raw: unknown, fallbackType: MediaType | null = null): ShelfTitl
     backdropPath: asPath(item.backdrop_path),
     year,
     voteAverage: asNumber(item.vote_average),
+    genreIds: toGenreIds(item.genre_ids),
   };
 }
 
@@ -155,11 +211,13 @@ export type RowSpec = {
 };
 
 /**
- * Every list the app renders, and the cache row it lands in.
+ * Every list the app renders, and the fixed cache row it lands in.
  *
- * The ids are also `shelf.id` values, so this table is the one place a row id is
- * written; `scripts/seed.mjs` repeats the literals in SQL and the capture's row
- * count is what catches a mismatch.
+ * The ids are also `shelf.id` values, so this table owns every fixed row id. A
+ * genre row is not listed here: its id is built from the catalogue
+ * (`genre:<kind>:<id>:<sort>`) and parsed by `rowSpecFor`. `scripts/seed.mjs`
+ * repeats both sets of literals in SQL, and the capture's row count is what
+ * catches a mismatch.
  *
  * A row carries no label: the heading depends on the kind filter ("Popular this
  * week" vs "Popular films this week"), so the label belongs to the section table
@@ -196,7 +254,7 @@ export const ROW_SPECS: readonly RowSpec[] = [
     // TMDB's upcoming list needs a region to mean "soon where I am"; the app's
     // language is en-GB, so the region follows it rather than defaulting to US.
     mediaType: "movie",
-    params: { region: "GB" },
+    params: { region: REGION },
     limit: BROWSE_LIMIT,
   },
   {
@@ -208,10 +266,64 @@ export const ROW_SPECS: readonly RowSpec[] = [
   },
 ];
 
-function rowSpec(id: RowId): RowSpec {
-  const spec = ROW_SPECS.find((candidate) => candidate.id === id);
-  if (!spec) throw new Error(`Unknown metadata row: ${id}`);
-  return spec;
+/** The one shape a genre row id can have; anything else is a bug, not a page. */
+const GENRE_ROW_PATTERN = /^genre:(movie|tv):(\d+):(popular|upcoming)$/;
+
+/**
+ * A genre row's `/discover` request.
+ *
+ * The film and TV vocabularies take the same parameters except the date field:
+ * films filter on `primary_release_date`, series on `first_air_date`. Popular
+ * has no date filter at all. `region` is the app's en-GB choice; the rows print
+ * no dates, so nothing depends on TMDB interpreting it as a UK release window.
+ *
+ * `today` is the UTC day, so a test can pin it without a clock.
+ */
+function genreRowSpec(id: RowId, today: string): RowSpec | null {
+  const match = GENRE_ROW_PATTERN.exec(id);
+  if (!match) return null;
+
+  const mediaType = match[1] as MediaType;
+  // The pattern admits digits only; `Number("0")` is the one value it cannot
+  // promise is a real genre id.
+  const genreId = Number(match[2]);
+  const sort = match[3] as GenreSort;
+  if (genreId <= 0) return null;
+
+  const params: Record<string, string> = {
+    with_genres: String(genreId),
+    sort_by: "popularity.desc",
+    include_adult: "false",
+  };
+  if (mediaType === "movie") params.region = REGION;
+  if (sort === "upcoming") {
+    params[mediaType === "movie" ? "primary_release_date.gte" : "first_air_date.gte"] = today;
+  }
+
+  return {
+    id,
+    path: `/discover/${mediaType}`,
+    mediaType,
+    params,
+    limit: BROWSE_LIMIT,
+  };
+}
+
+/**
+ * The row's endpoint, fixed or parameterised.
+ *
+ * Only internal code builds a genre row id, but the parse still validates it:
+ * a malformed id must be a loud bug, not an `/discover` call with a garbage
+ * `with_genres`.
+ */
+export function rowSpecFor(id: RowId, today: string = todayIso()): RowSpec {
+  const fixed = ROW_SPECS.find((candidate) => candidate.id === id);
+  if (fixed) return fixed;
+
+  const genre = genreRowSpec(id, today);
+  if (genre) return genre;
+
+  throw new Error(`Unknown metadata row: ${id}`);
 }
 
 async function fetchList(
@@ -231,7 +343,7 @@ export function fetchTrending(
   credential: TmdbCredential,
   fetchImpl: typeof fetch = fetch,
 ): Promise<ShelfTitle[]> {
-  return fetchList(credential, rowSpec("trending-week"), fetchImpl);
+  return fetchList(credential, rowSpecFor("trending-week"), fetchImpl);
 }
 
 export function fetchRow(
@@ -239,7 +351,7 @@ export function fetchRow(
   id: RowId,
   fetchImpl: typeof fetch = fetch,
 ): Promise<ShelfTitle[]> {
-  return fetchList(credential, rowSpec(id), fetchImpl);
+  return fetchList(credential, rowSpecFor(id), fetchImpl);
 }
 
 export type SearchResponse = {
@@ -452,7 +564,7 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
   const date = asString(item.release_date) ?? asString(item.first_air_date);
   const credits = item.credits && typeof item.credits === "object" ? (item.credits as Record<string, unknown>) : null;
   const cast = credits && Array.isArray(credits.cast) ? credits.cast : null;
-  const genres = Array.isArray(item.genres) ? item.genres : null;
+  const detailGenres = toDetailGenres(item.genres);
   // `external_ids` rides the same response, so a Sonarr lookup can be matched on
   // TVDB id instead of trusting the first result. It is absent on payloads
   // cached before this existed, which is why the field is optional.
@@ -478,11 +590,7 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
     // to deliver anyway.
     seasons: mediaType === "tv" ? toSeasons(item.seasons) : undefined,
     status: asString(item.status),
-    genres: genres
-      ? genres
-          .map((genre) => (genre && typeof genre === "object" ? asString((genre as Record<string, unknown>).name) : null))
-          .filter((name): name is string => name !== null)
-      : undefined,
+    ...detailGenres,
     cast: cast
       ? cast
           .map((member): CastMember | null => {

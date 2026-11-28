@@ -5,7 +5,8 @@ import {
   filterHref,
   type BrowseFilter,
 } from "@/lib/browse-filter";
-import { cn } from "@/lib/utils";
+import type { GenreSort } from "@/lib/genres";
+import { chipClass } from "./chip";
 
 /**
  * The kind filter: three links, one of them current.
@@ -22,12 +23,18 @@ export function TypeFilter({
   path,
   filter,
   q,
+  genre,
+  sort,
 }: {
   /** The page's own path, so the same component links `/` and `/browse` correctly. */
   path: string;
   filter: BrowseFilter;
   /** Home narrows its rails with `q`; the switch has to keep the search. */
   q?: string;
+  /** A genre page keeps its genre when the kind changes. */
+  genre?: string | null;
+  /** And its ordering. */
+  sort?: GenreSort;
 }) {
   return (
     <nav aria-label="Filter by type" className="mt-6 sm:mt-8">
@@ -37,14 +44,9 @@ export function TypeFilter({
           return (
             <li key={value}>
               <Link
-                href={filterHref({ path, filter: value, q })}
+                href={filterHref({ path, filter: value, q, genre, sort })}
                 aria-current={active ? "true" : undefined}
-                className={cn(
-                  "inline-flex h-8 items-center rounded-full border px-3.5 text-sm transition-colors",
-                  active
-                    ? "border-transparent bg-accent font-medium text-accent-foreground hover:opacity-90"
-                    : "border-border text-muted hover:border-muted hover:text-foreground",
-                )}
+                className={chipClass(active)}
               >
                 {FILTER_LABEL[value]}
               </Link>

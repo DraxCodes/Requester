@@ -228,6 +228,9 @@ export function mergeTitlePayload(
     ...(base?.genres !== undefined || defined.genres !== undefined
       ? { genres: defined.genres ?? base?.genres }
       : {}),
+    ...(base?.genreIds !== undefined || defined.genreIds !== undefined
+      ? { genreIds: defined.genreIds ?? base?.genreIds }
+      : {}),
     ...(base?.cast !== undefined || defined.cast !== undefined
       ? { cast: defined.cast ?? base?.cast }
       : {}),

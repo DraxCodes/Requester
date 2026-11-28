@@ -1,9 +1,18 @@
 import Link from "next/link";
+import { GenreFilter } from "@/components/browse/genre-filter";
 import { TypeFilter } from "@/components/browse/type-filter";
 import { PosterRails } from "@/components/poster/poster-rails";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { filterHref, parseBrowseFilter, subtitleFor, withRefresh } from "@/lib/browse-filter";
+import {
+  filterHref,
+  parseBrowseFilter,
+  parseBrowseGenre,
+  parseGenreSort,
+  subtitleFor,
+  withRefresh,
+} from "@/lib/browse-filter";
+import { genreBySlug, genreMissingKindCopy, genreSubtitle } from "@/lib/genres";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { getSessionUser } from "@/server/auth/session";
 import { availabilityForTitles } from "@/server/library";
@@ -25,16 +34,21 @@ export const metadata = { title: "Browse — Requester" };
 export default async function BrowsePage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; refresh?: string; type?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; refresh?: string; type?: string; genre?: string; sort?: string }>;
 }) {
-  const { q, page: rawPage, refresh, type } = await searchParams;
+  const { q, page: rawPage, refresh, type, genre: rawGenre, sort: rawSort } = await searchParams;
   const query = (q ?? "").trim();
   const requesting = query.length > 0;
   const page = Number.parseInt(rawPage ?? "1", 10) || 1;
   const filter = parseBrowseFilter(type);
+  const genre = parseBrowseGenre(rawGenre);
+  const sort = parseGenreSort(rawSort);
+  const definition = genreBySlug(genre);
 
   const search = requesting ? await searchTitles({ query, page }) : null;
-  const sections = search ? [] : await getBrowseSections({ filter, force: refresh === "1" });
+  const sections = search
+    ? []
+    : await getBrowseSections({ filter, genre, sort, force: refresh === "1" });
   // One batch for whichever surface is about to draw: search results or rails.
   const availability = availabilityForTitles(
     search ? search.titles : sections.flatMap((section) => section.titles),
@@ -50,6 +64,22 @@ export default async function BrowsePage({
   const retryable = sections.some((section) => section.state === "error" || section.state === "stale");
   const fresh = sections.length > 0 && sections.every((section) => section.state === "fresh");
   const hasRails = sections.some((section) => section.titles.length > 0);
+  // The catalogue knows a genre has no series (Horror) or no films (Kids). That
+  // is an answer, not a failed fetch, so it gets its own panel and never the
+  // "couldn't reach TMDB" voice.
+  const genreMissing = !search && definition ? genreMissingKindCopy(definition, filter) : null;
+  const noGenreRows = genreMissing !== null && sections.length === 0;
+
+  // A one-kind genre under the wrong kind filter has no rail to describe; the
+  // panel below explains why, so the subtitle is omitted rather than rendered as
+  // an empty paragraph with a margin.
+  const subtitle = search
+    ? null
+    : unconfigured
+      ? "TMDB fills these lists."
+      : definition
+        ? genreSubtitle(definition, filter, sort)
+        : subtitleFor(filter);
 
   // A search is a different state, not a section of this one, so it owns the
   // page's heading. Leaving "Find something to watch" and the rails' subtitle on
@@ -68,7 +98,7 @@ export default async function BrowsePage({
             id={search ? "results-heading" : undefined}
             className="text-balance text-[1.875rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.5rem] sm:leading-[1.1]"
           >
-            {search ? `Results for “${search.query}”` : "Find something to watch"}
+            {search ? `Results for “${search.query}”` : definition ? definition.label : "Find something to watch"}
           </h1>
 
           {/* The rails are the other half of browse, and a result set is a detour
@@ -92,11 +122,11 @@ export default async function BrowsePage({
               {resultPageLine}
             </p>
           ) : null
-        ) : (
+        ) : subtitle ? (
           <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-muted sm:max-w-[58ch]">
-            {unconfigured ? "TMDB fills these lists." : subtitleFor(filter)}
+            {subtitle}
           </p>
-        )}
+        ) : null}
       </div>
 
       <form
@@ -148,8 +178,9 @@ export default async function BrowsePage({
 
       {/* One panel for a page with no rails, rather than one note per heading:
           three rails that reach the same dead endpoint are one cause, and three
-          identical sentences read as three failures. */}
-      {!search && !unconfigured && !hasRails ? (
+          identical sentences read as three failures. A genre with no counterpart
+          in this kind has its own panel below and must not borrow this voice. */}
+      {!search && !unconfigured && !hasRails && !noGenreRows ? (
         <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
           <p className="text-sm text-foreground">
             {fresh ? "The lists are empty." : "The lists couldn’t reach TMDB."}
@@ -167,7 +198,7 @@ export default async function BrowsePage({
                 search field above is the action this panel leaves you. */}
             {fresh ? null : (
               <Link
-                href={withRefresh(filterHref({ path: "/browse", filter }))}
+                href={withRefresh(filterHref({ path: "/browse", filter, genre, sort }))}
                 className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
               >
                 Try again
@@ -180,7 +211,38 @@ export default async function BrowsePage({
       {/* Offered after a failure too: when both rows of the current cut fail, the
           chips are the way back to a cut that may still answer. Hidden only when
           the page cannot be filtered at all (a search owns it, or no key). */}
-      {!search && !unconfigured ? <TypeFilter path="/browse" filter={filter} /> : null}
+      {!search && !unconfigured ? (
+        <>
+          <TypeFilter path="/browse" filter={filter} genre={genre} sort={sort} />
+          <GenreFilter filter={filter} genre={definition} sort={sort} />
+        </>
+      ) : null}
+
+      {noGenreRows && genreMissing ? (
+        <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
+          <p className="text-sm text-foreground">{genreMissing.title}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">{genreMissing.body}</p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              href={filterHref({
+                path: "/browse",
+                filter: filter === "series" ? "films" : "series",
+                genre,
+                sort,
+              })}
+              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+            >
+              {filter === "series" ? "See the films" : "See the series"}
+            </Link>
+            <Link
+              href={filterHref({ path: "/browse", filter: "all", genre, sort })}
+              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
+            >
+              See both
+            </Link>
+          </div>
+        </div>
+      ) : null}
 
       {!search && hasRails ? <PosterRails sections={sections} availability={availability} /> : null}
 
@@ -188,7 +250,7 @@ export default async function BrowsePage({
         <p className="mt-10 text-sm text-muted">
           Some lists may be out of date.{" "}
           <Link
-            href={withRefresh(filterHref({ path: "/browse", filter }))}
+            href={withRefresh(filterHref({ path: "/browse", filter, genre, sort }))}
             className="font-medium text-foreground underline underline-offset-4"
           >
             Try again

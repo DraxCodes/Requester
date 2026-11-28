@@ -20,9 +20,10 @@ evidence, and the seam names it as `verify.capture`. Shared constants live in
    the banner format breaks the run, not the app.
 6. **Drives the first run** in headless Chromium and asserts, then writes the evidence.
 7. **Seeds the rails** into the same disposable database after the empty-state shots, using
-   `seedRows()` from `scripts/seed.mjs`. It writes **five** rows — the three on `/browse` plus
-   `trending-movie-week` and `trending-tv-week`, the kind-filtered editions — and returns the
-   row count, which the run asserts is 5 so a drifted row id cannot pass as a short page. The
+   `seedRows()` from `scripts/seed.mjs`. It writes **nine** rows — the three on `/browse` plus
+   `trending-movie-week` and `trending-tv-week`, the kind-filtered editions, plus the four
+   `genre:` rows the genre evidence photographs — and returns the row count, which the run
+   asserts is 9 so a drifted row id cannot pass as a short page. The
    fixtures are real TMDB poster paths, so the images still come through the app's proxy over
    the network; only the list and titles are fixed. No TMDB API key is needed for a capture.
    Later, saving the fake key clears every row snapshot, so the run re-seeds straight after it;
@@ -63,6 +64,10 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   worked; exactly one page-level retry is offered.
 - `?type=banana` renders All with a 200; a search on `/browse` owns the page and hides both
   rails and chips.
+- A genre page draws two rails named in TMDB's own vocabulary (`Popular sci-fi films`,
+  `Popular sci-fi & fantasy series`), the sort switch renames them for **Upcoming**, an
+  unknown genre falls back to the default three, and a film-only genre under Series shows the
+  films-only panel instead of an empty rail.
 - Poster captions share one baseline inside every rail at 375 and at 900: cards are grouped
   by their poster's top edge and each group's meta rows must land within 0.5px.
 - Only the first rail's first four posters are eager and the rest lazy, and every loaded
@@ -160,6 +165,11 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   season posters and episode stills chosen once from a live payload, so the grid and rows
   photograph real images rather than fallbacks. A payload cached before lane 5 lacks the fields
   and renders the typographic `S3`/`S1E3` fallback — that is the honest state, not a bug.
+- **A genre rail is seeded by a hand-written row id.** `src/lib/genres.ts` builds
+  `genre:<kind>:<id>:<sort>` and `scripts/seed.mjs` repeats those literals as keys, exactly
+  like the fixed rows; a drift shows up as an empty rail. Seeding the *upcoming* rail with a
+  title from the popular rail's year would photograph a 2022 series under "coming soon", so
+  only a forward-dated fixture goes there.
 - **The after-air synopsis recheck cannot be driven from the capture.** Its window is a payload
   fetched *before* an episode's air date but still inside the 6 h TTL, and its throttle is
   in-process memory (15 min). `tests/browse.test.ts` pins both the predicate and the
@@ -260,7 +270,11 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 (both cuts, both widths and themes), `browse-rail-focus-{375-dark,900-light}.png` (a rail
 focused and scrolled), `browse-rail-arrows-900-light.png` (a poster rail's edge arrows,
 mid-scroll), `browse-partial-{375-dark,900-light}.png` (one rail failed beside
-the ones that worked), `title-{375,900}-{dark,light}.png`
+the ones that worked), `browse-genre-sci-fi-{375,900}-{dark,light}.png` (a genre page with
+both kind rails), `browse-genre-sci-fi-upcoming-{375,900}-{dark,light}.png` (the same page
+ordered by coming soon), `browse-genre-sci-fi-films-{375,900}-{dark,light}.png` (the genre
+narrowed to films), `title-genres-{375,900}-{dark,light}.png` (a title page's clickable
+genre chips), `poster-genre-375-{dark,light}.png` (the card meta line close up), `title-{375,900}-{dark,light}.png`
 (a title page), `title-cast-{375-dark,900-light}.png`,
 `title-cast-fallback-{375-dark,900-light}.png`,
 `title-cast-arrows-900-light.png`, `title-cast-arrow-focus-900-light.png` and

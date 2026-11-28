@@ -63,10 +63,11 @@ does have — copy it rather than inventing a second one:
   `absolute inset-0` and the real poster filling it, so the grid is complete before any bytes
   arrive (`npm run capture` measures CLS 0.000 while the wall loads).
 - The caption is part of the height budget, not decoration under it. The title is a fixed
-  two-line block — `line-clamp-2 min-h-[2lh]` — and `year · type` is pushed to the cell's
-  bottom edge with `mt-auto`. Tailwind 4 emits `min-height:2lh` verbatim, and `lh` resolves
-  against the element's own line-height, so a change to `text-sm` or `leading-snug` moves the
-  reservation with it. Do not freeze it as a px value.
+  two-line block — `line-clamp-2 min-h-[2lh]` — and `year · type · genre` is pushed to the
+  cell's bottom edge with `mt-auto`. The meta line is `line-clamp-1` so a long genre name
+  cannot wrap and change the reservation. Tailwind 4 emits `min-height:2lh` verbatim, and `lh`
+  resolves against the element's own line-height, so a change to `text-sm` or `leading-snug`
+  moves the reservation with it. Do not freeze it as a px value.
 - The `<li>` is `flex min-w-0 flex-col`. A grid item already stretches to its row's height, and
   that stretch is what puts every caption in a row on one baseline — the harness asserts the
   spread is 0px across 8 rows at 375 and 4 rows at 900. `min-h-[2lh]` is what keeps rows with

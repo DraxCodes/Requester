@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cardGenreLabel } from "@/lib/genres";
 import { availabilityKey, availabilityName, type AvailabilityMap } from "@/lib/library";
 import { posterUrl } from "@/lib/poster";
 import type { ShelfTitle } from "@/server/metadata";
@@ -33,9 +34,12 @@ export function PosterCard({
   const retina = posterUrl(title.posterPath, "w500");
   const blur = posterUrl(title.posterPath, "w92");
   const kind = title.mediaType === "tv" ? "Series" : "Film";
+  const genre = cardGenreLabel(title);
   const label = `${title.title}${title.year ? ` (${title.year})` : ""}`;
   const sources = availability?.get(availabilityKey(title.mediaType, title.tmdbId)) ?? [];
   const ownedName = availabilityName(sources);
+  const accessibleName = [label, genre, ownedName].filter(Boolean).join(", ");
+  const meta = [title.year ?? "—", kind, genre].filter(Boolean).join(" · ");
 
   return (
     // A grid cell stretches to its row's height, so a column with the title in a
@@ -44,7 +48,7 @@ export function PosterCard({
     <li className="flex min-w-0 flex-col">
       <Link
         href={`/browse/${title.mediaType}/${title.tmdbId}`}
-        aria-label={ownedName ? `${label}, ${ownedName}` : label}
+        aria-label={accessibleName}
         className="group flex min-w-0 flex-1 flex-col rounded-[var(--radius)]"
       >
         <div className="relative aspect-[2/3] w-full shrink-0 overflow-hidden rounded-[var(--radius)] border border-border bg-elevated transition-colors group-hover:border-muted">
@@ -85,9 +89,7 @@ export function PosterCard({
         <h2 className="mt-2 line-clamp-2 min-h-[2lh] text-sm font-medium leading-snug text-foreground group-hover:underline group-hover:underline-offset-4">
           {title.title}
         </h2>
-        <p className="mt-auto pt-0.5 text-xs text-muted">
-          {title.year ?? "—"} · {kind}
-        </p>
+        <p className="mt-auto line-clamp-1 pt-0.5 text-xs text-muted">{meta}</p>
       </Link>
     </li>
   );

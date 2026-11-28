@@ -4,6 +4,7 @@
  * A title is identified by `(tmdbId, mediaType)` and never by name — TMDB
  * reuses titles, and a movie and a series can share an id.
  */
+import type { GenreRowId } from "@/lib/genres";
 
 export type MediaType = "movie" | "tv";
 
@@ -110,7 +111,14 @@ export type ShelfTitle = {
   /** Series only: every season, specials last. Empty means none listed. */
   seasons?: Season[];
   status?: string | null;
+  /** Detail names, in TMDB's order. Kept for cached payloads and display. */
   genres?: string[];
+  /**
+   * TMDB genre ids: a list/search item's `genre_ids`, or a detail payload's
+   * `genres[].id`. Additive so an old cached card still renders; the catalogue
+   * resolves these to names and slug links.
+   */
+  genreIds?: number[];
   cast?: CastMember[];
   /** Up to three playable YouTube videos, best first. Empty means none. */
   trailers?: Trailer[];
@@ -130,13 +138,22 @@ export type ShelfResult = {
   state: ShelfState;
 };
 
-/** Every list the app caches. `shelf.id` doubles as the cache key. */
-export type RowId =
+/** A list with a fixed endpoint and one snapshot row. */
+export type FixedRowId =
   | "trending-week"
   | "trending-movie-week"
   | "trending-tv-week"
   | "films-upcoming"
   | "series-on-air";
+
+/**
+ * Every list the app caches. `shelf.id` doubles as the cache key.
+ *
+ * A genre row is parameterised (`genre:movie:878:popular`) rather than adding a
+ * fixed id per genre × kind × sort, so the catalogue can grow without growing
+ * `ROW_SPECS`; the row id is still a plain `shelf` string.
+ */
+export type RowId = FixedRowId | GenreRowId;
 
 /**
  * A rail on the page, not a cache row.
@@ -146,7 +163,7 @@ export type RowId =
  * section by its cache row would remount and relabel the rail when the filter
  * changes, which is exactly what should feel like the same rail narrowing.
  */
-export type SectionId = "popular" | "cinemas" | "airing";
+export type SectionId = "popular" | "cinemas" | "airing" | "genre-films" | "genre-series";
 
 export type BrowseSection = {
   id: SectionId;

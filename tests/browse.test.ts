@@ -10,6 +10,9 @@ import {
   SYNOPSIS_RECHECK_MS,
   searchTitles,
   sectionsOutlook,
+  fetchRow,
+  rowSpecFor,
+  type RowId,
   type SeasonDetail,
   type ShelfTitle,
 } from "@/server/metadata";
@@ -31,7 +34,8 @@ import {
   TmdbRequestError,
 } from "@/server/metadata/tmdb";
 import { toSeasonNumber } from "@/lib/media-route";
-import { synopsisExcerpt } from "@/lib/format";
+import { synopsisExcerpt, todayIso } from "@/lib/format";
+import { genreBySlug, genreRowId, titleGenres } from "@/lib/genres";
 import { saveTmdbCredential } from "@/server/settings";
 
 /**
@@ -65,6 +69,7 @@ const listBody = {
       overview: "Sand.",
       poster_path: "/dune.jpg",
       vote_average: 7.8,
+      genre_ids: [878, 12, 878, "not-an-id"],
     },
     // No title: dropped by every row, whatever fallback type it carries.
     { id: 5, media_type: "movie" },
@@ -230,6 +235,7 @@ const tvListBody = {
       overview: "Middle-earth.",
       poster_path: "/rings.jpg",
       vote_average: 7.1,
+      genre_ids: [10765, 18],
     },
   ],
 };
@@ -398,6 +404,222 @@ describe("browse sections", () => {
         { id: "cinemas", label: "", titles: [], state: "fresh" },
       ]),
     ).toBe("error");
+  });
+});
+
+/**
+ * Genre rows are ordinary `shelf` snapshots behind a parameterised id. The seam
+ * is tested where it is used: a slug becomes two labelled rails, the discover
+ * parameters keep TMDB's two vocabularies apart, and one dead endpoint costs
+ * one rail rather than the page.
+ */
+describe("genre rows", () => {
+  function discoverFetch(fail: string[] = []) {
+    return vi.fn(async (input: URL) => {
+      const path = new URL(input.toString()).pathname;
+      for (const prefix of fail) {
+        if (path.includes(prefix)) throw new TypeError("fetch failed");
+      }
+      if (path.includes("/discover/movie")) return jsonResponse(listBody);
+      if (path.includes("/discover/tv")) return jsonResponse(tvListBody);
+      return jsonResponse({}, 404);
+    });
+  }
+
+  it("keeps list genre ids, de-duplicated and numeric", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(listBody));
+
+    const titles = await fetchRow(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      "trending-week",
+      fetchMock,
+    );
+
+    expect(titles[0]?.genreIds).toEqual([878, 12]);
+  });
+
+  it("keeps detail ids only when every name has one", () => {
+    const aligned = parseTitleDetail(
+      {
+        genres: [
+          { id: 878, name: "Science Fiction" },
+          { id: 12, name: "Adventure" },
+        ],
+      },
+      "movie",
+      1,
+    );
+    expect(aligned.genres).toEqual(["Science Fiction", "Adventure"]);
+    expect(aligned.genreIds).toEqual([878, 12]);
+
+    const unaligned = parseTitleDetail(
+      { genres: [{ id: 878, name: "Science Fiction" }, { name: "Adventure" }] },
+      "movie",
+      1,
+    );
+    // Names still render. An empty id list is a confirmed answer, not silence:
+    // silence would let a merge keep ids from an older list payload and pair
+    // them with these names by position, putting the wrong link on a chip.
+    expect(unaligned.genres).toEqual(["Science Fiction", "Adventure"]);
+    expect(unaligned.genreIds).toEqual([]);
+  });
+
+  it("does not let a stale id list mis-link a chip after a merge", () => {
+    // A cached card from a list: Action, Adventure, Science Fiction.
+    const cached: ShelfTitle = { ...cardPayload, genreIds: [28, 12, 878] };
+    // A detail whose names are ordered differently and carry no ids.
+    const detail = parseTitleDetail(
+      { genres: [{ name: "Science Fiction" }, { name: "Adventure" }] },
+      "movie",
+      cached.tmdbId,
+    );
+
+    const merged = mergeTitlePayload(cached, detail, {
+      tmdbId: cached.tmdbId,
+      mediaType: "movie",
+    });
+
+    expect(merged.genreIds).toEqual([]);
+    expect(titleGenres("movie", merged.genres, merged.genreIds)).toEqual([
+      { name: "Science Fiction", genre: genreBySlug("sci-fi") },
+      { name: "Adventure", genre: genreBySlug("adventure") },
+    ]);
+  });
+
+  it("merges genre ids the same way it merges names", () => {
+    const base: ShelfTitle = {
+      ...cardPayload,
+      genres: ["Science Fiction"],
+      genreIds: [878],
+    };
+    const identity = { tmdbId: 438631, mediaType: "movie" as const };
+
+    expect(mergeTitlePayload(base, { genreIds: [] }, identity).genreIds).toEqual([]);
+    expect(mergeTitlePayload(base, {}, identity).genreIds).toEqual([878]);
+  });
+
+  it("resolves a paired genre into two labelled rails", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = discoverFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ genre: "sci-fi" });
+
+    expect(sections.map((section) => section.id)).toEqual(["genre-films", "genre-series"]);
+    expect(sections.map((section) => section.label)).toEqual([
+      "Popular sci-fi films",
+      "Popular sci-fi & fantasy series",
+    ]);
+    expect(sections.every((section) => section.state === "fresh")).toBe(true);
+
+    const urls = fetchMock.mock.calls.map(([input]) => new URL(input.toString()));
+    const movie = urls.find((url) => url.pathname.endsWith("/discover/movie"));
+    const tv = urls.find((url) => url.pathname.endsWith("/discover/tv"));
+    expect(movie?.searchParams.get("with_genres")).toBe("878");
+    expect(movie?.searchParams.get("sort_by")).toBe("popularity.desc");
+    expect(movie?.searchParams.get("include_adult")).toBe("false");
+    expect(movie?.searchParams.get("region")).toBe("GB");
+    expect(movie?.searchParams.get("primary_release_date.gte")).toBeNull();
+    expect(tv?.searchParams.get("with_genres")).toBe("10765");
+    expect(tv?.searchParams.get("first_air_date.gte")).toBeNull();
+  });
+
+  it("asks for coming soon with the right date field per kind", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = discoverFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ genre: "sci-fi", sort: "upcoming" });
+
+    expect(sections.map((section) => section.label)).toEqual([
+      "Sci-fi films coming soon",
+      "Sci-fi & fantasy series coming soon",
+    ]);
+
+    const urls = fetchMock.mock.calls.map(([input]) => new URL(input.toString()));
+    const movie = urls.find((url) => url.pathname.endsWith("/discover/movie"));
+    const tv = urls.find((url) => url.pathname.endsWith("/discover/tv"));
+    const today = todayIso();
+    expect(movie?.searchParams.get("primary_release_date.gte")).toBe(today);
+    expect(tv?.searchParams.get("first_air_date.gte")).toBe(today);
+  });
+
+  it("narrows to one kind, and has no rail for a missing counterpart", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", discoverFetch());
+
+    const films = await getBrowseSections({ genre: "sci-fi", filter: "films" });
+    expect(films.map((section) => section.id)).toEqual(["genre-films"]);
+
+    const series = await getBrowseSections({ genre: "sci-fi", filter: "series" });
+    expect(series.map((section) => section.id)).toEqual(["genre-series"]);
+
+    // Horror is a film genre; Series must not invent an empty TV rail.
+    const horrorSeries = await getBrowseSections({ genre: "horror", filter: "series" });
+    expect(horrorSeries).toEqual([]);
+  });
+
+  it("caches each (genre, kind, sort) row separately", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = discoverFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getBrowseSections({ genre: "sci-fi" });
+    expect(fetchMock.mock.calls.length).toBe(2);
+
+    await getBrowseSections({ genre: "sci-fi" });
+    expect(fetchMock.mock.calls.length).toBe(2);
+
+    // A different sort is a different row, not a reuse of the popular one.
+    await getBrowseSections({ genre: "sci-fi", sort: "upcoming" });
+    expect(fetchMock.mock.calls.length).toBe(4);
+  });
+
+  it("keeps a saved genre rail when discover fails", async () => {
+    saveTmdbCredential(V3_KEY);
+    const old = new Date(Date.now() - SHELF_TTL_MS - 60_000);
+    writeRowSnapshot(
+      genreRowId("movie", 878, "popular"),
+      [{ ...cardPayload, title: "Saved Sci-Fi" }],
+      old,
+    );
+    writeRowSnapshot(
+      genreRowId("tv", 10765, "popular"),
+      [{ ...cardPayload, mediaType: "tv", tmdbId: 2, title: "Saved Series" }],
+      old,
+    );
+
+    vi.stubGlobal("fetch", discoverFetch(["/discover/movie"]));
+    const sections = await getBrowseSections({ genre: "sci-fi" });
+
+    expect(sections[0]?.state).toBe("stale");
+    expect(sections[0]?.titles.map((title) => title.title)).toEqual(["Saved Sci-Fi"]);
+    expect(sections[1]?.state).toBe("fresh");
+  });
+
+  it("falls back to the fixed rails for an unknown genre", async () => {
+    // No credential: the fixed rows answer "unconfigured" without a request,
+    // which is enough to prove the fallback happened.
+    const sections = await getBrowseSections({ genre: "banana" });
+    expect(sections.map((section) => section.label)).toEqual([
+      "Popular this week",
+      "Films in cinemas soon",
+      "Airing this week",
+    ]);
+  });
+
+  it("builds a discover spec and rejects a malformed genre row", () => {
+    const spec = rowSpecFor(genreRowId("movie", 878, "upcoming"), "2026-11-28");
+    expect(spec.path).toBe("/discover/movie");
+    expect(spec.params).toMatchObject({
+      with_genres: "878",
+      sort_by: "popularity.desc",
+      include_adult: "false",
+      region: "GB",
+      "primary_release_date.gte": "2026-11-28",
+    });
+
+    expect(() => rowSpecFor("genre:movie:x:popular" as RowId)).toThrow(/Unknown metadata row/);
   });
 });
 

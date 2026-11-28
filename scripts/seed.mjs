@@ -49,6 +49,28 @@ export function seed({ dbPath = DB_PATH, migrationsFolder = join(process.cwd(), 
  * This is verify-only: `seed()` above stays a brand-new install, and the
  * capture calls this after it has photographed the empty state.
  */
+
+/**
+ * TMDB genre ids for the fixture titles that have known genres.
+ *
+ * The seed writes cached payloads, so nothing here is parsed: these are the
+ * ids a list response would have carried. `genre_ids` is what the card's genre
+ * line reads; the detail names stay in `genres`.
+ */
+const SHELF_GENRE_IDS = {
+  634649: [28, 12, 878],
+  568124: [16, 10751],
+  438631: [878, 12],
+  527774: [16, 12],
+  791373: [28, 14],
+  624860: [878],
+  475557: [80, 53, 18],
+  259909: [18, 80],
+  85077: [18, 10751],
+  37854: [16, 10759],
+  2190: [16, 35],
+};
+
 export const SHELF_FIXTURES = [
   {
     tmdbId: 634649,
@@ -229,6 +251,7 @@ export const SHELF_FIXTURES = [
   backdropPath: null,
   voteAverage: null,
   ...title,
+  ...(SHELF_GENRE_IDS[title.tmdbId] ? { genreIds: SHELF_GENRE_IDS[title.tmdbId] } : {}),
 }));
 
 /**
@@ -260,7 +283,19 @@ export const TRENDING_TV_FIXTURES = [
   { tmdbId: 249565, title: "The Good Daughter", year: 2026, posterPath: "/qJPvyo9Pxz3MQndd3tKSocLz1Nt.jpg" },
   { tmdbId: 1489, title: "Jimmy Kimmel Live!", year: 2003, posterPath: "/bGB6bEbG4qL22C1SFupkdAxYC9i.jpg" },
   { tmdbId: 303044, title: "Campus Drivers", year: 2026, posterPath: "/kTgV6VLp70QOBpCZqvEuTWAA4Ng.jpg" },
-].map((title) => ({ ...title, mediaType: "tv", overview: "", backdropPath: null, voteAverage: null }));
+].map((title) => ({
+  ...title,
+  mediaType: "tv",
+  overview: "",
+  backdropPath: null,
+  voteAverage: null,
+  ...({
+    85077: { genreIds: [18, 10751] },
+    259909: { genreIds: [18, 80] },
+    37854: { genreIds: [16, 10759] },
+    2190: { genreIds: [16, 35] },
+  }[title.tmdbId] ?? {}),
+}));
 
 /**
  * The two extra browse rows.
@@ -284,14 +319,24 @@ export const FILMS_UPCOMING_FIXTURES = [
   { tmdbId: 1423191, title: "Resident Evil", year: 2026, posterPath: "/gAgWJhUSQWCgtKR8170nMkYlBda.jpg" },
   { tmdbId: 1381071, title: "Godzilla Minus Zero", year: 2026, posterPath: "/hSmIJluOJmTWvJs4d7kHRxjc8s8.jpg" },
   { tmdbId: 1339713, title: "Obsession", year: 2026, posterPath: "/bRwnj8WEKBCvmfeUNOukJPwB43K.jpg" },
-].map((title) => ({ ...title, mediaType: "movie", overview: "", backdropPath: null, voteAverage: null }));
+].map((title) => ({
+  ...title,
+  mediaType: "movie",
+  overview: "",
+  backdropPath: null,
+  voteAverage: null,
+  ...({
+    1368337: { genreIds: [878, 12] },
+    1003596: { genreIds: [878, 28] },
+  }[title.tmdbId] ?? {}),
+}));
 
 export const SERIES_ON_AIR_FIXTURES = [
-  { tmdbId: 84773, title: "The Lord of the Rings: The Rings of Power", year: 2022, posterPath: "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg", seasonCount: 2, genres: ["Fantasy", "Drama"] },
+  { tmdbId: 84773, title: "The Lord of the Rings: The Rings of Power", year: 2022, posterPath: "/bMXWXKM9ydUmMTNvDnYo9QtCBRt.jpg", seasonCount: 2, genres: ["Sci-Fi & Fantasy", "Drama"], genreIds: [10765, 18] },
   { tmdbId: 247718, title: "MobLand", year: 2025, posterPath: "/5Xc7WpWsgflfgEMoBlf9TmWhfbH.jpg" },
   { tmdbId: 456, title: "The Simpsons", year: 1989, posterPath: "/tf0CUEynk6GfmrlHIQKQ5mfFP5P.jpg" },
   { tmdbId: 1416, title: "Grey's Anatomy", year: 2005, posterPath: "/gO8Fo47KV1opiutRDdBS5jclTQB.jpg" },
-  { tmdbId: 213375, title: "VisionQuest", year: 2026, posterPath: "/WGyAyBPncfuu8MZhLY9RtfZPM0.jpg" },
+  { tmdbId: 213375, title: "VisionQuest", year: 2026, posterPath: "/WGyAyBPncfuu8MZhLY9RtfZPM0.jpg", genres: ["Sci-Fi & Fantasy", "Drama"], genreIds: [10765, 18] },
   { tmdbId: 291507, title: "The Body", year: 2026, posterPath: "/195kCuy2RqGaEAZDDpGTx7gBUBZ.jpg" },
   { tmdbId: 279246, title: "The Remarried Empress", year: 2026, posterPath: "/zn3IXZzGavH3qle3o3g1r32eXDy.jpg" },
   { tmdbId: 37678, title: "The Voice", year: 2011, posterPath: "/7ah1WExcMkzbq7sARCTmcC23tBr.jpg" },
@@ -300,6 +345,25 @@ export const SERIES_ON_AIR_FIXTURES = [
   { tmdbId: 22980, title: "Watch What Happens Live with Andy Cohen", year: 2009, posterPath: "/onSD9UXfJwrMXWhq7UY7hGF2S1h.jpg" },
   { tmdbId: 254630, title: "12 12 12", year: 2026, posterPath: "/8q6BvFQuKM1Rud4E9NQDaMGy9EL.jpg" },
 ].map((title) => ({ ...title, mediaType: "tv", overview: "", backdropPath: null, voteAverage: null }));
+
+/**
+ * The four genre rows the capture photographs.
+ *
+ * They reference the same fixture objects as the shelf rows, so a title's
+ * payload keeps the rich detail fields the title-page evidence needs. The row
+ * ids are the literals `src/lib/genres.ts` builds (`genre:<kind>:<id>:<sort>`);
+ * a drift shows up as an empty rail in the capture.
+ */
+const ALL_FIXTURES = [...SHELF_FIXTURES, ...FILMS_UPCOMING_FIXTURES, ...SERIES_ON_AIR_FIXTURES];
+const fixture = (tmdbId) => ALL_FIXTURES.find((title) => title.tmdbId === tmdbId);
+
+export const SCI_FI_POPULAR_FILMS = [438631, 624860, 634649].map(fixture).filter(Boolean);
+export const SCI_FI_POPULAR_SERIES = [84773].map(fixture).filter(Boolean);
+export const SCI_FI_UPCOMING_FILMS = [1368337, 1003596].map(fixture).filter(Boolean);
+// Only VisionQuest is dated forward. Rings of Power is 2022, and putting it on a
+// "coming soon" rail beside its own popular rail would make the screenshot an
+// argument against the copy rather than for it.
+export const SCI_FI_UPCOMING_SERIES = [213375].map(fixture).filter(Boolean);
 
 /**
  * Season payloads, for the season page's evidence.
@@ -554,9 +618,10 @@ export function seedSeasons({ dbPath = DB_PATH, rows = SEASON_FIXTURES, fetchedA
 /**
  * Every browse row, for the `/browse` evidence.
  *
- * The row ids are the literals `src/server/metadata/tmdb.ts` writes in TS (the
- * script cannot import it); a mismatch shows up as an empty row in the capture,
- * which is what the row assertion is for.
+ * The fixed row ids are the literals `src/server/metadata/tmdb.ts` writes in TS
+ * and the genre ids are the ones `src/lib/genres.ts` builds; the script can
+ * import neither, so a mismatch shows up as an empty row in the capture, which
+ * is what the row assertion is for.
  */
 export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
   const counts = {
@@ -580,6 +645,33 @@ export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
     }),
     "films-upcoming": writeRow({ dbPath, rowId: "films-upcoming", titles: FILMS_UPCOMING_FIXTURES, fetchedAt }),
     "series-on-air": writeRow({ dbPath, rowId: "series-on-air", titles: SERIES_ON_AIR_FIXTURES, fetchedAt }),
+    // The genre evidence. These reuse the same fixture objects as the fixed rows,
+    // so no cache payload is degraded; `trending-week` is still written last
+    // because it is the full set the title-page evidence reads.
+    "genre:movie:878:popular": writeRow({
+      dbPath,
+      rowId: "genre:movie:878:popular",
+      titles: SCI_FI_POPULAR_FILMS,
+      fetchedAt,
+    }),
+    "genre:tv:10765:popular": writeRow({
+      dbPath,
+      rowId: "genre:tv:10765:popular",
+      titles: SCI_FI_POPULAR_SERIES,
+      fetchedAt,
+    }),
+    "genre:movie:878:upcoming": writeRow({
+      dbPath,
+      rowId: "genre:movie:878:upcoming",
+      titles: SCI_FI_UPCOMING_FILMS,
+      fetchedAt,
+    }),
+    "genre:tv:10765:upcoming": writeRow({
+      dbPath,
+      rowId: "genre:tv:10765:upcoming",
+      titles: SCI_FI_UPCOMING_SERIES,
+      fetchedAt,
+    }),
     "trending-week": writeRow({ dbPath, rowId: "trending-week", titles: SHELF_FIXTURES, fetchedAt }),
   };
 
