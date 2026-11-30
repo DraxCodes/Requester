@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `ced79bf` + uncommitted changes
+- Commit: `97c6e89` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3110, verify-only secrets
@@ -128,6 +128,14 @@
 - `settings-integrations-900-dark.png` (integrations)
 - `settings-integrations-375-light.png` (integrations)
 - `settings-integrations-900-light.png` (integrations)
+- `vault-unconfigured-375-dark.png` (the vault before an integration exists)
+- `vault-unconfigured-900-dark.png` (the vault before an integration exists)
+- `vault-unconfigured-375-light.png` (the vault before an integration exists)
+- `vault-unconfigured-900-light.png` (the vault before an integration exists)
+- `vault-375-dark.png` (the media vault: counts, genres, on air, popular, Plex-only series, recently added)
+- `vault-900-dark.png` (the media vault: counts, genres, on air, popular, Plex-only series, recently added)
+- `vault-375-light.png` (the media vault: counts, genres, on air, popular, Plex-only series, recently added)
+- `vault-900-light.png` (the media vault: counts, genres, on air, popular, Plex-only series, recently added)
 - `settings-invitations-375-dark.png` (invitations, empty)
 - `settings-invitations-900-dark.png` (invitations, empty)
 - `settings-invitations-375-light.png` (invitations, empty)
@@ -197,6 +205,11 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the empty shelf at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the empty shelf at 900 light | 900 <= 900 |
 | PASS | browse with no credential names the cause once and who can fix it | Find something to watch — cause true, repeats 1, settings true |
+| PASS | the vault before configuration names the missing integration and offers the fix | Media vault: plex true, stats 0, refresh 0 |
+| PASS | no horizontal overflow on the vault before configuration at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the vault before configuration at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the vault before configuration at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the vault before configuration at 900 light | 900 <= 900 |
 | PASS | the verify rows were seeded | 9 rows, 77 titles |
 | PASS | a Plex test of the saved row leaves a past-tense stamp | stamp present |
 | PASS | the Plex block reports the last sync and its title and episode inventory | line present |
@@ -334,8 +347,8 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on integrations at 900 light | 900 <= 900 |
 | PASS | the overview leads with three zero numbers when nothing has been asked | Administration: week 0, ready 0, failed 0 |
 | PASS | the empty overview draws its designed empty chart, not an axis of nothing | No requests in the last 8 weeks.The chart fills in as people ask.Browse titles |
-| PASS | the section nav names all four routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/invitations |
-| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (6 of 6) |
+| PASS | the section nav names all five routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/invitations / /settings/vault |
+| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (7 of 7) |
 | PASS | the overview never says Connected | absent |
 | PASS | no horizontal overflow on the overview at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the overview at 900 dark | 900 <= 900 |
@@ -358,7 +371,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on invitations at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on invitations at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on invitations at 900 light | 900 <= 900 |
-| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (6 of 6 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (7 of 7 migrations) / UpdateUp to date · checked just nowCheck now |
 | PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
 | PASS | a reload inside the freshness window does not check the feed again | 1 then 1 calls |
 | PASS | Check now names a newer release in place | 1 call(s) |
@@ -392,6 +405,21 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the empty list at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the empty list at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the empty list at 900 light | 900 <= 900 |
+| PASS | the vault says Sonarr has not been checked rather than inventing an answer | on-air true, comparison true |
+| PASS | the vault tab strip keeps all five admin routes | /settings / /settings/integrations / /settings/accounts / /settings/invitations / /settings/vault |
+| PASS | Refresh reads Plex and Sonarr, and the answer names both | 5 plex, 2 sonarr |
+| PASS | the vault counts the matched films, series and episodes, and the week's plays | {"films":1,"series":2,"episodes":3,"plays":9} |
+| PASS | the genre breakdown leads with Drama across both kinds, with a real bar | Drama 3 (1 film · 2 series); width:100% |
+| PASS | on air labels its next-episode list and reports the continuing series | 1 series still airing · label true · One Piece · S1E4 The Pirate KingSat 5 Dec |
+| PASS | popular this week names the most-played title and its count | Breaking Bad 4 (4 plays · Series) |
+| PASS | the vault lists the Plex series Sonarr is not tracking, and links it | 1 series is in Plex but not tracked in Sonarr. → Breaking Bad /browse/tv/1396 |
+| PASS | recently added lists the three stamped titles and not the unstamped one | 3 rows |
+| PASS | the vault says where each fact came from | attribution present |
+| PASS | a vault render opens no Plex or Sonarr socket | 0 plex, 0 sonarr |
+| PASS | no horizontal overflow on the media vault at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the media vault at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the media vault at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the media vault at 900 light | 900 <= 900 |
 | PASS | a title nobody has asked for offers the action, and it is the only filled element | Ask for it · 1 filled control(s) · facts above true · tagline below true |
 | PASS | no horizontal overflow on the ask chip at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the ask chip at 900 dark | 900 <= 900 |
@@ -498,7 +526,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | an unknown or malformed episode URL is a 404 | 404 / 404 / 404 / 404 |
 | PASS | a rejected episode URL never reaches TMDB | 0 calls |
 | PASS | an empty season says so instead of rendering an empty list | {"rows":0,"empty":"TMDB lists no episodes for this season yet.","heading":"Specials","poster":null,"fallback":"S0"} |
-| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “5 Dec 2026” |
+| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “7 Dec 2026” |
 | PASS | a season that fails with nothing cached offers a retry | status 200, error shown, retry true |
 | PASS | an episode that fails with nothing cached offers a retry | error true, retry true |
 | PASS | a failed refresh keeps the cached episodes and says they are old | stale true, 8 rows |
@@ -526,10 +554,11 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 55/55 |
-| PASS | every keyboard stop shows a focus ring on the admin overview (`/settings`) | 17/17 |
-| PASS | every keyboard stop shows a focus ring on integrations (`/settings/integrations`) | 26/26 |
-| PASS | every keyboard stop shows a focus ring on accounts page 2 (`/settings/accounts?page=2`) | 16/16 |
-| PASS | every keyboard stop shows a focus ring on invitations (`/settings/invitations`) | 8/8 |
+| PASS | every keyboard stop shows a focus ring on the admin overview (`/settings`) | 18/18 |
+| PASS | every keyboard stop shows a focus ring on integrations (`/settings/integrations`) | 27/27 |
+| PASS | every keyboard stop shows a focus ring on accounts page 2 (`/settings/accounts?page=2`) | 17/17 |
+| PASS | every keyboard stop shows a focus ring on invitations (`/settings/invitations`) | 9/9 |
+| PASS | every keyboard stop shows a focus ring on the vault (`/settings/vault`) | 18/18 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 66/66 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
 | PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 12/12 |
@@ -544,10 +573,10 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the series keyboard pass reaches all six season rows | 6 rows: 1 / 2 / 3 / 4 / 5 / 0 |
 | PASS | the season page's back link is the first content stop, with a ring | a:← The Chosen |
 | PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 66 |
-| PASS | the integrations tab order reaches both integrations | 26 stops, page / form / radarr / sonarr |
-| PASS | the accounts tab order reaches the add form and a role control | 16 stops |
-| PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Test a connection / See all requests / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Raya and the Last Dragon / Zack Snyder's Justice League / Manage accounts / Check now / Back to the shelf |
-| PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Add an account instead |
+| PASS | the integrations tab order reaches both integrations | 27 stops, page / form / radarr / sonarr |
+| PASS | the accounts tab order reaches the add form and a role control | 17 stops |
+| PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Vault / Test a connection / See all requests / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Raya and the Last Dragon / Zack Snyder's Justice League / Manage accounts / Check now / Back to the shelf |
+| PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Vault / Add an account instead |
 | PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it / a:Science Fiction |
 | PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse / Animation / Adventure |
 | PASS | the list's retry is a keyboard stop | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:The Lord of the Rings: The Rings of Powe / a:Encanto / a:Dune / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
