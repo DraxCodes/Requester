@@ -161,6 +161,25 @@ lies.
 100 GB collection ask lands in the admin queue; approving it writes to arr and the row leaves the
 queue; nothing pends when the switch is on and the size is under both thresholds.
 
+**As built so far (2026-11-30).** The capacity probe is in (`f460764`): `readDiskspace` asks each
+arr for `/diskspace`, matches the configured root folder longest-first so a library inside a mount
+reads the mount it lives on, and the Integrations page prints "38.2 GB free of 466 GB" per app. The
+app still never probes a host.
+
+Still to do, in the order the rest of the phase assumes:
+
+1. **Size estimator.** Films: the quality profile's own `maxSize` (MB per minute) × runtime, clamped
+   by the profile's cap. Series: bytes-per-minute from the most recent downloaded episodes of
+   comparable runtime, × the episode count. Both pure functions with tests before they touch a screen.
+2. **Warn at ask time.** `createRequest` returns a warning (estimate, free space, and the lesser
+   profiles with their own estimates) instead of adding, and needs `confirm: true` or an explicit
+   `qualityProfileId` to proceed.
+3. **Approval gate.** `pending`/`declined` in the row, an admin queue on `/requests`, and the absolute
+   cap (default 20 GB) as the trigger that ignores auto-approve.
+4. **Auto-approve configuration.** Per media type, on the admin screen beside the thresholds.
+
+Everything except the estimator is blocked on nothing but time; the numbers above are the design.
+
 **Decisions taken (2026-11-30), so they are not re-litigated:**
 
 1. **Capacity comes from the arrs' `/api/v3/diskspace`** on the configured root folder, and nothing
