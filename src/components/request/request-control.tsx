@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { integrationLabel } from "@/lib/integration";
 import { availabilitySourcesLine } from "@/lib/library";
 import {
   failureSentence,
@@ -59,9 +60,12 @@ export function RequestControl({
 }: Props) {
   const [state, setState] = useState<RequestStateView>(initial);
   const [busy, setBusy] = useState(false);
+  // Two steps, no modal: the person who taps Cancel has to read what it does
+  // once, in place, and can back out without touching anything else.
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
 
-  async function send(intent: "request" | "refresh" | "probe"): Promise<RequestStateView | null> {
+  async function send(intent: "request" | "refresh" | "probe" | "cancel"): Promise<RequestStateView | null> {
     try {
       const response = await fetch("/api/request", {
         method: "POST",
@@ -128,15 +132,31 @@ export function RequestControl({
   const blockedSentence = state.blocked ? failureSentence(state.blocked, type, { isAdmin }) : null;
   const failureText = state.failure ? failureSentence(state.failure, type, { isAdmin }) : null;
 
+  async function cancel() {
+    if (busy) return;
+    setBusy(true);
+    const next = await send("cancel");
+    if (next) setState(next);
+    setConfirmingCancel(false);
+    setBusy(false);
+  }
+
   // Ask, retry, or nothing left to do.
   const retry = state.status === "failed" || (state.status === "none" && state.failure !== null);
-  const interactive = !state.blocked && (state.status === "none" || retry);
+  // A withdrawal is undoable: the chip goes back to offering the ask.
+  const withdrawn = state.status === "cancelled";
+  const interactive = !state.blocked && (state.status === "none" || retry || withdrawn);
+  // Only a request this app made, still in flight, can be taken back here.
+  const canCancel = !state.blocked && (state.status === "requested" || state.status === "downloading");
 
   // The chip only shows a word arr proved. `failed` reads as still-requested —
   // the sentence below carries the failure — so the box never claims either a
   // success nobody confirmed or a non-state the server never sent.
   const chipStatus: RequestWord =
-    state.status === "ready" || state.status === "downloading" || state.status === "inArr"
+    state.status === "ready" ||
+    state.status === "downloading" ||
+    state.status === "inArr" ||
+    state.status === "cancelled"
       ? state.status
       : "requested";
 
@@ -144,7 +164,11 @@ export function RequestControl({
     <div className={className} data-request-control="">
       {interactive ? (
         <RequestButton onClick={ask} busy={busy}>
-          {busy ? REQUEST_BUSY_LABEL : requestLabel(retry && state.status === "none" ? "failed" : state.status)}
+          {busy
+            ? REQUEST_BUSY_LABEL
+            : withdrawn
+              ? "Ask for it again"
+              : requestLabel(retry && state.status === "none" ? "failed" : state.status)}
         </RequestButton>
       ) : state.blocked ? (
         <p className="text-sm text-muted">Requests aren’t set up yet.</p>
@@ -158,6 +182,39 @@ export function RequestControl({
           innerRef={statusRef}
         />
       )}
+
+      {canCancel ? (
+        confirmingCancel ? (
+          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <span className="text-muted">
+              Stop tracking it in {integrationLabel(type)}? Anything already downloaded stays on disk.
+            </span>
+            <button
+              type="button"
+              onClick={cancel}
+              disabled={busy}
+              className="rounded font-medium text-danger underline underline-offset-4 hover:no-underline disabled:opacity-70"
+            >
+              Yes, cancel it
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingCancel(false)}
+              className="rounded text-muted underline underline-offset-4 hover:text-foreground"
+            >
+              Keep it
+            </button>
+          </p>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmingCancel(true)}
+            className="mt-2 rounded text-xs text-muted underline underline-offset-4 hover:text-foreground"
+          >
+            Cancel request
+          </button>
+        )
+      ) : null}
 
       {/* One sentence, in one place: the copy module writes it, both surfaces read it. */}
       {blockedSentence ? (

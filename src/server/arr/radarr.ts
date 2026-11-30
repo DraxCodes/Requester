@@ -134,6 +134,20 @@ export async function readMovie(arrId: number, deps: ArrDeps = {}): Promise<
   return { ok: true, snapshot: { inLibrary: true, hasFile: booleanField(record, "hasFile") } };
 }
 
+/**
+ * Take this film back out of Radarr.
+ *
+ * No `deleteFiles=true`: removing the record is a decision about what to fetch,
+ * and deleting bytes is a different, irreversible one. A partial download is
+ * arr's to clean up; a finished file stays until somebody says otherwise.
+ */
+export async function deleteMovie(arrId: number, deps: ArrDeps = {}): Promise<{ ok: true } | { ok: false; failure: ArrFailure }> {
+  const reply = await arrRequest<unknown>("radarr", `/movie/${arrId}`, { method: "DELETE" }, deps);
+  // Already gone is the outcome the caller wanted.
+  if (!reply.ok && reply.failure === "notfound") return { ok: true };
+  return reply.ok ? { ok: true } : { ok: false, failure: reply.failure };
+}
+
 /** One queue row for this movie? Progress lives here and nowhere else. */
 export async function movieQueued(arrId: number, deps: ArrDeps = {}): Promise<{ ok: true; queued: boolean; progress: DownloadProgress | null } | { ok: false; failure: ArrFailure }> {
   const reply = await arrRequest<unknown>(

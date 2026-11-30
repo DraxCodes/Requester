@@ -12,6 +12,7 @@ import {
   lookupTitle,
   probeTitle,
   readTitleStatus,
+  removeTitle,
   resolveDefaults,
   setupBlock,
   STATUS_TTL_MS,
@@ -173,6 +174,38 @@ export async function refreshRequest(
   // Progress rides on this answer and on nothing else: it is true for as long as
   // the queue row is, and a failed read has nothing honest to say about it.
   return stateFor(readRequest(mediaType, tmdbId), null, [], result.ok ? result.progress : null);
+}
+
+/**
+ * Undo a tap.
+ *
+ * The row is kept and marked `cancelled` rather than deleted: the household
+ * history is the point of the list, and a row that vanished would look like the
+ * request never happened. arr is asked to forget the title, but the files are
+ * left where they are — deleting bytes is a different decision from withdrawing
+ * a request, and this button only makes the second one.
+ *
+ * A failed removal changes nothing: the row keeps the word arr last proved and
+ * goes stale, which is the same honest shape a failed refresh produces.
+ */
+export async function cancelRequest(
+  { mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number },
+  deps: ArrDeps = {},
+): Promise<RequestState> {
+  const row = readRequest(mediaType, tmdbId);
+  if (!row) return stateFor(null, setupBlock(mediaType));
+
+  const now = deps.now?.() ?? Date.now();
+  if (row.arrId !== null) {
+    const removed = await removeTitle({ mediaType, arrId: row.arrId }, deps);
+    if (!removed.ok) {
+      recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: removed.failure });
+      return stateFor(readRequest(mediaType, tmdbId), null);
+    }
+  }
+
+  recordStatus({ id: row.id, status: "cancelled", checkedAt: new Date(now), stale: false, lastError: null });
+  return stateFor(readRequest(mediaType, tmdbId), null);
 }
 
 /**

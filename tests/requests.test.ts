@@ -3,7 +3,7 @@ import { getDb } from "@/server/db";
 import { integration, mediaCache, request, user } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
 import { saveStoredDefaults } from "@/server/arr";
-import { createRequest, getRequestState, listRequests, probeRequest, refreshRequest } from "@/server/requests";
+import { cancelRequest, createRequest, getRequestState, listRequests, probeRequest, refreshRequest } from "@/server/requests";
 import { STATUS_TTL_MS } from "@/server/arr";
 
 /**
@@ -632,5 +632,70 @@ describe("the proactive probe", () => {
 
     expect(probe.status).toBe("requested");
     expect(getDb().select().from(request).get()?.origin).toBe("asked");
+  });
+});
+
+describe("cancel", () => {
+  const asked = () =>
+    stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 44 } }),
+    });
+
+  it("takes the film back out of Radarr and keeps the row", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 202, body: {} }) });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+
+    expect(state.status).toBe("cancelled");
+    expect(removal.calls).toContain("DELETE /api/v3/movie/44");
+    expect(getDb().select().from(request).get()?.status).toBe("cancelled");
+  });
+
+  it("reads an already-removed title as removed", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 404, body: {} }) });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+
+    expect(state.status).toBe("cancelled");
+  });
+
+  it("keeps the word arr proved when the removal fails", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 500, body: {} }) });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+
+    expect(state.status).toBe("requested");
+    expect(state.stale).toBe(true);
+    expect(getDb().select().from(request).get()?.status).toBe("requested");
+  });
+
+  it("is harmless for a title nobody asked for", async () => {
+    configureRadarr();
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: unreachable });
+    expect(state.status).toBe("none");
+    expect(getDb().select().from(request).all()).toHaveLength(0);
+  });
+
+  it("can be asked for again once withdrawn", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 202, body: {} }) });
+    await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+
+    const again = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+    expect(again.status).toBe("requested");
   });
 });

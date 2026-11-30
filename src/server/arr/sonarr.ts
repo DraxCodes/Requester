@@ -162,6 +162,13 @@ export async function readSeries(arrId: number, deps: ArrDeps = {}): Promise<
   return { ok: true, snapshot: { inLibrary: true, hasFile: complete } };
 }
 
+/** Take this series back out of Sonarr. Files are left alone, as with films. */
+export async function deleteSeries(arrId: number, deps: ArrDeps = {}): Promise<{ ok: true } | { ok: false; failure: ArrFailure }> {
+  const reply = await arrRequest<unknown>("sonarr", `/series/${arrId}`, { method: "DELETE" }, deps);
+  if (!reply.ok && reply.failure === "notfound") return { ok: true };
+  return reply.ok ? { ok: true } : { ok: false, failure: reply.failure };
+}
+
 export async function seriesQueued(
   arrId: number,
   deps: ArrDeps = {},

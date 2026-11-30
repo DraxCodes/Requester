@@ -4,8 +4,8 @@ import { integrationFor } from "@/lib/request-copy";
 import type { ArrDeps, ArrFailure } from "./client";
 import type { ArrDefaults } from "./defaults";
 import { resolveDefaults, listChoices, saveStoredDefaults, storedDefaults } from "./defaults";
-import { addMovie, lookupMovie, movieQueued, probeMovie, readMovie, type AddResult, type LookupResult, type ProbeResult } from "./radarr";
-import { addSeries, lookupSeries, probeSeries, readSeries, seriesQueued } from "./sonarr";
+import { addMovie, deleteMovie, lookupMovie, movieQueued, probeMovie, readMovie, type AddResult, type LookupResult, type ProbeResult } from "./radarr";
+import { addSeries, deleteSeries, lookupSeries, probeSeries, readSeries, seriesQueued } from "./sonarr";
 import { deriveStatus, STATUS_TTL_MS } from "./status";
 import type { DownloadProgress } from "./progress";
 
@@ -92,6 +92,14 @@ export async function readTitleStatus(
 }
 
 /** Which app answers for a media type, as a value the copy module already knows. */
+/** Undo an add. The app names the media type; the seam knows which app that is. */
+export function removeTitle(
+  { mediaType, arrId }: { mediaType: MediaType; arrId: number },
+  deps: ArrDeps = {},
+): Promise<{ ok: true } | { ok: false; failure: ArrFailure }> {
+  return mediaType === "tv" ? deleteSeries(arrId, deps) : deleteMovie(arrId, deps);
+}
+
 export function arrTypeFor(mediaType: MediaType) {
   return integrationFor(mediaType);
 }

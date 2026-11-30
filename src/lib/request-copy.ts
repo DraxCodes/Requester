@@ -15,7 +15,7 @@ import type { LibrarySource } from "@/lib/library";
  * exception, because it is the arr's own name for the thing a person copies.
  */
 
-export type RequestStatus = "requested" | "downloading" | "ready" | "failed";
+export type RequestStatus = "requested" | "downloading" | "ready" | "failed" | "cancelled";
 
 /**
  * A word the chip can show. `inArr` is not an arr status: it is the view's
@@ -48,6 +48,8 @@ export function requestLabel(status: RequestWord | "none", type?: IntegrationTyp
       return type ? `Already in ${integrationLabel(type)}` : "Already in your library";
     case "failed":
       return "Try again";
+    case "cancelled":
+      return "Cancelled";
   }
 }
 
@@ -170,6 +172,9 @@ export function statusRank(status: RequestWord | "none"): number {
     case "none":
       return 0;
     case "failed":
+      return 0;
+    case "cancelled":
+      // The same rung as nothing at all: a cancelled request asks to be made again.
       return 0;
     case "requested":
       return 1;

@@ -26,6 +26,7 @@ function toneFor(status: RequestWord | "none"): Tone {
     case "failed":
       return "danger";
     case "none":
+    case "cancelled":
       return "muted";
   }
 }

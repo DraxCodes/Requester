@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/server/auth/session";
 import type { MediaType } from "@/server/metadata";
-import { createRequest, hasSeenTitle, probeRequest, refreshRequest, toView } from "@/server/requests";
+import { cancelRequest, createRequest, hasSeenTitle, probeRequest, refreshRequest, toView } from "@/server/requests";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,7 @@ type Body = {
   mediaType: MediaType;
   tmdbId: number;
   tvdbId?: number | null;
-  intent: "request" | "refresh" | "probe";
+  intent: "request" | "refresh" | "probe" | "cancel";
 };
 
 const MEDIA_TYPES: Record<MediaType, true> = { movie: true, tv: true };
@@ -39,7 +39,7 @@ function parseBody(raw: unknown): Body | null {
   if (typeof tmdbId !== "number" || !Number.isInteger(tmdbId) || tmdbId <= 0 || tmdbId > 99_999_999) return null;
 
   const intent = value.intent;
-  if (intent !== "request" && intent !== "refresh" && intent !== "probe") return null;
+  if (intent !== "request" && intent !== "refresh" && intent !== "probe" && intent !== "cancel") return null;
 
   const tvdbId = value.tvdbId;
   const cleanTvdbId =
@@ -74,6 +74,10 @@ export async function POST(request: Request) {
 
   if (body.intent === "probe") {
     return NextResponse.json(toView(await probeRequest(body)), { status: 200 });
+  }
+
+  if (body.intent === "cancel") {
+    return NextResponse.json(toView(await cancelRequest(body)), { status: 200 });
   }
 
   const state = await createRequest(body, current);

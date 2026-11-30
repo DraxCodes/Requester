@@ -25,7 +25,7 @@ export const request = sqliteTable(
      * the library. Null means no arr has confirmed anything.
      */
     arrId: integer("arr_id"),
-    status: text("status", { enum: ["requested", "downloading", "ready", "failed"] })
+    status: text("status", { enum: ["requested", "downloading", "ready", "failed", "cancelled"] })
       .notNull()
       .default("requested"),
     /**

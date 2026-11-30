@@ -133,7 +133,7 @@ describe("readOverview", () => {
 
     expect(overview.total).toBe(7);
     expect(overview.thisWeek).toBe(4);
-    expect(overview.statuses).toEqual({ requested: 3, downloading: 1, ready: 2, failed: 1 });
+    expect(overview.statuses).toEqual({ requested: 3, downloading: 1, ready: 2, failed: 1, cancelled: 0 });
     expect(overview.weeks).toHaveLength(8);
     expect(overview.weeks[0]?.start).toBe(windowStart);
     expect(overview.weeks[7]?.start).toBe(weekStart);
@@ -176,7 +176,7 @@ describe("readOverview", () => {
 
     // The shape of the aggregate is the whole contract: adding a second person
     // changes counts, it cannot produce a per-person series or total.
-    expect(overview.statuses).toEqual({ requested: 3, downloading: 0, ready: 0, failed: 0 });
+    expect(overview.statuses).toEqual({ requested: 3, downloading: 0, ready: 0, failed: 0, cancelled: 0 });
     expect(overview.weeks[7]).toEqual({ start: startOfUtcWeek(NOW), movie: 3, tv: 0 });
     expect(Object.keys(overview).sort()).toEqual([
       "accounts",
@@ -194,7 +194,7 @@ describe("readOverview", () => {
 
     expect(overview.total).toBe(0);
     expect(overview.thisWeek).toBe(0);
-    expect(overview.statuses).toEqual({ requested: 0, downloading: 0, ready: 0, failed: 0 });
+    expect(overview.statuses).toEqual({ requested: 0, downloading: 0, ready: 0, failed: 0, cancelled: 0 });
     expect(overview.weeks).toHaveLength(8);
     expect(overview.weeks.every((week) => week.movie === 0 && week.tv === 0)).toBe(true);
     expect(overview.accounts).toEqual({ total: 1, admins: 1, banned: 0 });
