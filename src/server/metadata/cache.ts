@@ -234,6 +234,12 @@ export function mergeTitlePayload(
     ...(base?.cast !== undefined || defined.cast !== undefined
       ? { cast: defined.cast ?? base?.cast }
       : {}),
+    ...(base?.director !== undefined || defined.director !== undefined
+      ? { director: defined.director ?? base?.director }
+      : {}),
+    ...(base?.creators !== undefined || defined.creators !== undefined
+      ? { creators: defined.creators ?? base?.creators }
+      : {}),
     ...(base?.seasons !== undefined || defined.seasons !== undefined
       ? { seasons: defined.seasons ?? base?.seasons }
       : {}),

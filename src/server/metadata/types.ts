@@ -9,6 +9,11 @@ import type { GenreRowId } from "@/lib/genres";
 export type MediaType = "movie" | "tv";
 
 export type CastMember = {
+  /**
+   * TMDB person id. Optional because a cast list cached before this field
+   * existed has no key at all; it is what makes "More with …" possible.
+   */
+  id?: number;
   name: string;
   character: string | null;
   /**
@@ -16,6 +21,12 @@ export type CastMember = {
    * a cast list cached before this field existed has no key at all.
    */
   profilePath?: string | null;
+};
+
+/** A person the title page can follow: the lead actor, director or creator. */
+export type PersonRef = {
+  id: number;
+  name: string;
 };
 
 /**
@@ -120,6 +131,18 @@ export type ShelfTitle = {
    */
   genreIds?: number[];
   cast?: CastMember[];
+  /**
+   * Films only: the first billing-order director, when the detail payload has
+   * a `credits.crew`. `null` is a confirmed "no director", `undefined` means
+   * the payload predates this field.
+   */
+  director?: PersonRef | null;
+  /**
+   * Series only: TMDB `created_by`, in billing order. A series has one stable
+   * creator where it has many episode directors, so this is the person the
+   * "More from …" rail follows.
+   */
+  creators?: PersonRef[];
   /** Up to three playable YouTube videos, best first. Empty means none. */
   trailers?: Trailer[];
   /**
@@ -153,7 +176,18 @@ export type FixedRowId =
  * fixed id per genre × kind × sort, so the catalogue can grow without growing
  * `ROW_SPECS`; the row id is still a plain `shelf` string.
  */
-export type RowId = FixedRowId | GenreRowId;
+export type SimilarRowId = `similar:${MediaType}:${number}`;
+
+/**
+ * A person's combined credits, cached once per person **and lens**.
+ *
+ * `cast` is what a person acted in; `crew` is filtered to directing/creating
+ * credits. Two ids rather than one row because the two rails filter one payload
+ * differently, and a row snapshot stores only the titles it showed.
+ */
+export type PersonRowId = `person:${number}:${"cast" | "crew"}`;
+
+export type RowId = FixedRowId | GenreRowId | SimilarRowId | PersonRowId;
 
 /**
  * A rail on the page, not a cache row.
@@ -167,6 +201,22 @@ export type SectionId = "popular" | "cinemas" | "airing" | "genre-films" | "genr
 
 export type BrowseSection = {
   id: SectionId;
+  label: string;
+  titles: ShelfTitle[];
+  state: ShelfState;
+};
+
+/**
+ * One discovery rail on a title page.
+ *
+ * A title rail is not a browse section: its row id carries the title or person
+ * it was built from, and its label names that person. The shape is the same so
+ * both can render through `PosterRail`.
+ */
+export type TitleRailId = "similar" | "filmography" | "creator";
+
+export type TitleRail = {
+  id: TitleRailId;
   label: string;
   titles: ShelfTitle[];
   state: ShelfState;

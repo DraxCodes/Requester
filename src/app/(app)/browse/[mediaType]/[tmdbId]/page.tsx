@@ -11,10 +11,12 @@ import { RequestControl } from "@/components/request/request-control";
 import { AvailabilityTag } from "@/components/poster/availability-tag";
 import { CastRail } from "@/components/title/cast-rail";
 import { SeasonList } from "@/components/title/season-list";
+import { TitleRails } from "@/components/title/title-rails";
 import { TrailerSection } from "@/components/title/trailer-section";
+import { arrPresenceForTitles } from "@/server/arr";
 import { getSessionUser } from "@/server/auth/session";
-import { getTitleDetail, type MediaType, type ShelfTitle } from "@/server/metadata";
-import { seasonOwnership } from "@/server/library";
+import { getTitleDetail, getTitleRails, type MediaType, type ShelfTitle } from "@/server/metadata";
+import { availabilityForTitles, seasonOwnership } from "@/server/library";
 import { getRequestState, toView } from "@/server/requests";
 
 export const dynamic = "force-dynamic";
@@ -145,6 +147,13 @@ export default async function TitlePage({
   // One read for the whole season grid, and only when there is a grid to draw.
   // Null means the show has no episode index, so a card claims nothing.
   const seasonCounts = mediaType === "tv" && seasons.length > 0 ? seasonOwnership(tmdbId) : null;
+  // Discovery comes after the page's own facts, seasons and trailer: what the
+  // title is first, what to watch next second. The rails resolve from their own
+  // cached rows, and the two tags are one SQLite read each over the drawn cards.
+  const rails = await getTitleRails(title);
+  const drawn = rails.flatMap((rail) => rail.titles);
+  const availability = availabilityForTitles(drawn);
+  const arrPresence = arrPresenceForTitles(drawn);
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
@@ -248,11 +257,13 @@ export default async function TitlePage({
           it" from the same scroll position the article leaves you at, the
           season rows answer "what is in it" without competing with the chip,
           and the player is a deliberate next step rather than something that
-          competes with the poster. Each block is absent when the payload has
+          competes with the poster. Discovery rails come last, once the page has
+          answered what this title is. Each block is absent when the payload has
           nothing to show. */}
       <CastRail cast={cast} />
       <SeasonList tmdbId={tmdbId} seasons={seasons} ownership={seasonCounts} />
       <TrailerSection trailers={trailers} />
+      <TitleRails rails={rails} availability={availability} arrPresence={arrPresence} />
 
       {state === "stale" ? (
         <p className="mt-10 text-sm text-muted">

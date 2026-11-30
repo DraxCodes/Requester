@@ -4,10 +4,13 @@ import type {
   CastMember,
   Episode,
   MediaType,
+  PersonRef,
+  PersonRowId,
   RowId,
   Season,
   SeasonDetail,
   ShelfTitle,
+  SimilarRowId,
   TmdbCredential,
   Trailer,
 } from "./types";
@@ -78,6 +81,27 @@ function asNumber(value: unknown): number | null {
 
 function asPath(value: unknown): string | null {
   return typeof value === "string" && value.startsWith("/") ? value : null;
+}
+
+/** A person id is TMDB's integer, and a title page cannot follow a name alone. */
+function asPersonId(value: unknown): number | null {
+  const id = asNumber(value);
+  return id !== null && Number.isInteger(id) && id > 0 ? id : null;
+}
+
+function toPersonRef(raw: unknown): PersonRef | null {
+  if (!raw || typeof raw !== "object") return null;
+  const person = raw as Record<string, unknown>;
+  const id = asPersonId(person.id);
+  const name = asString(person.name);
+  return id !== null && name ? { id, name } : null;
+}
+
+function toPersonRefs(raw: unknown): PersonRef[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .map(toPersonRef)
+    .filter((person): person is PersonRef => person !== null);
 }
 
 /**
@@ -208,6 +232,11 @@ export type RowSpec = {
   mediaType: MediaType | null;
   params: Record<string, string>;
   limit: number;
+  /**
+   * Person credits answer `cast`/`crew` arrays instead of `results`. `crew`
+   * keeps only directing and creating credits, which is the "More from …" lens.
+   */
+  select?: "cast" | "crew";
 };
 
 /**
@@ -309,12 +338,67 @@ function genreRowSpec(id: RowId, today: string): RowSpec | null {
   };
 }
 
+/** The title page's "More like this" row: TMDB's own similar list. */
+const SIMILAR_ROW_PATTERN = /^similar:(movie|tv):(\d+)$/;
+/** A person's combined credits, narrowed by the lens the rail asks for. */
+const PERSON_ROW_PATTERN = /^person:(\d+):(cast|crew)$/;
+
+export function similarRowId(mediaType: MediaType, tmdbId: number): SimilarRowId {
+  return `similar:${mediaType}:${tmdbId}`;
+}
+
+export function personRowId(personId: number, lens: "cast" | "crew"): PersonRowId {
+  return `person:${personId}:${lens}`;
+}
+
+function similarRowSpec(id: RowId): RowSpec | null {
+  const match = SIMILAR_ROW_PATTERN.exec(id);
+  if (!match) return null;
+
+  const mediaType = match[1] as MediaType;
+  const tmdbId = Number(match[2]);
+  if (!Number.isInteger(tmdbId) || tmdbId <= 0) return null;
+
+  return {
+    id,
+    path: `/${mediaType}/${tmdbId}/similar`,
+    mediaType,
+    params: {},
+    limit: BROWSE_LIMIT,
+  };
+}
+
+/**
+ * One person's combined credits.
+ *
+ * `/combined_credits` answers films and series in one call, and every entry
+ * carries its own `media_type`, so unlike a list endpoint there is no fallback
+ * type to supply. Cast is the acting lens; crew is filtered when it is read.
+ */
+function personRowSpec(id: RowId): RowSpec | null {
+  const match = PERSON_ROW_PATTERN.exec(id);
+  if (!match) return null;
+
+  const personId = Number(match[1]);
+  if (!Number.isInteger(personId) || personId <= 0) return null;
+  const select = match[2] as "cast" | "crew";
+
+  return {
+    id,
+    path: `/person/${personId}/combined_credits`,
+    mediaType: null,
+    params: {},
+    limit: BROWSE_LIMIT,
+    select,
+  };
+}
+
 /**
  * The row's endpoint, fixed or parameterised.
  *
- * Only internal code builds a genre row id, but the parse still validates it:
- * a malformed id must be a loud bug, not an `/discover` call with a garbage
- * `with_genres`.
+ * Only internal code builds a genre or title rail id, but the parse still
+ * validates it: a malformed id must be a loud bug, not an `/discover` call with
+ * garbage parameters.
  */
 export function rowSpecFor(id: RowId, today: string = todayIso()): RowSpec {
   const fixed = ROW_SPECS.find((candidate) => candidate.id === id);
@@ -323,20 +407,73 @@ export function rowSpecFor(id: RowId, today: string = todayIso()): RowSpec {
   const genre = genreRowSpec(id, today);
   if (genre) return genre;
 
+  const similar = similarRowSpec(id);
+  if (similar) return similar;
+
+  const person = personRowSpec(id);
+  if (person) return person;
+
   throw new Error(`Unknown metadata row: ${id}`);
 }
 
+/**
+ * The two crew jobs a "More from …" rail follows.
+ *
+ * A film's director and a series' creator are the stable, title-level credits;
+ * an episode director is not. TMDB reports a creator in a person's crew
+ * credits as `Creator` (or `Director` when they also directed), so both are
+ * accepted and the rest of the crew is dropped.
+ */
+const DIRECTING_JOBS = new Set(["Director", "Creator"]);
+
+function isDirectingCredit(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const job = (value as Record<string, unknown>).job;
+  return typeof job === "string" && DIRECTING_JOBS.has(job);
+}
+
+/** Popularity first, so a long filmography leads with the titles people know. */
+function byPopularity(a: unknown, b: unknown): number {
+  const left = a && typeof a === "object" ? asNumber((a as Record<string, unknown>).popularity) ?? 0 : 0;
+  const right = b && typeof b === "object" ? asNumber((b as Record<string, unknown>).popularity) ?? 0 : 0;
+  return right - left;
+}
+
+/**
+ * One list endpoint's titles, or a person's credits narrowed to one lens.
+ *
+ * A person can be credited twice on the same title (two roles, or an acting and
+ * a directing credit), and the combined endpoint sometimes lists the same title
+ * twice. The rail is a set of posters, so the first occurrence wins instead of
+ * drawing the same card twice.
+ */
 async function fetchList(
   credential: TmdbCredential,
   spec: RowSpec,
   fetchImpl: typeof fetch,
 ): Promise<ShelfTitle[]> {
-  const body = await requestJson<{ results?: unknown }>(spec.path, spec.params, credential, fetchImpl);
-  const results = Array.isArray(body.results) ? body.results : [];
-  return results
-    .map((item) => toTitle(item, spec.mediaType))
-    .filter((title): title is ShelfTitle => title !== null)
-    .slice(0, spec.limit);
+  const body = await requestJson<Record<string, unknown>>(spec.path, spec.params, credential, fetchImpl);
+  const raw = spec.select
+    ? Array.isArray(body[spec.select])
+      ? [...(body[spec.select] as unknown[])].sort(byPopularity)
+      : []
+    : Array.isArray(body.results)
+      ? (body.results as unknown[])
+      : [];
+  const entries = spec.select === "crew" ? raw.filter(isDirectingCredit) : raw;
+
+  const seen = new Set<string>();
+  const titles: ShelfTitle[] = [];
+  for (const entry of entries) {
+    const title = toTitle(entry, spec.mediaType);
+    if (!title) continue;
+    const key = `${title.mediaType}:${title.tmdbId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    titles.push(title);
+    if (titles.length === spec.limit) break;
+  }
+  return titles;
 }
 
 export function fetchTrending(
@@ -564,6 +701,19 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
   const date = asString(item.release_date) ?? asString(item.first_air_date);
   const credits = item.credits && typeof item.credits === "object" ? (item.credits as Record<string, unknown>) : null;
   const cast = credits && Array.isArray(credits.cast) ? credits.cast : null;
+  const crew = credits && Array.isArray(credits.crew) ? credits.crew : null;
+  // Billing order: the first director TMDB names is the one the rail follows.
+  // A film can have co-directors; one heading with one name is still true, and
+  // their joint credits appear on the same person row.
+  const director = crew
+    ? crew
+        .filter(isDirectingCredit)
+        .map(toPersonRef)
+        .find((person): person is PersonRef => person !== null) ?? null
+    : null;
+  // `created_by` rides every `/tv/{id}` payload, like `seasons`. A payload
+  // cached before this was read has no key, which is why the field is optional.
+  const creators = toPersonRefs(item.created_by);
   const detailGenres = toDetailGenres(item.genres);
   // `external_ids` rides the same response, so a Sonarr lookup can be matched on
   // TVDB id instead of trusting the first result. It is absent on payloads
@@ -598,7 +748,9 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
             const record = member as Record<string, unknown>;
             const name = asString(record.name);
             if (!name) return null;
+            const id = asPersonId(record.id);
             return {
+              ...(id !== null ? { id } : {}),
               name,
               character: asString(record.character),
               profilePath: asPath(record.profile_path),
@@ -607,6 +759,10 @@ export function parseTitleDetail(raw: unknown, mediaType: MediaType, tmdbId: num
           .filter((member): member is CastMember => member !== null)
           .slice(0, 6)
       : undefined,
+    // `undefined` keeps an older cached value; `null` is a payload that had a
+    // credits block and named no director, which is a confirmed answer.
+    ...(mediaType === "movie" && crew ? { director } : {}),
+    ...(mediaType === "tv" && creators !== undefined ? { creators } : {}),
     trailers: toTrailers(item.videos),
     ...(external ? { externalIds: { tvdbId } } : {}),
   });

@@ -5,11 +5,14 @@ import {
   getBrowseSections,
   getSeason,
   getTitleDetail,
+  getTitleRails,
   needsSynopsisRecheck,
   clearSynopsisRechecks,
   SYNOPSIS_RECHECK_MS,
+  personRowId,
   searchTitles,
   sectionsOutlook,
+  similarRowId,
   fetchRow,
   rowSpecFor,
   type RowId,
@@ -894,6 +897,233 @@ describe("the detail parser", () => {
     const error = new TmdbRequestError(404);
     expect(error.status).toBe(404);
     expect(error.name).toBe("TmdbRequestError");
+  });
+});
+
+/**
+ * The title page's three discovery rails.
+ *
+ * Each is an ordinary cached row. The claims worth testing are which id a rail
+ * builds, what a person's combined credits become under each lens, and that the
+ * page you are already on never appears in its own recommendation list.
+ */
+describe("title rails", () => {
+  const creditBody = {
+    cast: [
+      {
+        id: 634649,
+        media_type: "movie",
+        title: "Spider-Man: No Way Home",
+        release_date: "2021-12-15",
+        poster_path: "/spider.jpg",
+        popularity: 90,
+      },
+      {
+        id: 284053,
+        media_type: "movie",
+        title: "Thor: Ragnarok",
+        release_date: "2017-11-03",
+        poster_path: "/thor.jpg",
+        popularity: 30,
+      },
+      // The same title twice, as a double role can be: one card, not two.
+      {
+        id: 284053,
+        media_type: "movie",
+        title: "Thor: Ragnarok",
+        release_date: "2017-11-03",
+        poster_path: "/thor.jpg",
+        popularity: 29,
+      },
+    ],
+    crew: [
+      {
+        id: 634649,
+        media_type: "movie",
+        title: "Spider-Man: No Way Home",
+        release_date: "2021-12-15",
+        poster_path: "/spider.jpg",
+        job: "Director",
+        popularity: 90,
+      },
+      {
+        id: 566525,
+        media_type: "movie",
+        title: "Shang-Chi and the Legend of the Ten Rings",
+        release_date: "2021-09-01",
+        poster_path: "/shang.jpg",
+        job: "Director",
+        popularity: 40,
+      },
+      {
+        id: 998877,
+        media_type: "movie",
+        title: "Produced By",
+        release_date: "2020-01-01",
+        poster_path: "/producer.jpg",
+        job: "Producer",
+        popularity: 99,
+      },
+    ],
+  };
+
+  it("builds a similar row and a person row from the page's title", () => {
+    expect(rowSpecFor(similarRowId("movie", 634649))).toMatchObject({
+      path: "/movie/634649/similar",
+      mediaType: "movie",
+      limit: 12,
+    });
+    expect(rowSpecFor(personRowId(1136406, "cast"))).toMatchObject({
+      path: "/person/1136406/combined_credits",
+      select: "cast",
+    });
+    expect(() => rowSpecFor("person:0:cast" as RowId)).toThrow(/Unknown metadata row/);
+  });
+
+  it("keeps cast credits in popularity order and drops a duplicate title", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(creditBody));
+
+    const titles = await fetchRow(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      personRowId(1136406, "cast"),
+      fetchMock,
+    );
+
+    expect(titles.map((title) => title.title)).toEqual([
+      "Spider-Man: No Way Home",
+      "Thor: Ragnarok",
+    ]);
+  });
+
+  it("keeps directing and creating crew, and nothing else", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(creditBody));
+
+    const titles = await fetchRow(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      personRowId(1168051, "crew"),
+      fetchMock,
+    );
+
+    // The Producer entry is filtered before it reaches a card.
+    expect(titles.map((title) => title.title)).toEqual([
+      "Spider-Man: No Way Home",
+      "Shang-Chi and the Legend of the Ten Rings",
+    ]);
+  });
+
+  it("parses the ids and people the rails are built from", () => {
+    const film = parseTitleDetail(
+      {
+        credits: {
+          cast: [{ id: 1136406, name: "Tom Holland", character: "Peter Parker" }],
+          crew: [
+            { id: 1168051, name: "Jon Watts", job: "Producer", department: "Production" },
+            { id: 1168051, name: "Jon Watts", job: "Director", department: "Directing" },
+          ],
+        },
+      },
+      "movie",
+      634649,
+    );
+    expect(film.cast?.[0]).toMatchObject({ id: 1136406, name: "Tom Holland" });
+    expect(film.director).toEqual({ id: 1168051, name: "Jon Watts" });
+
+    const series = parseTitleDetail(
+      {
+        created_by: [
+          { id: 1573670, name: "Dallas Jenkins" },
+          { id: 1573671, name: "Another Creator" },
+        ],
+      },
+      "tv",
+      85077,
+    );
+    expect(series.creators).toEqual([
+      { id: 1573670, name: "Dallas Jenkins" },
+      { id: 1573671, name: "Another Creator" },
+    ]);
+    expect(series).not.toHaveProperty("director");
+  });
+
+  it("resolves the three rails, labels the people, and drops the current title", async () => {
+    saveTmdbCredential(V3_KEY);
+    const self: ShelfTitle = { ...cardPayload, tmdbId: 634649, title: "Spider-Man: No Way Home" };
+    writeRowSnapshot(
+      similarRowId("movie", 634649),
+      [self, { ...cardPayload, tmdbId: 284053, title: "Thor: Ragnarok" }],
+      new Date(),
+    );
+    writeRowSnapshot(
+      personRowId(1136406, "cast"),
+      [self, { ...cardPayload, tmdbId: 580489, title: "Venom" }],
+      new Date(),
+    );
+    writeRowSnapshot(
+      personRowId(1168051, "crew"),
+      [self, { ...cardPayload, tmdbId: 566525, title: "Shang-Chi" }],
+      new Date(),
+    );
+
+    const rails = await getTitleRails({
+      ...self,
+      overview: "Spider-Man.",
+      posterPath: "/spider.jpg",
+      backdropPath: null,
+      year: 2021,
+      voteAverage: 8,
+      cast: [{ id: 1136406, name: "Tom Holland", character: "Peter Parker" }],
+      director: { id: 1168051, name: "Jon Watts" },
+    });
+
+    expect(rails.map((rail) => rail.label)).toEqual([
+      "More like this",
+      "More with Tom Holland",
+      "More from Jon Watts",
+    ]);
+    expect(rails.map((rail) => rail.titles.map((title) => title.title))).toEqual([
+      ["Thor: Ragnarok"],
+      ["Venom"],
+      ["Shang-Chi"],
+    ]);
+  });
+
+  it("uses the creator for a series and omits a rail it cannot build", async () => {
+    saveTmdbCredential(V3_KEY);
+    const series: ShelfTitle = {
+      tmdbId: 85077,
+      mediaType: "tv",
+      title: "The Chosen",
+      overview: "",
+      posterPath: "/chosen.jpg",
+      backdropPath: null,
+      year: 2019,
+      voteAverage: null,
+      cast: [{ id: 1573670, name: "Jonathan Roumie", character: "Jesus" }],
+      creators: [{ id: 1573671, name: "Dallas Jenkins" }],
+    };
+    writeRowSnapshot(similarRowId("tv", 85077), [], new Date());
+    // An empty snapshot is not fresh; the row asks upstream and the answer is
+    // empty too, so the rail is dropped rather than drawn with a heading.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ results: [] })));
+    writeRowSnapshot(
+      personRowId(1573670, "cast"),
+      [{ ...cardPayload, mediaType: "tv", tmdbId: 37854, title: "One Piece" }],
+      new Date(),
+    );
+    writeRowSnapshot(
+      personRowId(1573671, "crew"),
+      [{ ...cardPayload, mediaType: "tv", tmdbId: 84773, title: "Rings of Power" }],
+      new Date(),
+    );
+
+    const rails = await getTitleRails(series);
+
+    // The empty similar row is dropped; the other two stay and the series
+    // follows its creator, not a per-episode director.
+    expect(rails.map((rail) => rail.label)).toEqual([
+      "More with Jonathan Roumie",
+      "More from Dallas Jenkins",
+    ]);
   });
 });
 

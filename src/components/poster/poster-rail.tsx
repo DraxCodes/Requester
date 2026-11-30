@@ -24,7 +24,8 @@ export function PosterRail({
   availability,
   arrPresence,
 }: {
-  section: BrowseSection;
+  /** A browse section or a title rail: both are a heading and one row. */
+  section: Pick<BrowseSection, "label" | "titles" | "state"> & { id: string };
   priority?: boolean;
   availability?: AvailabilityMap;
   arrPresence?: ArrPresenceMap;
@@ -47,7 +48,7 @@ export function PosterRail({
         : null;
 
   return (
-    <section className="mt-10 first:mt-0 sm:mt-12">
+    <section data-rail-section={section.id} className="mt-10 first:mt-0 sm:mt-12">
       <h2
         id={headingId}
         className="text-lg font-semibold tracking-[-0.01em] text-foreground sm:text-xl"

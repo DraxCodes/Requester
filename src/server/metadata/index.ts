@@ -14,17 +14,27 @@ import {
   writeSeason,
   writeTitle,
 } from "./cache";
-import { fetchRow, fetchSearch, fetchSeason, fetchTitleDetail, TmdbRequestError } from "./tmdb";
+import {
+  fetchRow,
+  fetchSearch,
+  fetchSeason,
+  fetchTitleDetail,
+  personRowId,
+  similarRowId,
+  TmdbRequestError,
+} from "./tmdb";
 import type {
   BrowseSection,
   DetailResult,
   MediaType,
+  PersonRef,
   RowId,
   SearchResult,
   SeasonDetail,
   SeasonResult,
   ShelfResult,
   ShelfTitle,
+  TitleRail,
 } from "./types";
 
 export { clearRowSnapshots } from "./cache";
@@ -35,8 +45,10 @@ export {
   fetchTitleDetail,
   fetchTrending,
   parseSeasonDetail,
+  personRowId,
   rowSpecFor,
   ROW_SPECS,
+  similarRowId,
   TmdbRequestError,
 } from "./tmdb";
 export type {
@@ -46,6 +58,7 @@ export type {
   DetailState,
   Episode,
   MediaType,
+  PersonRef,
   RowId,
   SearchResult,
   Season,
@@ -56,6 +69,8 @@ export type {
   ShelfResult,
   ShelfState,
   ShelfTitle,
+  TitleRail,
+  TitleRailId,
   TmdbCredential,
   Trailer,
 } from "./types";
@@ -281,6 +296,11 @@ export function readCachedTitle(mediaType: MediaType, tmdbId: number): ShelfTitl
 }
 
 function hasDetailPayload(title: ShelfTitle): boolean {
+  // Rail credits (`director`, `creators`, cast ids) are deliberately absent from
+  // this test, for the same reason `externalIds` is: a payload cached before
+  // they existed stays fresh, so no title refetches solely to gain them. The
+  // rails appear on the next natural refresh. A rail that cannot be built is
+  // dropped rather than drawn with an empty heading.
   return (
     title.genres !== undefined ||
     title.cast !== undefined ||
@@ -333,6 +353,65 @@ export async function getTitleDetail({
     const notFound = error instanceof TmdbRequestError && error.status === 404;
     return { title: null, state: notFound ? "notfound" : "error" };
   }
+}
+
+/**
+ * The three discovery rails a title page offers, built from the page's title.
+ *
+ * Every rail is an ordinary cached row, so one may be stale while its
+ * neighbours are fresh, and a dead endpoint costs one rail instead of the page.
+ * The current title is removed from each list: TMDB's similar and a person's
+ * combined credits both include the title being looked at, and a rail that
+ * recommends the page you are on is noise.
+ *
+ * A rail with nothing left after that filter is dropped rather than rendered
+ * empty. The title page already has one subject; an empty heading beside it
+ * would read as a broken feature, not as an honest "nothing here".
+ */
+export async function getTitleRails(title: ShelfTitle): Promise<TitleRail[]> {
+  const specs: Array<{ id: TitleRail["id"]; label: string; rowId: RowId }> = [
+    {
+      id: "similar",
+      label: "More like this",
+      rowId: similarRowId(title.mediaType, title.tmdbId),
+    },
+  ];
+
+  const lead = title.cast?.find(
+    (member) => typeof member.id === "number" && Number.isInteger(member.id) && member.id > 0,
+  );
+  if (lead && typeof lead.id === "number") {
+    specs.push({
+      id: "filmography",
+      label: `More with ${lead.name}`,
+      rowId: personRowId(lead.id, "cast"),
+    });
+  }
+
+  const director: PersonRef | null =
+    title.mediaType === "movie" ? title.director ?? null : title.creators?.[0] ?? null;
+  if (director) {
+    specs.push({
+      id: "creator",
+      label: `More from ${director.name}`,
+      rowId: personRowId(director.id, "crew"),
+    });
+  }
+
+  const rails = await Promise.all(
+    specs.map(async (spec) => {
+      const result = await getRow(spec.rowId);
+      // The page you are on never recommends itself. The actor and director
+      // rails otherwise stay mixed-kind: "more with" and "more from" are about
+      // the person, and a lead's series is as fair a suggestion as their films.
+      const titles = result.titles.filter(
+        (candidate) => !(candidate.mediaType === title.mediaType && candidate.tmdbId === title.tmdbId),
+      );
+      return { id: spec.id, label: spec.label, titles, state: result.state } satisfies TitleRail;
+    }),
+  );
+
+  return rails.filter((rail) => rail.titles.length > 0);
 }
 
 /**
