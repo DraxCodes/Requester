@@ -130,6 +130,7 @@ export default async function RequestsPage({
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-10 sm:px-6 sm:pt-14">
+      <LiveRefresh active={inFlight} />
       <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Requests</h1>
       <p className="mt-2 max-w-[58ch] text-sm leading-relaxed text-muted">
         Everything you and everyone else have asked for — plus anything Radarr or Sonarr already track.
