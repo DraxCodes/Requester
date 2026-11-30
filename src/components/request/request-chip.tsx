@@ -1,4 +1,4 @@
-import { requestLabel, STALE_FRESHNESS, type RequestWord } from "@/lib/request-copy";
+import { etaLabel, requestLabel, STALE_FRESHNESS, type RequestWord } from "@/lib/request-copy";
 
 /**
  * The chip, presentational only.
@@ -79,10 +79,13 @@ export function RequestStatusChip({
   label,
   stale,
   sourceLine,
+  progress,
   innerRef,
 }: {
   status: RequestWord;
   label?: string;
+  /** How far a download has got. Only a Downloading chip says the number. */
+  progress?: { percent: number; etaSeconds: number | null } | null;
   /** The last refresh failed; the chip says so instead of showing a timestamp. */
   stale?: boolean;
   /** `On Plex` replaces the freshness line when a library already has it. */
@@ -94,7 +97,10 @@ export function RequestStatusChip({
   // that a server and a browser both compute from their own clock is what the
   // hydration error in this page's history was made of, and "Checked 6 minutes
   // ago" under every row was noise on a list the eye scans.
-  const sub = sourceLine ?? (stale ? STALE_FRESHNESS : null);
+  const word = label ?? requestLabel(status);
+  const shown = status === "downloading" && progress ? `${word} · ${progress.percent}%` : word;
+  const eta = status === "downloading" && progress ? etaLabel(progress.etaSeconds) : null;
+  const sub = sourceLine ?? eta ?? (stale ? STALE_FRESHNESS : null);
 
   return (
     <div>
@@ -106,7 +112,7 @@ export function RequestStatusChip({
         className="inline-flex h-10 min-w-[9.5rem] items-center justify-center gap-2 rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated px-4 text-sm font-medium focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-focus"
       >
         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_MARKER[tone]}`} />
-        <span className={TONE_TEXT[tone]}>{label ?? requestLabel(status)}</span>
+        <span className={`tabular-nums ${TONE_TEXT[tone]}`}>{shown}</span>
       </p>
       {sub ? <p className="mt-2 text-xs text-muted">{sub}</p> : null}
     </div>

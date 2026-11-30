@@ -10,6 +10,7 @@ import {
 } from "./client";
 import type { ArrDefaults } from "./defaults";
 import { movieAddBody } from "./payload";
+import { progressFromQueue, type DownloadProgress } from "./progress";
 
 /**
  * Radarr, in four questions and one answer.
@@ -134,7 +135,7 @@ export async function readMovie(arrId: number, deps: ArrDeps = {}): Promise<
 }
 
 /** One queue row for this movie? Progress lives here and nowhere else. */
-export async function movieQueued(arrId: number, deps: ArrDeps = {}): Promise<{ ok: true; queued: boolean } | { ok: false; failure: ArrFailure }> {
+export async function movieQueued(arrId: number, deps: ArrDeps = {}): Promise<{ ok: true; queued: boolean; progress: DownloadProgress | null } | { ok: false; failure: ArrFailure }> {
   const reply = await arrRequest<unknown>(
     "radarr",
     `/queue?page=1&pageSize=10&includeMovie=true&movieIds=${arrId}`,
@@ -144,5 +145,5 @@ export async function movieQueued(arrId: number, deps: ArrDeps = {}): Promise<{ 
   if (!reply.ok) return { ok: false, failure: reply.failure };
   const record = asRecord(reply.body);
   const total = record ? numberField(record, "totalRecords") : null;
-  return { ok: true, queued: (total ?? 0) > 0 };
+  return { ok: true, queued: (total ?? 0) > 0, progress: progressFromQueue(reply.body, "movieId", arrId) };
 }

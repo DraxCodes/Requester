@@ -9,6 +9,7 @@ import {
 } from "./client";
 import type { ArrDefaults } from "./defaults";
 import { seriesAddBody } from "./payload";
+import { progressFromQueue, type DownloadProgress } from "./progress";
 import type { AddResult, LookupResult, ProbeResult, TitleSnapshot } from "./radarr";
 
 /**
@@ -164,7 +165,7 @@ export async function readSeries(arrId: number, deps: ArrDeps = {}): Promise<
 export async function seriesQueued(
   arrId: number,
   deps: ArrDeps = {},
-): Promise<{ ok: true; queued: boolean } | { ok: false; failure: ArrFailure }> {
+): Promise<{ ok: true; queued: boolean; progress: DownloadProgress | null } | { ok: false; failure: ArrFailure }> {
   const reply = await arrRequest<unknown>(
     "sonarr",
     `/queue?page=1&pageSize=10&includeSeries=true&seriesIds=${arrId}`,
@@ -174,5 +175,5 @@ export async function seriesQueued(
   if (!reply.ok) return { ok: false, failure: reply.failure };
   const record = asRecord(reply.body);
   const total = record ? numberField(record, "totalRecords") : null;
-  return { ok: true, queued: (total ?? 0) > 0 };
+  return { ok: true, queued: (total ?? 0) > 0, progress: progressFromQueue(reply.body, "seriesId", arrId) };
 }

@@ -153,6 +153,7 @@ export function RequestControl({
           status={chipStatus}
           label={state.status === "inArr" ? requestLabel("inArr", type) : undefined}
           stale={state.stale}
+          progress={state.progress}
           sourceLine={availabilitySourcesLine(state.sources)}
           innerRef={statusRef}
         />

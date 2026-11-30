@@ -78,6 +78,21 @@ export const INTEGRATIONS_HINT = "A key in Integrations is all it takes.";
 export const STALE_FRESHNESS =
   "Showing what we knew earlier — the server didn’t answer just now.";
 
+/**
+ * "~18 minutes left" for a download arr is fetching.
+ *
+ * Rounded on purpose: arr's estimate moves as pieces land, and a countdown to
+ * the second would be a promise about a number nobody can promise.
+ */
+export function etaLabel(etaSeconds: number | null): string | null {
+  if (etaSeconds === null || !Number.isFinite(etaSeconds) || etaSeconds < 0) return null;
+  if (etaSeconds < 90) return "under a minute left";
+  const minutes = Math.round(etaSeconds / 60);
+  if (minutes < 60) return `~${minutes} minutes left`;
+  const hours = Math.round(minutes / 60);
+  return hours === 1 ? "~1 hour left" : `~${hours} hours left`;
+}
+
 export function checkedLabel(checkedAt: Date | null, stale: boolean, now: number = Date.now()): string | null {
   if (!checkedAt) return null;
   if (stale) return STALE_FRESHNESS;
@@ -145,6 +160,8 @@ export type RequestStateView = {
   blocked: "unconfigured" | "unset" | null;
   /** Media servers that already hold it; empty when nothing local owns it. */
   sources: LibrarySource[];
+  /** How far the download has got, when arr is fetching it right now. */
+  progress: { percent: number; etaSeconds: number | null } | null;
 };
 
 /** Rank of a state, so a refresh can never walk a chip backwards. */

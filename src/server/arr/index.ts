@@ -7,6 +7,7 @@ import { resolveDefaults, listChoices, saveStoredDefaults, storedDefaults } from
 import { addMovie, lookupMovie, movieQueued, probeMovie, readMovie, type AddResult, type LookupResult, type ProbeResult } from "./radarr";
 import { addSeries, lookupSeries, probeSeries, readSeries, seriesQueued } from "./sonarr";
 import { deriveStatus, STATUS_TTL_MS } from "./status";
+import type { DownloadProgress } from "./progress";
 
 /**
  * The arr seam: the rest of the app learns four verbs and never which app is
@@ -16,6 +17,7 @@ import { deriveStatus, STATUS_TTL_MS } from "./status";
 export type { ArrDeps, ArrFailure } from "./client";
 export type { ArrDefaults, ArrChoices } from "./defaults";
 export type { AddResult, LookupResult, ProbeResult, TitleSnapshot } from "./radarr";
+export type { DownloadProgress } from "./progress";
 export { STATUS_TTL_MS } from "./status";
 export { setupBlock } from "./configured";
 export { listChoices, resolveDefaults, saveStoredDefaults, storedDefaults };
@@ -78,7 +80,7 @@ export function probeTitle(
 export async function readTitleStatus(
   { mediaType, arrId }: { mediaType: MediaType; arrId: number },
   deps: ArrDeps = {},
-): Promise<{ ok: true; status: RequestStatus } | { ok: false; failure: ArrFailure }> {
+): Promise<{ ok: true; status: RequestStatus; progress: DownloadProgress | null } | { ok: false; failure: ArrFailure }> {
   const [title, queue] = await Promise.all([
     mediaType === "tv" ? readSeries(arrId, deps) : readMovie(arrId, deps),
     mediaType === "tv" ? seriesQueued(arrId, deps) : movieQueued(arrId, deps),
@@ -86,7 +88,7 @@ export async function readTitleStatus(
 
   if (!title.ok) return { ok: false, failure: title.failure };
   const queued = queue.ok ? queue.queued : false;
-  return { ok: true, status: deriveStatus(title.snapshot, queued) };
+  return { ok: true, status: deriveStatus(title.snapshot, queued), progress: queue.ok ? queue.progress : null };
 }
 
 /** Which app answers for a media type, as a value the copy module already knows. */

@@ -16,6 +16,7 @@ import {
   setupBlock,
   STATUS_TTL_MS,
   type ArrDeps,
+  type DownloadProgress,
 } from "@/server/arr";
 import { listRequestRows, readRequest, recordRequest, recordStatus, type RequestRow } from "./store";
 
@@ -39,6 +40,14 @@ export type RequestState = {
   blocked: "unconfigured" | "unset" | null;
   /** Media servers that hold the title. Empty when nothing local owns it. */
   sources: LibrarySource[];
+  /**
+   * How far the download has got, when arr is fetching it right now.
+   *
+   * Not stored: it is read from the queue on the same call that derives the
+   * word, and it is null the moment the queue row is gone. A percentage written
+   * to SQLite would outlive the download that produced it.
+   */
+  progress: DownloadProgress | null;
 };
 
 export type RequestListItem = RequestState & {
@@ -71,9 +80,10 @@ function stateFor(
   row: RequestRow | null,
   blocked: "unconfigured" | "unset" | null,
   sources: LibrarySource[] = [],
+  progress: DownloadProgress | null = null,
 ): RequestState {
   if (!row) {
-    return { status: "none", checkedAt: null, stale: false, failure: null, blocked, sources };
+    return { status: "none", checkedAt: null, stale: false, failure: null, blocked, sources, progress };
   }
   return {
     status: shownStatus(row),
@@ -82,6 +92,7 @@ function stateFor(
     failure: (row.lastError as RequestFailure | null) ?? null,
     blocked: null,
     sources,
+    progress,
   };
 }
 
@@ -101,6 +112,7 @@ function ownedState(owned: OwnedTitle): RequestState {
     failure: null,
     blocked: null,
     sources: owned.sources,
+    progress: null,
   };
 }
 
@@ -158,7 +170,9 @@ export async function refreshRequest(
     recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: result.failure });
   }
 
-  return stateFor(readRequest(mediaType, tmdbId), null);
+  // Progress rides on this answer and on nothing else: it is true for as long as
+  // the queue row is, and a failed read has nothing honest to say about it.
+  return stateFor(readRequest(mediaType, tmdbId), null, [], result.ok ? result.progress : null);
 }
 
 /**
@@ -262,7 +276,7 @@ export async function probeRequest(
 
   const probe = await probeTitle({ mediaType, tmdbId, tvdbId }, deps);
   if (!probe.ok || probe.arrId === null) {
-    return { status: "none", checkedAt: null, stale: false, failure: null, blocked: null, sources: [] };
+    return { status: "none", checkedAt: null, stale: false, failure: null, blocked: null, sources: [], progress: null };
   }
 
   recordRequest({
@@ -315,7 +329,7 @@ function failRequest({
     return stateFor(readRequest(mediaType, tmdbId), null);
   }
 
-  return { status: "none", checkedAt: null, stale: true, failure, blocked: null, sources: [] };
+  return { status: "none", checkedAt: null, stale: true, failure, blocked: null, sources: [], progress: null };
 }
 
 /**
@@ -365,5 +379,6 @@ export function toView(state: RequestState): RequestStateView {
     failure: state.failure,
     blocked: state.blocked,
     sources: state.sources,
+    progress: state.progress,
   };
 }
