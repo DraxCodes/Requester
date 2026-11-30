@@ -1,4 +1,4 @@
-import { checkedLabel, requestLabel, type RequestWord } from "@/lib/request-copy";
+import { requestLabel, STALE_FRESHNESS, type RequestWord } from "@/lib/request-copy";
 
 /**
  * The chip, presentational only.
@@ -77,22 +77,24 @@ export function RequestButton({
 export function RequestStatusChip({
   status,
   label,
-  checkedAt,
   stale,
   sourceLine,
   innerRef,
 }: {
   status: RequestWord;
   label?: string;
-  checkedAt?: string | null;
+  /** The last refresh failed; the chip says so instead of showing a timestamp. */
   stale?: boolean;
   /** `On Plex` replaces the freshness line when a library already has it. */
   sourceLine?: string | null;
   innerRef?: React.Ref<HTMLParagraphElement>;
 }) {
   const tone = toneFor(status);
-  const checked = checkedAt === undefined ? null : checkedLabel(checkedAt ? new Date(checkedAt) : null, stale ?? false);
-  const sub = sourceLine ?? checked;
+  // The freshness line only earns space when the answer is stale: a timestamp
+  // that a server and a browser both compute from their own clock is what the
+  // hydration error in this page's history was made of, and "Checked 6 minutes
+  // ago" under every row was noise on a list the eye scans.
+  const sub = sourceLine ?? (stale ? STALE_FRESHNESS : null);
 
   return (
     <div>

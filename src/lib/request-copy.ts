@@ -75,9 +75,12 @@ export function untitledLabel(mediaType: "movie" | "tv"): string {
 export const INTEGRATIONS_HINT = "A key in Integrations is all it takes.";
 
 /** The one line under an inert chip that says how fresh its word is. */
+export const STALE_FRESHNESS =
+  "Showing what we knew earlier — the server didn’t answer just now.";
+
 export function checkedLabel(checkedAt: Date | null, stale: boolean, now: number = Date.now()): string | null {
   if (!checkedAt) return null;
-  if (stale) return "Showing what we knew earlier — the server didn’t answer just now.";
+  if (stale) return STALE_FRESHNESS;
   const minutes = Math.floor((now - checkedAt.getTime()) / 60_000);
   if (minutes < 1) return null;
   if (minutes < 60) return `Checked ${minutes} minute${minutes === 1 ? "" : "s"} ago`;

@@ -152,7 +152,6 @@ export function RequestControl({
         <RequestStatusChip
           status={chipStatus}
           label={state.status === "inArr" ? requestLabel("inArr", type) : undefined}
-          checkedAt={state.checkedAt}
           stale={state.stale}
           sourceLine={availabilitySourcesLine(state.sources)}
           innerRef={statusRef}
