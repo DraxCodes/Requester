@@ -39,5 +39,8 @@ export function LiveRefresh({ active, intervalMs = 45_000 }: { active: boolean; 
     };
   }, [active, intervalMs, router]);
 
-  return null;
+  // A marker rather than null, so the page can be asserted from the outside:
+  // every other behaviour in this app is checkable as a data attribute, and a
+  // timer nobody can see is the one thing that would ship unverified.
+  return <span hidden data-live-refresh={active ? "on" : "off"} data-live-refresh-ms={intervalMs} />;
 }
