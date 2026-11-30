@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { posterUrl } from "@/lib/poster";
 import { askedLabel, failureSentence, integrationFor, untitledLabel } from "@/lib/request-copy";
+import { LiveRefresh } from "@/components/request/live-refresh";
 import { RequestControl } from "@/components/request/request-control";
 import { getSessionUser } from "@/server/auth/session";
 import { listChoices, storedDefaults } from "@/server/arr";
@@ -124,6 +125,8 @@ export default async function RequestsPage({
   await reconcileInFlight().catch(() => 0);
 
   const items = listRequests();
+  // Nothing polls forever: the timer only exists while something is arriving.
+  const inFlight = items.some((item) => item.status === "requested" || item.status === "downloading");
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-10 sm:px-6 sm:pt-14">

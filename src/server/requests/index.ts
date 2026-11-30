@@ -191,7 +191,11 @@ export async function refreshRequest(
  * when arr actually answered; a failed read leaves the row alone rather than
  * inventing a word.
  */
-const SNAPSHOT_TTL_MS = 5 * 60_000;
+// A minute, the same as a row's status TTL: a library read cached for five
+// minutes meant a film that arrived just after a page load could keep saying
+// "On its way" five minutes later. The cost is one library read per minute, and
+// only while somebody is actually looking at the list.
+const SNAPSHOT_TTL_MS = 60_000;
 const snapshots = new Map<MediaType, { at: number; value: import("@/server/arr").ArrSnapshot | null }>();
 
 async function snapshotFor(mediaType: MediaType, now: number, deps: ArrDeps) {
@@ -227,6 +231,15 @@ export async function reconcileInFlight(deps: ArrDeps = {}): Promise<number> {
 
     for (const row of group) {
       if (row.arrId === null) continue;
+
+      // The media server is the household's own answer, and it is a local query:
+      // no socket, and it wins over a library that has not imported yet.
+      if (ownedTitle(row.mediaType, row.tmdbId)) {
+        if (row.status !== "ready") changed += 1;
+        recordStatus({ id: row.id, status: "ready", checkedAt: new Date(now), stale: false, lastError: null });
+        continue;
+      }
+
       const status = deriveStatus(
         { inLibrary: true, hasFile: snapshot.files.get(row.arrId) ?? false },
         snapshot.queued.has(row.arrId),
