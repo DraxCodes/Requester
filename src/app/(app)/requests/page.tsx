@@ -2,7 +2,16 @@ import Link from "next/link";
 import { posterUrl } from "@/lib/poster";
 import { askedLabel, failureSentence, integrationFor, untitledLabel } from "@/lib/request-copy";
 import { LiveRefresh } from "@/components/request/live-refresh";
+import { RequestViews } from "@/components/request/request-views";
 import { RequestControl } from "@/components/request/request-control";
+import {
+  VIEW_EMPTY,
+  matchesView,
+  parseSort,
+  parseView,
+  sortRequests,
+  VIEW_LABEL,
+} from "@/lib/request-filter";
 import { getSessionUser } from "@/server/auth/session";
 import { listChoices, storedDefaults } from "@/server/arr";
 import { listRequests, reconcileInFlight, toView, type RequestListItem } from "@/server/requests";
@@ -91,9 +100,9 @@ function RequestRow({ item, isAdmin }: { item: RequestListItem; isAdmin: boolean
 export default async function RequestsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ setup?: string }>;
+  searchParams: Promise<{ setup?: string; view?: string; sort?: string }>;
 }) {
-  const [{ setup }, current] = await Promise.all([searchParams, getSessionUser()]);
+  const [{ setup, view: rawView, sort: rawSort }, current] = await Promise.all([searchParams, getSessionUser()]);
   const isAdmin = current?.role === "admin";
 
   const integrations = listIntegrations();
@@ -125,6 +134,19 @@ export default async function RequestsPage({
   await reconcileInFlight().catch(() => 0);
 
   const items = listRequests();
+
+  const view = parseView(rawView);
+  const sort = parseSort(rawSort);
+  // The row prints a first name and the session carries a full one: compare the
+  // words the person sees, not an id they never do.
+  const me = current?.name ? (current.name.trim().split(/\s+/)[0] ?? null) : null;
+  const counts = {
+    all: items.length,
+    waiting: items.filter((item) => matchesView(item, "waiting", me)).length,
+    ready: items.filter((item) => matchesView(item, "ready", me)).length,
+    mine: items.filter((item) => matchesView(item, "mine", me)).length,
+  };
+  const visible = sortRequests(items.filter((item) => matchesView(item, view, me)), sort);
   // Nothing polls forever: the timer only exists while something is arriving.
   const inFlight = items.some((item) => item.status === "requested" || item.status === "downloading");
 
@@ -200,15 +222,18 @@ export default async function RequestsPage({
         </p>
       ) : null}
 
+      {items.length > 0 ? <RequestViews view={view} sort={sort} counts={counts} /> : null}
+
       <section className="mt-10">
         <h2 className="text-lg font-semibold tracking-tight text-foreground">
-                  {items.length === 0 ? "Nothing yet" : "All requests"}
-                </h2>
+          {items.length === 0 ? "Nothing yet" : view === "all" ? "All requests" : VIEW_LABEL[view]}
+        </h2>
 
-        {items.length === 0 ? (
+        {visible.length === 0 ? (
           <div className="mt-4 rounded-[var(--radius)] border border-dashed border-border p-5">
             <p className="text-sm leading-relaxed text-muted">
-              Find a film or a series you want, and ask for it from its page.
+              {VIEW_EMPTY[view]}
+              {items.length > 0 ? " Try another cut above." : " Find a film or a series, and ask for it from its page."}
             </p>
             <Link
               href="/browse"
@@ -219,7 +244,7 @@ export default async function RequestsPage({
           </div>
         ) : (
           <ul role="list" className="mt-2 divide-y divide-border">
-            {items.map((item) => (
+            {visible.map((item) => (
               <RequestRow key={item.id} item={item} isAdmin={isAdmin} />
             ))}
           </ul>
