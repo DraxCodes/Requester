@@ -5,6 +5,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Requester",
   description: "Ask for a film or a show, and it lands in Radarr or Sonarr.",
+  // The shelf is a phone-in-one-hand surface, so it installs to a home screen
+  // and opens without browser chrome rather than competing with a browser tab.
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Requester", statusBarStyle: "black-translucent" },
+  icons: { apple: "/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {
