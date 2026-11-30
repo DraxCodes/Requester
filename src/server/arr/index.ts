@@ -9,6 +9,7 @@ import { addSeries, deleteSeries, lookupSeries, probeSeries, readSeries, seriesQ
 import { deriveStatus, STATUS_TTL_MS } from "./status";
 import type { DownloadProgress } from "./progress";
 import { readArrSnapshot, type ArrSnapshot } from "./snapshot";
+import { readDiskspace } from "./diskspace";
 
 /**
  * The arr seam: the rest of the app learns four verbs and never which app is
@@ -21,6 +22,9 @@ export type { AddResult, LookupResult, ProbeResult, TitleSnapshot } from "./rada
 export type { DownloadProgress } from "./progress";
 export type { ArrSnapshot } from "./snapshot";
 export { readArrSnapshot };
+export { diskspaceLine, formatBytes } from "./diskspace";
+export type { Diskspace } from "./diskspace";
+export { readDiskspace };
 export { STATUS_TTL_MS, deriveStatus } from "./status";
 export { setupBlock } from "./configured";
 export { listChoices, resolveDefaults, saveStoredDefaults, storedDefaults };

@@ -13,6 +13,9 @@ import {
   readCheckStamp,
   type IntegrationSummary,
 } from "@/server/settings";
+import { INTEGRATION_TYPES, integrationLabel, type IntegrationType } from "@/lib/integration";
+import { readDiskspace, diskspaceLine, type Diskspace } from "@/server/arr";
+import { storedDefaults } from "@/server/arr";
 import { notifySummary } from "@/server/notify";
 import { NotifyForm } from "./notify-form";
 import { SettingsForm, type ArrCheckValue, type IntegrationFormValue } from "../settings-form";
@@ -58,6 +61,18 @@ export default async function IntegrationsPage() {
   const now = Date.now();
   const notify = notifySummary();
 
+  // Admin-only and on demand: the app never probes a host, it asks each arr how
+  // much room the disk it writes to has. Two calls at most, on a forced-dynamic
+  // page nobody but an admin opens.
+  const configuredTypes = INTEGRATION_TYPES.filter((type) => integrations.some((row) => row.type === type));
+  const storage: { type: IntegrationType; root: string; disk: Diskspace | null }[] = await Promise.all(
+    configuredTypes.map(async (type) => {
+      const root = storedDefaults(type)?.rootFolder ?? null;
+      const disk = await readDiskspace({ mediaType: type === "radarr" ? "movie" : "tv", rootFolder: root });
+      return { type, root: root ?? "not set", disk };
+    }),
+  );
+
   const plexCheckValue: ArrCheckValue = {
     line: mediaCheckLine(plex, plexCheck, now),
     failed: plex !== null && plexCheck !== null && !plexCheck.ok,
@@ -97,6 +112,32 @@ export default async function IntegrationsPage() {
             plexSync={plexSyncValue}
           />
         </div>
+
+        <section aria-labelledby="storage-heading" className="mt-10">
+          <h2 id="storage-heading" className="text-lg font-semibold tracking-tight text-foreground">
+            Storage
+          </h2>
+          <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
+            What each app reports for the folder requests land in. This is the disk a new request will
+            actually fill, not the disk this container can see.
+          </p>
+          {storage.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">Connect Radarr or Sonarr to see it.</p>
+          ) : (
+            <ul role="list" className="mt-3 divide-y divide-border">
+              {storage.map(({ type, root, disk }) => (
+                <li key={type} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
+                  <span className="text-foreground">
+                    {integrationLabel(type)} <span className="font-mono text-xs text-muted">{root}</span>
+                  </span>
+                  <span className="tabular-nums text-muted" data-diskspace={type}>
+                    {diskspaceLine(disk)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
         <NotifyForm configured={notify.configured} masked={notify.masked} source={notify.source} />
       </div>
