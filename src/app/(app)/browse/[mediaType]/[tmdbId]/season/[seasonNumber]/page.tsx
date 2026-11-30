@@ -10,7 +10,7 @@ import {
 } from "@/lib/library";
 import { formatAirDate, formatEpisodeCount, formatRuntime, formatSeasonName, synopsisExcerpt, todayIso } from "@/lib/format";
 import { toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
-import { INTEGRATIONS_HINT } from "@/lib/request-copy";
+import { INTEGRATIONS_HINT, seasonNoticeLine } from "@/lib/request-copy";
 import { cn } from "@/lib/utils";
 import { RequestControl } from "@/components/request/request-control";
 import { getSessionUser } from "@/server/auth/session";
@@ -207,15 +207,32 @@ export default async function SeasonPage({
         </div>
       </header>
 
-      <RequestControl
-        mediaType="tv"
-        tmdbId={tmdbId}
-        tvdbId={title.externalIds?.tvdbId ?? null}
-        initial={requestState}
-        isAdmin={isAdmin}
-        seasons={[seasonNumber]}
-        className="mt-5"
-      />
+      {requestState.status === "requested" ||
+      requestState.status === "downloading" ||
+      requestState.status === "inArr" ? (
+        // Asking again cannot add a season: the row is per series and arr has
+        // already answered. Say what the request actually covers instead of
+        // offering a button that quietly does nothing.
+        <p data-season-request="" className="mt-5 max-w-[58ch] text-sm leading-relaxed text-muted">
+          {seasonNoticeLine(requestState.seasons, seasonNumber, title.title)}{" "}
+          <Link
+            href={`/browse/tv/${tmdbId}`}
+            className="rounded text-foreground underline underline-offset-4 hover:text-accent"
+          >
+            Open the series
+          </Link>
+        </p>
+      ) : (
+        <RequestControl
+          mediaType="tv"
+          tmdbId={tmdbId}
+          tvdbId={title.externalIds?.tvdbId ?? null}
+          initial={requestState}
+          isAdmin={isAdmin}
+          seasons={[seasonNumber]}
+          className="mt-5"
+        />
+      )}
 
       {season.overview ? (
         <p data-season-overview="" className="mt-5 max-w-[56ch] text-base leading-relaxed text-foreground/90">{season.overview}</p>

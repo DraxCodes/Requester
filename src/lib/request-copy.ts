@@ -113,6 +113,30 @@ export function seasonScopeLabel(seasons: readonly number[] | null | undefined):
   return `Seasons ${head} and ${sorted[sorted.length - 1]}`;
 }
 
+/**
+ * What a season page says when the series already has a request.
+ *
+ * Pressing Ask here cannot add a season: the row is per series and arr has
+ * already answered for it. Widening the ask means changing it in Sonarr, so the
+ * page says exactly that rather than showing a button that quietly does nothing.
+ */
+export function seasonNoticeLine(
+  seasons: readonly number[] | null,
+  seasonNumber: number,
+  seriesTitle: string | null,
+): string {
+  const show = seriesTitle ? seriesTitle : "This series";
+
+  if (!seasons || seasons.length === 0) {
+    return `${show} was asked for as a whole series, so every season is already on its way.`;
+  }
+  if (seasons.includes(seasonNumber)) {
+    return `Season ${seasonNumber} is already on its way.`;
+  }
+  const scope = seasonScopeLabel(seasons) ?? "another season";
+  return `${show} was asked for as ${scope.toLowerCase()}. Season ${seasonNumber} is not part of that request — widening it means changing the series in Sonarr.`;
+}
+
 export function checkedLabel(checkedAt: Date | null, stale: boolean, now: number = Date.now()): string | null {
   if (!checkedAt) return null;
   if (stale) return STALE_FRESHNESS;
