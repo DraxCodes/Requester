@@ -1,5 +1,6 @@
 import type { BrowseFilter } from "@/lib/browse-filter";
 import { todayIso } from "@/lib/format";
+import { searchVariants } from "@/lib/search";
 import { genreBySlug, genreKindFor, genreKindsFor, genreRailLabel, genreRowId, type GenreSort } from "@/lib/genres";
 import { readTmdbCredential } from "@/server/settings";
 import {
@@ -28,6 +29,7 @@ import type {
   DetailResult,
   MediaType,
   PersonRef,
+  TmdbCredential,
   RowId,
   SearchResult,
   SeasonDetail,
@@ -270,7 +272,7 @@ export async function searchTitles({
   }
 
   try {
-    const result = await fetchSearch(credential, { query: trimmed, page });
+    const result = await searchWithFallback(credential, trimmed, page);
     return {
       query: trimmed,
       page: result.page,
@@ -282,6 +284,53 @@ export async function searchTitles({
     process.stderr.write(`[requester] TMDB search failed (${describeFailure(error)}).\n`);
     return { query: trimmed, page: 1, totalPages: 0, titles: [], state: "error" };
   }
+}
+
+/**
+ * A search that is allowed to be wrong about spelling, not about the film.
+ *
+ * One request when the words are good. When they are not, the relaxed variant
+ * ("The Batman" → "Batman") gets one try, and a still-empty page 1 finally asks
+ * the two typed catalogues directly, because `/search/multi` ranks people and
+ * companies into the same list and can starve a real title out of the first
+ * page. Paging past the first page never re-asks: the person is walking through
+ * results they already have, and quietly changing the query under them is worse
+ * than an empty page.
+ *
+ * The worst case is four requests, and only for a query that found nothing.
+ */
+async function searchWithFallback(
+  credential: TmdbCredential,
+  query: string,
+  page: number,
+): Promise<{ titles: ShelfTitle[]; page: number; totalPages: number }> {
+  const variants = searchVariants(query);
+  const first = variants[0] ?? query;
+
+  let result = await fetchSearch(credential, { query: first, page });
+  if (result.titles.length > 0 || page > 1) return result;
+
+  for (const variant of variants.slice(1)) {
+    result = await fetchSearch(credential, { query: variant, page });
+    if (result.titles.length > 0) return result;
+  }
+
+  const relaxed = variants[variants.length - 1] ?? first;
+  const [movies, series] = await Promise.all([
+    fetchSearch(credential, { query: relaxed, page: 1, kind: "movie" }),
+    fetchSearch(credential, { query: relaxed, page: 1, kind: "tv" }),
+  ]);
+
+  const seen = new Set<string>();
+  const titles = [...movies.titles, ...series.titles].filter((title) => {
+    const key = `${title.mediaType}:${title.tmdbId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  // Nothing found anywhere: keep the honest empty answer from the first call.
+  return titles.length > 0 ? { titles, page: 1, totalPages: 1 } : result;
 }
 
 /**

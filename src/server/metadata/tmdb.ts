@@ -503,12 +503,12 @@ export type SearchResponse = {
  */
 export async function fetchSearch(
   credential: TmdbCredential,
-  { query, page }: { query: string; page: number },
+  { query, page, kind = "multi" }: { query: string; page: number; kind?: "multi" | "movie" | "tv" },
   fetchImpl: typeof fetch = fetch,
 ): Promise<SearchResponse> {
   const safePage = Math.min(Math.max(1, Math.trunc(page)), MAX_SEARCH_PAGE);
   const body = await requestJson<{ page?: unknown; total_pages?: unknown; results?: unknown }>(
-    "/search/multi",
+    `/search/${kind}`,
     { query, page: safePage, include_adult: "false" },
     credential,
     fetchImpl,
