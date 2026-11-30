@@ -11,6 +11,8 @@ import {
   addTitle,
   lookupTitle,
   probeTitle,
+  deriveStatus,
+  readArrSnapshot,
   readTitleStatus,
   removeTitle,
   resolveDefaults,
@@ -174,6 +176,67 @@ export async function refreshRequest(
   // Progress rides on this answer and on nothing else: it is true for as long as
   // the queue row is, and a failed read has nothing honest to say about it.
   return stateFor(readRequest(mediaType, tmdbId), null, [], result.ok ? result.progress : null);
+}
+
+/**
+ * Bring the list's in-flight rows back in line with arr, cheaply.
+ *
+ * The list is the one surface that shows titles nobody opens, and it renders
+ * from SQLite alone on purpose: a page must not make twenty sockets. But a row
+ * that is never re-read is a row that says "On its way" for a film the family
+ * watched last night — which is exactly what this function exists to stop.
+ *
+ * Cost is flat: one library read and one queue read per app, cached for minutes,
+ * so the number of rows never changes the bill. Each row is still written only
+ * when arr actually answered; a failed read leaves the row alone rather than
+ * inventing a word.
+ */
+const SNAPSHOT_TTL_MS = 5 * 60_000;
+const snapshots = new Map<MediaType, { at: number; value: import("@/server/arr").ArrSnapshot | null }>();
+
+async function snapshotFor(mediaType: MediaType, now: number, deps: ArrDeps) {
+  const cached = snapshots.get(mediaType);
+  if (cached && now - cached.at < SNAPSHOT_TTL_MS) return cached.value;
+  const value = await readArrSnapshot(mediaType, deps);
+  snapshots.set(mediaType, { at: now, value });
+  return value;
+}
+
+/** Test seam: forget the cached library reads. */
+export function resetSnapshots(): void {
+  snapshots.clear();
+}
+
+export async function reconcileInFlight(deps: ArrDeps = {}): Promise<number> {
+  const now = deps.now?.() ?? Date.now();
+  const inFlight = listRequestRows().filter(
+    (row) => row.arrId !== null && (row.status === "requested" || row.status === "downloading"),
+  );
+  if (inFlight.length === 0) return 0;
+
+  const due = inFlight.filter((row) => now - (row.statusCheckedAt?.getTime() ?? 0) >= STATUS_TTL_MS);
+  if (due.length === 0) return 0;
+
+  let changed = 0;
+  for (const mediaType of ["movie", "tv"] as const) {
+    const group = due.filter((row) => row.mediaType === mediaType);
+    if (group.length === 0) continue;
+
+    const snapshot = await snapshotFor(mediaType, now, deps);
+    if (!snapshot) continue;
+
+    for (const row of group) {
+      if (row.arrId === null) continue;
+      const status = deriveStatus(
+        { inLibrary: true, hasFile: snapshot.files.get(row.arrId) ?? false },
+        snapshot.queued.has(row.arrId),
+      );
+      if (status !== row.status) changed += 1;
+      recordStatus({ id: row.id, status, checkedAt: new Date(now), stale: false, lastError: null });
+    }
+  }
+
+  return changed;
 }
 
 /**

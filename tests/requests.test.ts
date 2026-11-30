@@ -3,7 +3,7 @@ import { getDb } from "@/server/db";
 import { integration, mediaCache, request, user } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
 import { saveStoredDefaults } from "@/server/arr";
-import { cancelRequest, createRequest, getRequestState, listRequests, probeRequest, refreshRequest } from "@/server/requests";
+import { cancelRequest, createRequest, getRequestState, listRequests, probeRequest, reconcileInFlight, refreshRequest, resetSnapshots } from "@/server/requests";
 import { STATUS_TTL_MS } from "@/server/arr";
 
 /**
@@ -697,5 +697,77 @@ describe("cancel", () => {
 
     const again = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
     expect(again.status).toBe("requested");
+  });
+});
+
+describe("reconcileInFlight", () => {
+  const asked = () =>
+    stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 44 } }),
+    });
+
+  beforeEach(() => resetSnapshots());
+
+  it("flips a row to Ready when the library says the file arrived", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const library = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 44, hasFile: true }] }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0, records: [] } }),
+    });
+
+    const changed = await reconcileInFlight({ fetchImpl: library.fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 });
+
+    expect(changed).toBe(1);
+    expect(listRequests()[0]?.status).toBe("ready");
+    // Read the library once, not once per row.
+    expect(library.calls.filter((call) => call.startsWith("GET /api/v3/movie")).length).toBe(1);
+  });
+
+  it("says Downloading when the queue holds it and no file exists", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const library = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 44, hasFile: false }] }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 1, records: [{ movieId: 44 }] } }),
+    });
+
+    await reconcileInFlight({ fetchImpl: library.fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 });
+    expect(listRequests()[0]?.status).toBe("downloading");
+  });
+
+  it("leaves the row alone when arr cannot be read", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const changed = await reconcileInFlight({ fetchImpl: unreachable, now: () => Date.now() + STATUS_TTL_MS + 1 });
+
+    expect(changed).toBe(0);
+    expect(listRequests()[0]?.status).toBe("requested");
+  });
+
+  it("costs nothing when every row was checked inside the TTL", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+    await reconcileInFlight({
+      fetchImpl: stub({
+        "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 44, hasFile: false }] }),
+        "GET /api/v3/queue": () => ({ status: 200, body: { records: [] } }),
+      }).fetchImpl,
+      now: () => Date.now() + STATUS_TTL_MS + 1,
+    });
+
+    const second = stub({});
+    const changed = await reconcileInFlight({ fetchImpl: second.fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 2 });
+    expect(changed).toBe(0);
+    expect(second.calls).toHaveLength(0);
   });
 });

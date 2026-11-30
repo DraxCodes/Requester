@@ -8,6 +8,7 @@ import { addMovie, deleteMovie, lookupMovie, movieQueued, probeMovie, readMovie,
 import { addSeries, deleteSeries, lookupSeries, probeSeries, readSeries, seriesQueued } from "./sonarr";
 import { deriveStatus, STATUS_TTL_MS } from "./status";
 import type { DownloadProgress } from "./progress";
+import { readArrSnapshot, type ArrSnapshot } from "./snapshot";
 
 /**
  * The arr seam: the rest of the app learns four verbs and never which app is
@@ -18,7 +19,9 @@ export type { ArrDeps, ArrFailure } from "./client";
 export type { ArrDefaults, ArrChoices } from "./defaults";
 export type { AddResult, LookupResult, ProbeResult, TitleSnapshot } from "./radarr";
 export type { DownloadProgress } from "./progress";
-export { STATUS_TTL_MS } from "./status";
+export type { ArrSnapshot } from "./snapshot";
+export { readArrSnapshot };
+export { STATUS_TTL_MS, deriveStatus } from "./status";
 export { setupBlock } from "./configured";
 export { listChoices, resolveDefaults, saveStoredDefaults, storedDefaults };
 export {

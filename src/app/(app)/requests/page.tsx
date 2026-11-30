@@ -4,7 +4,7 @@ import { askedLabel, failureSentence, integrationFor, untitledLabel } from "@/li
 import { RequestControl } from "@/components/request/request-control";
 import { getSessionUser } from "@/server/auth/session";
 import { listChoices, storedDefaults } from "@/server/arr";
-import { listRequests, toView, type RequestListItem } from "@/server/requests";
+import { listRequests, reconcileInFlight, toView, type RequestListItem } from "@/server/requests";
 import { listIntegrations } from "@/server/settings";
 import { INTEGRATION_TYPES, integrationLabel, type IntegrationType } from "@/lib/integration";
 import { RequestSetup, type SetupRow } from "./setup-form";
@@ -117,6 +117,11 @@ export default async function RequestsPage({
         }),
       )
     : [];
+
+  // The list is the only surface a finished download has: nobody opens a title
+  // page to find out it arrived. One library read per app (cached) puts every
+  // in-flight row back in line with arr before the page renders.
+  await reconcileInFlight().catch(() => 0);
 
   const items = listRequests();
 
