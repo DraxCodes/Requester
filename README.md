@@ -38,6 +38,10 @@ The shelf is built from TMDB: **popular this week**, **films in cinemas soon** a
 week**, with an All / Films / Series filter and search over the whole catalogue. Open a title for its
 cast, trailer, seasons and episodes.
 
+Every title page ends with three discovery rails: **more like this**, **more with the lead actor**
+and **more from the director** — or, for a series, its creator. Each rail is its own cached list, so
+one slow endpoint costs one rail rather than the page.
+
 Posters are proxied by the app itself, kept in fixed 2:3 boxes with a blur placeholder, so the shelf
 reads as a complete wall before the images land — and never shifts under a thumb.
 
@@ -87,7 +91,8 @@ it at a release manifest — whether a newer version exists. It never updates it
     <td width="50%"><img src="docs/screenshots/browse-light.webp" width="430" alt="Browse, light theme"><br><sub><b>Browse</b> — the same shelf in light</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/title-dark.webp" width="430" alt="A series page with poster, Ask for it button and cast"><br><sub><b>Title</b> — poster, one ask button and cast</sub></td>
+    <td><img src="docs/screenshots/title-dark.webp" width="430" alt="A title page with poster, Ask for it button, cast and facts"><br>
+      <img src="docs/screenshots/title-rails-dark.webp" width="430" alt="Three discovery rails: More like this, More with Tom Holland and More from Jon Watts"><br><sub><b>Title</b> — one ask button, the cast and what to watch next</sub></td>
     <td><img src="docs/screenshots/season-dark.webp" width="430" alt="A season page with cover art and episode rows"><br><sub><b>Season</b> — cover art, stills, dates and synopses</sub></td>
   </tr>
   <tr>

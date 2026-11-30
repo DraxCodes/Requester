@@ -23,6 +23,12 @@ of the shelf and of browse; never "carousel", "slider" or "wall".
 **List** — one TMDB endpoint's titles as the app caches them, in one `shelf` row. A rail
 renders one list; a kind filter changes which list the popular rail is backed by.
 
+**Title rail** — one of the three discovery rails at the end of a title page: **More like
+this** (TMDB's similar list), **More with …** (the top-billed actor's combined credits) and
+**More from …** (the film's director or the series' creator). Each is an ordinary cached
+`shelf` row with a parameterised id (`similar:<kind>:<id>` or `person:<id>:cast|crew`), so it
+goes stale independently and a dead endpoint costs one rail.
+
 **Kind filter** — All · Films · Series. One per page, in the URL as `?type=`, never a
 per-rail control.
 
