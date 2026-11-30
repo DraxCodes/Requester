@@ -95,7 +95,7 @@ export function NotifyForm({
 
       <form action={test} className="mt-2">
         <TestRow configured={configured} />
-        {testState ? (
+        {testState && configured ? (
           <p
             role={testState.ok ? "status" : "alert"}
             className={`mt-2 text-sm leading-relaxed ${testState.ok ? "text-muted" : "text-danger"}`}
