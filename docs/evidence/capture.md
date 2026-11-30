@@ -1,9 +1,9 @@
 # Capture report
 
-- Commit: `97c6e89` + uncommitted changes
+- Commit: `6541a94` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
-- Server: the real production build on http://localhost:3110, verify-only secrets
+- Server: the real production build on http://localhost:3100, verify-only secrets
 
 ## Screenshots
 
@@ -348,7 +348,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the overview leads with three zero numbers when nothing has been asked | Administration: week 0, ready 0, failed 0 |
 | PASS | the empty overview draws its designed empty chart, not an axis of nothing | No requests in the last 8 weeks.The chart fills in as people ask.Browse titles |
 | PASS | the section nav names all five routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/invitations / /settings/vault |
-| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (7 of 7) |
+| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (8 of 8) |
 | PASS | the overview never says Connected | absent |
 | PASS | no horizontal overflow on the overview at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the overview at 900 dark | 900 <= 900 |
@@ -371,7 +371,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on invitations at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on invitations at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on invitations at 900 light | 900 <= 900 |
-| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (7 of 7 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (8 of 8 migrations) / UpdateUp to date · checked just nowCheck now |
 | PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
 | PASS | a reload inside the freshness window does not check the feed again | 1 then 1 calls |
 | PASS | Check now names a newer release in place | 1 call(s) |
@@ -429,9 +429,17 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the chip flips to On its way and its box holds its width to within 1px | “On its way” · before 152px, during 152px, after 152px |
 | PASS | after the flip the chip is inert, is not the filled element, and has the focus | tag p, filled controls 0, focused true |
 | PASS | the flip is announced: the word lands in a polite live region | role status, aria-live polite, “On its way” |
-| PASS | the tap reached arr: the stub saw the lookup, the POST and the read-back | GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie/lookup?term=tmdb%3A634649 / POST /api/v3/movie |
+| PASS | the tap reached arr: the stub saw the lookup, the POST and the read-back | GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie/lookup?term=tmdb%3A634649 / POST /api/v3/movie |
 | PASS | the chip never says released or ended | On its way |
 | PASS | the flip holds its box at 900 too, before, during and after the tap | “On its way” · before 152px, during 152px, after 152px |
+| PASS | a title Radarr already tracks says so after one probe, without a tap | Already in Radarr on p · 0 filled control(s) |
+| PASS | the probe asked the library directly and never added anything | GET /api/v3/movie?tmdbId=438631 / GET /api/v3/movie/7200 / GET /api/v3/queue?page=1&pageSize=10&includeMovie=true&movieIds=7200 |
+| PASS | no horizontal overflow on the already-in-arr chip at 375 dark | 375 <= 375 |
+| PASS | no horizontal overflow on the already-in-arr chip at 900 dark | 900 <= 900 |
+| PASS | no horizontal overflow on the already-in-arr chip at 375 light | 375 <= 375 |
+| PASS | no horizontal overflow on the already-in-arr chip at 900 light | 900 <= 900 |
+| PASS | a poster card names the app that already tracks the title | In Radarr · radarr |
+| PASS | the card read SQLite instead of probing the title again | GET /api/v3/movie |
 | PASS | a row per request state, plus a series, was seeded | 5 rows |
 | PASS | the requested chip says “On its way” | On its way on p |
 | PASS | no horizontal overflow on the requested chip at 375 dark | 375 <= 375 |
@@ -439,7 +447,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the requested chip at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the requested chip at 900 light | 900 <= 900 |
 | PASS | the downloading chip says “Downloading” | Downloading on p |
-| PASS | a downloading row asked the queue, not just the movie | GET /api/v3/queue?page=1&pageSize=10&includeMovie=true&movieIds=7001 / GET /api/v3/queue?page=1&pageSize=10&includeMovie=true&movieIds=7002 |
+| PASS | a downloading row asked the queue, not just the movie | GET /api/v3/queue?page=1&pageSize=10&includeMovie=true&movieIds=7200 / GET /api/v3/queue?page=1&pageSize=10&includeMovie=true&movieIds=7001 / GET /api/v3/queue?page=1&pageSize=10&includeMovie=true&movieIds=7002 |
 | PASS | no horizontal overflow on the downloading chip at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the downloading chip at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the downloading chip at 375 light | 375 <= 375 |
@@ -540,7 +548,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading, the rails and the chips | Results for “dune” — 0 rails, 0 chip groups |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 23645 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 25232 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
@@ -561,7 +569,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | every keyboard stop shows a focus ring on the vault (`/settings/vault`) | 18/18 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 66/66 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 12/12 |
+| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 11/11 |
 | PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 6/6 |
 | PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 6/6 |
 | PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 15/15 |
@@ -575,7 +583,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 55, browse 66 |
 | PASS | the integrations tab order reaches both integrations | 27 stops, page / form / radarr / sonarr |
 | PASS | the accounts tab order reaches the add form and a role control | 17 stops |
-| PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Vault / Test a connection / See all requests / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Raya and the Last Dragon / Zack Snyder's Justice League / Manage accounts / Check now / Back to the shelf |
+| PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Vault / Test a connection / See all requests / Spider-Man: No Way Home / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Raya and the Last Dragon / Manage accounts / Check now / Back to the shelf |
 | PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Vault / Add an account instead |
 | PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it / a:Science Fiction |
 | PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse / Animation / Adventure |
