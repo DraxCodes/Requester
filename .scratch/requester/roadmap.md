@@ -80,6 +80,32 @@ and its two companions fall out of the same arr client work.
 **Acceptance:** a real Radarr download shows live progress on `/requests` and the title page; a
 cancel removes from arr and keeps the row; the webhook fires once per completion.
 
+**As built (2026-11-30).** All three slices shipped, plus two rounds of follow-up on
+reported defects:
+
+- **Progress in the chip** (`a5e132e`): the queue read returns `size`/`sizeleft`/`timeleft` for this
+  title, so the chip says `Downloading · 42%` with `~18 minutes left`. Progress is derived on the
+  same read as the word and is never stored — a percentage in SQLite would outlive the download.
+- **Cancel** (`5d5f93c`, `f7c2116`): removes the queue item with `removeFromClient=true` *before*
+  deleting the record, because deleting the record alone leaves the client downloading. Row becomes
+  `cancelled`, never deleted; files stay on disk and the copy says so.
+- **Notify on ready** (`d031a6c`, `270c288`): one webhook, encrypted at rest, masked in every
+  response, fired on the transition into Ready. One payload body for Discord (`content`), ntfy
+  (`text`) and Gotify (`title`/`message`). Settings has an Alerts card with Save and a real Send a
+  test, verified by pointing it at a local receiver and reading the JSON it received.
+
+Two defects the household found inside a day, both fixed:
+
+- **A finished film still said On its way.** The list never re-read a row: only the chip on a title
+  page refreshes, and the list sets `refreshOnMount={false}` so twenty rows are not forty sockets.
+  `reconcileInFlight` now reads one library and one queue per app (cached a minute) on the list page
+  (`e07d4e2`).
+- **Turnaround was five minutes plus a manual reload.** The snapshot cache was five minutes and
+  nothing re-rendered the page. Cache is now a minute, the household's own Plex index is consulted
+  first, and `LiveRefresh` re-renders every 45s while anything is in flight (`b0fae68`). That
+  component was imported and never mounted for one commit (`7931953`) — an edit lost to a line-ending
+  mismatch, which is why it now carries `data-live-refresh` and render tests.
+
 ---
 
 ## Phase 3 — Ask for the right amount
@@ -93,6 +119,23 @@ cancel removes from arr and keeps the row; the webhook fires once per completion
 **Schema:** `request.season_scope`.
 **Acceptance:** asking for S3 only monitors S3 in Sonarr; partial season shows "3 of 8 owned";
 "dune part 2" and "the batman" both land; filter tabs keep their state in the URL.
+
+**As built (2026-11-30).**
+
+- **Season requests** (`3923440`): `request.season_scope` (migration 0008), a Sonarr add body that
+  monitors only the seasons asked for with the add-level monitor set to `none`, a per-season ask on
+  the season page, and `Season 3` / `Seasons 1–4` in the chip. A row arr already answered for is not
+  re-added under a narrower scope — merging is a later lane, and relabelling an existing whole-series
+  ask would be a lie.
+- **Cut, order, count** (`3f4c5da`): All / Still coming / Ready / Mine as URL-linked cuts with counts,
+  and an order switch that puts the word needing a person first.
+- **Half-remembered search** (`4bc6409`): the typed words first, the relaxed words second ("The
+  Batman" → "Batman"), then the two typed catalogues and a dedupe. Paging never re-asks. No fuzzy
+  matching on purpose: a confident wrong film is worse than an empty page.
+
+Known gap, deliberately not in this phase: asking for season 3 of a series that already has a
+whole-series row does nothing yet. It needs a Sonarr `PUT /series/{id}` that merges monitoring, and a
+row whose scope can grow — a smaller, safer lane than the add path.
 
 ---
 
