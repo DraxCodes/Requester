@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { cardGenreLabel } from "@/lib/genres";
-import { availabilityKey, availabilityName, type AvailabilityMap } from "@/lib/library";
+import { integrationLabel } from "@/lib/integration";
+import { availabilityKey, availabilityName, type ArrPresenceMap, type AvailabilityMap } from "@/lib/library";
 import { posterUrl } from "@/lib/poster";
+import { integrationFor } from "@/lib/request-copy";
 import type { ShelfTitle } from "@/server/metadata";
 import { AvailabilityTag } from "./availability-tag";
 
@@ -19,16 +21,19 @@ import { AvailabilityTag } from "./availability-tag";
  * instead of the alt text, the caption and the meta row in sequence.
  *
  * `availability` is the page's one batch read, keyed by `mediaType:tmdbId`. A
- * card never asks the database or Plex for itself.
+ * card never asks the database or Plex for itself. `arrPresence` is the second
+ * batch, from the cached arr index; Plex wins when both claim the title.
  */
 export function PosterCard({
   title,
   priority = false,
   availability,
+  arrPresence,
 }: {
   title: ShelfTitle;
   priority?: boolean;
   availability?: AvailabilityMap;
+  arrPresence?: ArrPresenceMap;
 }) {
   const full = posterUrl(title.posterPath, "w342");
   const retina = posterUrl(title.posterPath, "w500");
@@ -36,9 +41,12 @@ export function PosterCard({
   const kind = title.mediaType === "tv" ? "Series" : "Film";
   const genre = cardGenreLabel(title);
   const label = `${title.title}${title.year ? ` (${title.year})` : ""}`;
-  const sources = availability?.get(availabilityKey(title.mediaType, title.tmdbId)) ?? [];
+  const key = availabilityKey(title.mediaType, title.tmdbId);
+  const sources = availability?.get(key) ?? [];
   const ownedName = availabilityName(sources);
-  const accessibleName = [label, genre, ownedName].filter(Boolean).join(", ");
+  const arrType = sources.length === 0 && arrPresence?.has(key) ? integrationFor(title.mediaType) : null;
+  const arrName = arrType ? `in ${integrationLabel(arrType)}` : null;
+  const accessibleName = [label, genre, ownedName, arrName].filter(Boolean).join(", ");
   const meta = [title.year ?? "—", kind, genre].filter(Boolean).join(" · ");
 
   return (
@@ -83,7 +91,7 @@ export function PosterCard({
             </span>
           )}
 
-          <AvailabilityTag sources={sources} />
+          <AvailabilityTag sources={sources} arrType={arrType} />
         </div>
 
         <h2 className="mt-2 line-clamp-2 min-h-[2lh] text-sm font-medium leading-snug text-foreground group-hover:underline group-hover:underline-offset-4">

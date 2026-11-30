@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { AvailabilityMap } from "@/lib/library";
+import type { ArrPresenceMap, AvailabilityMap } from "@/lib/library";
 import { PosterWall } from "@/components/poster/poster-wall";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import type { SearchResult } from "@/server/metadata";
@@ -20,10 +20,12 @@ export function SearchResults({
   search,
   isAdmin,
   availability,
+  arrPresence,
 }: {
   search: SearchResult;
   isAdmin: boolean;
   availability?: AvailabilityMap;
+  arrPresence?: ArrPresenceMap;
 }) {
   const { query, titles, page, totalPages, state } = search;
 
@@ -83,7 +85,7 @@ export function SearchResults({
       ) : (
         <>
           <div className="mt-2">
-            <PosterWall titles={titles} availability={availability} />
+            <PosterWall titles={titles} availability={availability} arrPresence={arrPresence} />
           </div>
 
           {totalPages > 1 ? (

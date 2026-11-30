@@ -101,12 +101,13 @@ describe("a title the app has never seen", () => {
     sessionMock.mockResolvedValue({ id: "u1", name: "Watcher", email: "w@example.test", role: "admin" });
   });
 
-  it("answers 404 without opening a socket, for either intent", async () => {
+  it("answers 404 without opening a socket, for every intent", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     expect((await post(VALID)).status).toBe(404);
     expect((await post({ ...VALID, intent: "refresh" })).status).toBe(404);
+    expect((await post({ ...VALID, intent: "probe" })).status).toBe(404);
 
     // The guard is what stops an arbitrary integer spending the admin's key.
     expect(fetchMock).not.toHaveBeenCalled();
@@ -117,6 +118,15 @@ describe("a title the app has never seen", () => {
     // No integration row: the answer is the setup sentence, not a 404 — the
     // title is known, so the route reached the seam.
     const response = await post({ ...VALID, intent: "refresh" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "none", blocked: "unconfigured" });
+  });
+
+  it("probes a cached title and reaches the same setup answer", async () => {
+    cacheTitle();
+
+    const response = await post({ ...VALID, intent: "probe" });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ status: "none", blocked: "unconfigured" });

@@ -36,6 +36,14 @@ export const integration = sqliteTable("integration", {
    */
   librarySyncedAt: integer("library_synced_at", { mode: "timestamp" }),
   libraryError: text("library_error"),
+  /**
+   * The last attempt to refresh the cheap presence index (the title ids arr
+   * manages, for poster cards and the proactive probe). Stamped on failure too,
+   * so a dead arr is retried at most once per TTL instead of once per page view.
+   */
+  presenceCheckedAt: integer("presence_checked_at", { mode: "timestamp" }),
+  /** Why the last presence refresh failed, as an enum id. Never a body or a URL. */
+  presenceError: text("presence_error"),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
 });

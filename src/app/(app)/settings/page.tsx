@@ -195,9 +195,13 @@ export default async function SettingsPage() {
                       {name}
                     </Link>
                     <p className="text-xs text-muted">
-                      <span className="text-foreground">{requestLabel(item.status)}</span>
+                      <span className="text-foreground">{requestLabel(item.status, integrationFor(item.mediaType))}</span>
                       {" · "}
-                      {item.requestedBy ? `asked by ${item.requestedBy} · ` : ""}
+                      {item.origin === "arr"
+                        ? `in ${integrationLabel(integrationFor(item.mediaType))} · `
+                        : item.requestedBy
+                          ? `asked by ${item.requestedBy} · `
+                          : ""}
                       {askedLabel(item.createdAt, now)}
                     </p>
                   </li>

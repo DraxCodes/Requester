@@ -37,6 +37,7 @@ export function recordRequest({
   status,
   requestedBy,
   checkedAt,
+  origin = "asked",
 }: {
   mediaType: MediaType;
   tmdbId: number;
@@ -44,6 +45,8 @@ export function recordRequest({
   status: RequestStatus;
   requestedBy: string | null;
   checkedAt: Date | null;
+  /** `asked` for a person's tap, `arr` for the proactive probe. */
+  origin?: "asked" | "arr";
 }): RequestRow {
   const now = new Date();
   getDb()
@@ -58,12 +61,23 @@ export function recordRequest({
       statusStale: false,
       lastError: null,
       requestedBy,
+      origin,
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: [request.mediaType, request.tmdbId],
-      set: { arrId, status, statusCheckedAt: checkedAt, statusStale: false, lastError: null, updatedAt: now },
+      set: {
+        arrId,
+        status,
+        statusCheckedAt: checkedAt,
+        statusStale: false,
+        lastError: null,
+        // A person's tap upgrades a probe's discovery; a probe never downgrades
+        // a row somebody asked for.
+        ...(origin === "asked" ? { origin } : {}),
+        updatedAt: now,
+      },
     })
     .run();
 

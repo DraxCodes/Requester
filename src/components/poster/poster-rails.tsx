@@ -1,4 +1,4 @@
-import type { AvailabilityMap } from "@/lib/library";
+import type { ArrPresenceMap, AvailabilityMap } from "@/lib/library";
 import type { BrowseSection } from "@/server/metadata";
 import { PosterRail } from "./poster-rail";
 
@@ -14,9 +14,11 @@ import { PosterRail } from "./poster-rail";
 export function PosterRails({
   sections,
   availability,
+  arrPresence,
 }: {
   sections: BrowseSection[];
   availability?: AvailabilityMap;
+  arrPresence?: ArrPresenceMap;
 }) {
   return (
     <div className="mt-10 sm:mt-12">
@@ -26,6 +28,7 @@ export function PosterRails({
           section={section}
           priority={index === 0}
           availability={availability}
+          arrPresence={arrPresence}
         />
       ))}
     </div>

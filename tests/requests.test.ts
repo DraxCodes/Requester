@@ -3,7 +3,7 @@ import { getDb } from "@/server/db";
 import { integration, mediaCache, request, user } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
 import { saveStoredDefaults } from "@/server/arr";
-import { createRequest, getRequestState, listRequests, refreshRequest } from "@/server/requests";
+import { createRequest, getRequestState, listRequests, probeRequest, refreshRequest } from "@/server/requests";
 import { STATUS_TTL_MS } from "@/server/arr";
 
 /**
@@ -540,5 +540,97 @@ describe("the list", () => {
       .run();
 
     expect(listRequests()[0]).toMatchObject({ tvdbId: 121361, status: "failed" });
+  });
+});
+
+describe("the proactive probe", () => {
+  it("adopts a film arr already tracks, and says Already in Radarr", async () => {
+    configureRadarr();
+    const { fetchImpl, calls } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 1330, tmdbId: 603, hasFile: false }] }),
+      "GET /api/v3/movie/1330": () => ({ status: 200, body: { id: 1330, hasFile: false } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    const state = await probeRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl });
+
+    expect(state.status).toBe("inArr");
+    expect(state.failure).toBeNull();
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+    // The probe asks the library directly; it never spends the lookup call.
+    expect(calls.filter((call) => call.includes("/movie/lookup"))).toHaveLength(0);
+
+    const row = getDb().select().from(request).get();
+    expect(row?.origin).toBe("arr");
+    expect(row?.arrId).toBe(1330);
+    expect(row?.requestedBy).toBeNull();
+    expect(listRequests()[0]).toMatchObject({ origin: "arr", status: "inArr" });
+  });
+
+  it("lets a file turn a discovered film into Ready to watch", async () => {
+    configureRadarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 12, tmdbId: 603, hasFile: true }] }),
+      "GET /api/v3/movie/12": () => ({ status: 200, body: { id: 12, hasFile: true } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    const state = await probeRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl });
+    expect(state.status).toBe("ready");
+  });
+
+  it("finds a series by its tvdb id and says Already in Sonarr", async () => {
+    configureSonarr();
+    const series = { id: 175, tvdbId: 121361, tmdbId: 1399, title: "Game of Thrones" };
+    const { fetchImpl, calls } = stub({
+      "GET /api/v3/series": () => ({ status: 200, body: [series] }),
+      "GET /api/v3/series/175": () => ({
+        status: 200,
+        body: { ...series, statistics: { episodeFileCount: 0, totalEpisodeCount: 73 } },
+      }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0 } }),
+    });
+
+    const state = await probeRequest({ mediaType: "tv", tmdbId: 1399, tvdbId: 121361 }, { fetchImpl });
+
+    expect(state.status).toBe("inArr");
+    expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+    expect(getDb().select().from(request).get()?.origin).toBe("arr");
+  });
+
+  it("writes nothing when arr does not have the title", async () => {
+    configureRadarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+    });
+
+    const state = await probeRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl });
+
+    expect(state).toMatchObject({ status: "none", failure: null, blocked: null });
+    expect(getDb().select().from(request).all()).toHaveLength(0);
+  });
+
+  it("stays silent when arr cannot be reached", async () => {
+    configureRadarr();
+
+    const state = await probeRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: unreachable });
+
+    expect(state).toMatchObject({ status: "none", failure: null });
+    expect(getDb().select().from(request).all()).toHaveLength(0);
+  });
+
+  it("never re-probes a title somebody asked for, and keeps On its way", async () => {
+    configureRadarr();
+    const first = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 44 } }),
+    });
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const probe = await probeRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: unreachable });
+
+    expect(probe.status).toBe("requested");
+    expect(getDb().select().from(request).get()?.origin).toBe("asked");
   });
 });

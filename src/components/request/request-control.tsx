@@ -9,7 +9,7 @@ import {
   requestLabel,
   statusRank,
   type RequestStateView,
-  type RequestStatus,
+  type RequestWord,
 } from "@/lib/request-copy";
 import type { MediaType } from "@/server/metadata";
 import { RequestButton, RequestStatusChip } from "./request-chip";
@@ -61,7 +61,7 @@ export function RequestControl({
   const [busy, setBusy] = useState(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
 
-  async function send(intent: "request" | "refresh"): Promise<RequestStateView | null> {
+  async function send(intent: "request" | "refresh" | "probe"): Promise<RequestStateView | null> {
     try {
       const response = await fetch("/api/request", {
         method: "POST",
@@ -75,11 +75,28 @@ export function RequestControl({
     }
   }
 
-  // One revalidate after paint, and only when the server rendered a word to
-  // revalidate. Never before the first paint: the word is on screen already.
+  // One revalidate after paint. A row the server already has is refreshed
+  // inside its TTL; a title with no row at all is *probed* once, because arr
+  // may already track it and the person should not have to tap to find out.
+  // Never before the first paint: the server's word is on screen already.
   useEffect(() => {
-    if (!refreshOnMount || initial.status === "none") return;
+    if (!refreshOnMount) return;
     let cancelled = false;
+
+    if (initial.status === "none") {
+      if (initial.blocked) return;
+
+      void send("probe").then((next) => {
+        if (cancelled || !next) return;
+        // Only a positive finding moves the chip. A negative probe returns
+        // `none`, and a failed one stays silent: the Ask button is still true.
+        if (next.status !== "none" && statusRank(next.status) > statusRank("none")) setState(next);
+      });
+
+      return () => {
+        cancelled = true;
+      };
+    }
 
     void send("refresh").then((next) => {
       if (cancelled || !next) return;
@@ -118,8 +135,10 @@ export function RequestControl({
   // The chip only shows a word arr proved. `failed` reads as still-requested —
   // the sentence below carries the failure — so the box never claims either a
   // success nobody confirmed or a non-state the server never sent.
-  const chipStatus: RequestStatus =
-    state.status === "ready" || state.status === "downloading" ? state.status : "requested";
+  const chipStatus: RequestWord =
+    state.status === "ready" || state.status === "downloading" || state.status === "inArr"
+      ? state.status
+      : "requested";
 
   return (
     <div className={className} data-request-control="">
@@ -132,6 +151,7 @@ export function RequestControl({
       ) : (
         <RequestStatusChip
           status={chipStatus}
+          label={state.status === "inArr" ? requestLabel("inArr", type) : undefined}
           checkedAt={state.checkedAt}
           stale={state.stale}
           sourceLine={availabilitySourcesLine(state.sources)}

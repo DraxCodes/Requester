@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { posterUrl } from "@/lib/poster";
-import { askedLabel, failureSentence, untitledLabel } from "@/lib/request-copy";
+import { askedLabel, failureSentence, integrationFor, untitledLabel } from "@/lib/request-copy";
 import { RequestControl } from "@/components/request/request-control";
 import { getSessionUser } from "@/server/auth/session";
 import { listChoices, storedDefaults } from "@/server/arr";
@@ -27,10 +27,16 @@ export const metadata = { title: "Requests" };
 
 /** `Film · 1999 · asked by Alex · 3 days ago` — one line, in reading order. */
 function metaFor(item: RequestListItem): string {
+  const origin =
+    item.origin === "arr"
+      ? `in ${integrationLabel(integrationFor(item.mediaType))}`
+      : item.requestedBy
+        ? `asked by ${item.requestedBy}`
+        : "asked";
   const parts = [
     item.mediaType === "tv" ? "Series" : "Film",
     item.year ? String(item.year) : null,
-    item.requestedBy ? `asked by ${item.requestedBy}` : "asked",
+    origin,
     askedLabel(item.createdAt),
   ];
   return parts.filter((part): part is string => part !== null).join(" · ");
@@ -118,7 +124,7 @@ export default async function RequestsPage({
     <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-10 sm:px-6 sm:pt-14">
       <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">Requests</h1>
       <p className="mt-2 max-w-[58ch] text-sm leading-relaxed text-muted">
-        Everything you and everyone else have asked for, newest first.
+        Everything you and everyone else have asked for — plus anything Radarr or Sonarr already track.
       </p>
 
       {configured.length === 0 ? (
@@ -187,7 +193,7 @@ export default async function RequestsPage({
 
       <section className="mt-10">
         <h2 className="text-lg font-semibold tracking-tight text-foreground">
-          {items.length === 0 ? "Nothing yet" : "Asked for"}
+          {items.length === 0 ? "Nothing yet" : "Requests"}
         </h2>
 
         {items.length === 0 ? (

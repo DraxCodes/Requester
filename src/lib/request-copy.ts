@@ -17,6 +17,13 @@ import type { LibrarySource } from "@/lib/library";
 
 export type RequestStatus = "requested" | "downloading" | "ready" | "failed";
 
+/**
+ * A word the chip can show. `inArr` is not an arr status: it is the view's
+ * answer when a title is tracked by Radarr or Sonarr but was not asked for
+ * here, and arr has neither a file nor a queue row to justify "On its way".
+ */
+export type RequestWord = RequestStatus | "inArr";
+
 /** Why a request could not be honoured, or why the last refresh failed. */
 export type RequestFailure =
   | "unconfigured"
@@ -26,8 +33,8 @@ export type RequestFailure =
   | "rejected"
   | "notfound";
 
-/** The chip's five labels. `none` is the absence of a row: nothing asked yet. */
-export function requestLabel(status: RequestStatus | "none"): string {
+/** The chip's labels. `none` is the absence of a row: nothing asked yet. */
+export function requestLabel(status: RequestWord | "none", type?: IntegrationType): string {
   switch (status) {
     case "none":
       return "Ask for it";
@@ -37,6 +44,8 @@ export function requestLabel(status: RequestStatus | "none"): string {
       return "Downloading";
     case "ready":
       return "Ready to watch";
+    case "inArr":
+      return type ? `Already in ${integrationLabel(type)}` : "Already in your library";
     case "failed":
       return "Try again";
   }
@@ -126,7 +135,7 @@ export function integrationFor(mediaType: "movie" | "tv"): IntegrationType {
  * component never has to know which one gave it the value.
  */
 export type RequestStateView = {
-  status: RequestStatus | "none";
+  status: RequestWord | "none";
   checkedAt: string | null;
   stale: boolean;
   failure: RequestFailure | null;
@@ -136,13 +145,16 @@ export type RequestStateView = {
 };
 
 /** Rank of a state, so a refresh can never walk a chip backwards. */
-export function statusRank(status: RequestStatus | "none"): number {
+export function statusRank(status: RequestWord | "none"): number {
   switch (status) {
     case "none":
       return 0;
     case "failed":
       return 0;
     case "requested":
+      return 1;
+    case "inArr":
+      // The same rung as On its way: it is a settled answer, not progress.
       return 1;
     case "downloading":
       return 2;

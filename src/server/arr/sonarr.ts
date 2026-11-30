@@ -9,7 +9,7 @@ import {
 } from "./client";
 import type { ArrDefaults } from "./defaults";
 import { seriesAddBody } from "./payload";
-import type { AddResult, LookupResult, TitleSnapshot } from "./radarr";
+import type { AddResult, LookupResult, ProbeResult, TitleSnapshot } from "./radarr";
 
 /**
  * Sonarr, and the one thing it does differently.
@@ -72,6 +72,32 @@ export async function lookupSeries(
   }
 
   return { ok: true, lookup: { kind: "new", draft: chosen } };
+}
+
+/**
+ * The proactive probe: is the series already in Sonarr?
+ *
+ * With a TVDB id this is the same direct `/series?tvdbId=` query the adopt path
+ * uses. Without one — an old cached payload with no `external_ids` — it falls
+ * back to the TMDB lookup, which is still a single call and already handles the
+ * Mandalorian ambiguity.
+ */
+export async function probeSeries(
+  { tmdbId, tvdbId }: { tmdbId: number; tvdbId?: number | null },
+  deps: ArrDeps = {},
+): Promise<ProbeResult> {
+  if (tvdbId) {
+    const library = await findInLibrary(tvdbId, deps);
+    return library.ok
+      ? { ok: true, arrId: library.arrId }
+      : { ok: false, failure: library.failure ?? "unreachable" };
+  }
+
+  const lookup = await lookupSeries({ tmdbId, tvdbId }, deps);
+  if (!lookup.ok) return lookup;
+  return lookup.lookup.kind === "inLibrary"
+    ? { ok: true, arrId: lookup.lookup.arrId }
+    : { ok: true, arrId: null };
 }
 
 /**

@@ -23,10 +23,18 @@ import {
 
 describe("the five labels", () => {
   it("gives every state one word, and none of them a release date", () => {
-    const labels = (["none", "requested", "downloading", "ready", "failed"] as const).map(requestLabel);
+    const labels = (["none", "requested", "downloading", "ready", "failed"] as const).map((status) =>
+      requestLabel(status),
+    );
     expect(new Set(labels).size).toBe(5);
     expect(labels.join("|")).toBe("Ask for it|On its way|Downloading|Ready to watch|Try again");
     for (const label of labels) expect(label.toLowerCase()).not.toMatch(/released|ended/);
+  });
+
+  it("names the app for a title arr already tracks", () => {
+    expect(requestLabel("inArr", "radarr")).toBe("Already in Radarr");
+    expect(requestLabel("inArr", "sonarr")).toBe("Already in Sonarr");
+    expect(requestLabel("inArr")).toBe("Already in your library");
   });
 
   it("keeps the busy word in place rather than a spinner somewhere else", () => {
@@ -97,8 +105,8 @@ describe("freshness and order", () => {
   });
 
   it("ranks a refresh's states so it can never walk the chip backwards", () => {
-    const order = (["none", "failed", "requested", "downloading", "ready"] as const).map(statusRank);
-    expect(order).toEqual([0, 0, 1, 2, 3]);
+    const order = (["none", "failed", "requested", "inArr", "downloading", "ready"] as const).map(statusRank);
+    expect(order).toEqual([0, 0, 1, 1, 2, 3]);
     for (let i = 1; i < order.length; i += 1) expect(order[i]!).toBeGreaterThanOrEqual(order[i - 1]!);
   });
 });

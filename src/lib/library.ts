@@ -25,6 +25,12 @@ export function availabilityKey(mediaType: "movie" | "tv", tmdbId: number): stri
  */
 export type AvailabilityMap = Map<string, LibrarySource[]>;
 
+/**
+ * The titles a page's one batch read found in Radarr or Sonarr, keyed the same
+ * way. Sparse: a title that is not tracked has no entry.
+ */
+export type ArrPresenceMap = Set<string>;
+
 /** The product's own spelling, used in the admin form and the tag. */
 export function librarySourceLabel(source: LibrarySource): string {
   return source === "jellyfin" ? "Jellyfin" : "Plex";

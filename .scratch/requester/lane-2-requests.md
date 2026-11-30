@@ -540,3 +540,29 @@ evidence run.
 **Not run here:** `scripts/live-arr.mjs` against real Radarr/Sonarr. It needs an operator,
 `--confirm-writes`, and the admin's stored pair; `docs/evidence/live-arr.md` remains the
 "Not run" stub until someone does.
+
+## 8. Proactive presence (follow-up)
+
+The original T1 held that *a render never waits on arr*. This follow-up keeps that promise
+and adds the answer the chip was missing: whether Radarr/Sonarr already track the title.
+
+| # | Decision | Chosen | Why |
+| --- | --- | --- | --- |
+| P1 | Where the check runs | **Client probe after paint** (`intent: "probe"`) | The server word paints first; the probe adds a fact or nothing. A failed probe is silent — it never replaces "Ask for it" with an error the person did not provoke. |
+| P2 | The word | **`inArr`, only when arr has no file and no queue row** | `Ready to watch` / `Downloading` still win. An app-asked title keeps `On its way`; only a probe-discovered row reads *Already in Radarr* / *Already in Sonarr*. |
+| P3 | Persisting discovery | **Adopt a row with `origin: "arr"`** | Reuses the adopt path, so the title appears on `/requests`, its `arr_id` is real, and the normal status TTL keeps it honest. `requestedBy` stays null. |
+| P4 | Poster cards | **Cached presence index, refreshed after the response** | Cards cannot probe: twenty cards would be twenty sockets. `syncArrPresence` reads `/movie` and `/series` once per app per **5 min**; `after()` on `/` and `/browse` refreshes a stale index *after* the response. A cold index costs one page view of tags, never a page-view wait. |
+| P5 | The card's batch | **`arr_presence` plus request rows with an `arr_id`** | The index answers "arr tracks it"; an accepted request answers the same thing immediately, without waiting for the next snapshot. Plex still wins when both claim a title. |
+
+The index is a snapshot, not a mirror: a title added to arr two minutes ago can be a page
+view behind on a *card*. The title page is precise. `presenceCheckedAt` is stamped on failure
+too, so a dead arr is retried at most once per TTL, never once per view.
+
+Evidence on the real build: `title-in-arr-{375,900}-{light,dark}.png` and
+`poster-in-arr-375-{light,dark}.png`. Eight new capture assertions (404 total): a Dune page
+with no request row paints *Ask for it*, then one probe of `/movie?tmdbId=438631` turns it
+into *Already in Radarr* with no tap and no POST; the shelf card for the same title reads
+*In Radarr* from SQLite and never probes that title again. Unit tests cover the index path
+(parse, replace, failure stamp, TTL) in `tests/arr-presence.test.ts`, the probe/adoption
+paths in `tests/requests.test.ts`, and the route intent in `tests/request-route.test.ts`.
+Migration `0007_sour_mercury` (8 applied); both `:3000` and `:3001` rebuilt and health-checked.

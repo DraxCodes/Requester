@@ -4,8 +4,8 @@ import { integrationFor } from "@/lib/request-copy";
 import type { ArrDeps, ArrFailure } from "./client";
 import type { ArrDefaults } from "./defaults";
 import { resolveDefaults, listChoices, saveStoredDefaults, storedDefaults } from "./defaults";
-import { addMovie, lookupMovie, movieQueued, readMovie, type AddResult, type LookupResult } from "./radarr";
-import { addSeries, lookupSeries, readSeries, seriesQueued } from "./sonarr";
+import { addMovie, lookupMovie, movieQueued, probeMovie, readMovie, type AddResult, type LookupResult, type ProbeResult } from "./radarr";
+import { addSeries, lookupSeries, probeSeries, readSeries, seriesQueued } from "./sonarr";
 import { deriveStatus, STATUS_TTL_MS } from "./status";
 
 /**
@@ -15,10 +15,17 @@ import { deriveStatus, STATUS_TTL_MS } from "./status";
 
 export type { ArrDeps, ArrFailure } from "./client";
 export type { ArrDefaults, ArrChoices } from "./defaults";
-export type { AddResult, LookupResult, TitleSnapshot } from "./radarr";
+export type { AddResult, LookupResult, ProbeResult, TitleSnapshot } from "./radarr";
 export { STATUS_TTL_MS } from "./status";
 export { setupBlock } from "./configured";
 export { listChoices, resolveDefaults, saveStoredDefaults, storedDefaults };
+export {
+  ARR_PRESENCE_TTL_MS,
+  arrPresenceForTitles,
+  ensureArrPresenceFresh,
+  parseArrPresence,
+  syncArrPresence,
+} from "./presence";
 
 export function lookupTitle(
   { mediaType, tmdbId, tvdbId }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null },
@@ -46,6 +53,18 @@ export function addTitle(
   return mediaType === "tv"
     ? addSeries({ tmdbId, tvdbId, draft, defaults, deps })
     : addMovie({ tmdbId, draft, defaults, deps });
+}
+
+/**
+ * The probe's one question: does arr already have this title, and what is its
+ * id? No add, no draft, no queue read — the caller decides what the answer
+ * means.
+ */
+export function probeTitle(
+  { mediaType, tmdbId, tvdbId }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null },
+  deps: ArrDeps = {},
+): Promise<ProbeResult> {
+  return mediaType === "tv" ? probeSeries({ tmdbId, tvdbId }, deps) : probeMovie(tmdbId, deps);
 }
 
 /**

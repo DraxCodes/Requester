@@ -1,4 +1,4 @@
-import type { AvailabilityMap } from "@/lib/library";
+import type { ArrPresenceMap, AvailabilityMap } from "@/lib/library";
 import type { ShelfTitle } from "@/server/metadata";
 import { PosterCard } from "./poster-card";
 
@@ -13,10 +13,12 @@ export function PosterWall({
   titles,
   priority = true,
   availability,
+  arrPresence,
 }: {
   titles: ShelfTitle[];
   priority?: boolean;
   availability?: AvailabilityMap;
+  arrPresence?: ArrPresenceMap;
 }) {
   return (
     <ul
@@ -28,6 +30,7 @@ export function PosterWall({
           key={`${title.mediaType}-${title.tmdbId}`}
           title={title}
           availability={availability}
+          arrPresence={arrPresence}
           // The first row is above the fold at every declared width; below it,
           // lazy loading is the honest default.
           priority={priority && index < 4}

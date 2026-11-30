@@ -1,4 +1,5 @@
-import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { integration } from "./foundation";
 
 /**
  * Lane 2 (requests & integrations) owns this file.
@@ -39,8 +40,45 @@ export const request = sqliteTable(
     lastError: text("last_error"),
     /** The user who asked. `/requests` resolves the first name; no FK — the auth table is Better Auth's. */
     requestedBy: text("requested_by"),
+    /**
+     * How the row came to exist. `asked` is a person tapping Ask for it; `arr`
+     * is the proactive probe finding the title already in Radarr or Sonarr.
+     * Only `arr` rows read "Already in Radarr" when arr has no file and no
+     * queue row — an asked request keeps "On its way".
+     */
+    origin: text("origin", { enum: ["asked", "arr"] }).notNull().default("asked"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
   (table) => [uniqueIndex("request_title_unique").on(table.mediaType, table.tmdbId)],
+);
+
+/**
+ * One title an arr already manages, keyed the way the rest of the app keys a
+ * title.
+ *
+ * This is the poster card's read: a page asks once for every card on screen and
+ * gets SQLite rows, never a socket. The index is a snapshot, refreshed in bulk
+ * by `syncArrPresence` (one `/movie` or `/series` call per app per TTL), so a
+ * title added to arr two minutes ago can be a page-view behind. The title page
+ * does not rely on it: its own probe is precise.
+ *
+ * `arr_id` is kept for debugging and a later lane; the tag needs only presence.
+ */
+export const arrPresence = sqliteTable(
+  "arr_presence",
+  {
+    id: text("id").primaryKey(),
+    integrationId: text("integration_id")
+      .notNull()
+      .references(() => integration.id, { onDelete: "cascade" }),
+    mediaType: text("media_type", { enum: ["movie", "tv"] }).notNull(),
+    tmdbId: integer("tmdb_id").notNull(),
+    arrId: integer("arr_id").notNull(),
+    seenAt: integer("seen_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("arr_presence_title_unique").on(table.integrationId, table.mediaType, table.tmdbId),
+    index("arr_presence_lookup_idx").on(table.mediaType, table.tmdbId),
+  ],
 );

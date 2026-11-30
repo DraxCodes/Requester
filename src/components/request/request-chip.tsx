@@ -1,4 +1,4 @@
-import { checkedLabel, requestLabel, type RequestStatus } from "@/lib/request-copy";
+import { checkedLabel, requestLabel, type RequestWord } from "@/lib/request-copy";
 
 /**
  * The chip, presentational only.
@@ -15,10 +15,11 @@ import { checkedLabel, requestLabel, type RequestStatus } from "@/lib/request-co
 
 type Tone = "accent" | "success" | "danger" | "muted";
 
-function toneFor(status: RequestStatus | "none"): Tone {
+function toneFor(status: RequestWord | "none"): Tone {
   switch (status) {
     case "requested":
     case "downloading":
+    case "inArr":
       return "accent";
     case "ready":
       return "success";
@@ -81,7 +82,7 @@ export function RequestStatusChip({
   sourceLine,
   innerRef,
 }: {
-  status: RequestStatus;
+  status: RequestWord;
   label?: string;
   checkedAt?: string | null;
   stale?: boolean;

@@ -1,4 +1,4 @@
-import type { AvailabilityMap } from "@/lib/library";
+import type { ArrPresenceMap, AvailabilityMap } from "@/lib/library";
 import type { BrowseSection } from "@/server/metadata";
 import { ScrollRail } from "@/components/ui/scroll-rail";
 import { PosterCard } from "./poster-card";
@@ -22,10 +22,12 @@ export function PosterRail({
   section,
   priority = false,
   availability,
+  arrPresence,
 }: {
   section: BrowseSection;
   priority?: boolean;
   availability?: AvailabilityMap;
+  arrPresence?: ArrPresenceMap;
 }) {
   const headingId = `rail-${section.id}`;
   const note =
@@ -81,6 +83,7 @@ export function PosterRail({
                 key={`${title.mediaType}-${title.tmdbId}`}
                 title={title}
                 availability={availability}
+                arrPresence={arrPresence}
                 // The first rail is above the fold at every declared width; below
                 // it, lazy loading is the honest default.
                 priority={priority && index < 4}

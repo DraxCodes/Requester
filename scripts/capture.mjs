@@ -3170,6 +3170,86 @@ try {
     `“${after900?.label}” · before ${before900?.width}px, during ${during900?.width}px, after ${after900?.width}px`,
   );
 
+  // The proactive probe: a title nobody here has asked for, but Radarr already
+  // tracks. The server has no row, so it paints "Ask for it"; one after-paint
+  // probe turns the chip into "Already in Radarr" without a tap. The same row,
+  // once written, is what makes the poster card say "In Radarr" with no socket.
+  radarrStub.configure({
+    movies: {
+      438631: { arrId: 7200, inLibrary: true, hasFile: false, queued: false, title: "Dune" },
+    },
+  });
+
+  const probeCallsBefore = radarrStub.calls.length;
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/browse/movie/438631`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  const probed = await waitForChip(page, "Already in Radarr");
+  const probedChip = await chipState(page);
+  check(
+    "a title Radarr already tracks says so after one probe, without a tap",
+    probed &&
+      probedChip !== null &&
+      probedChip.label === "Already in Radarr" &&
+      probedChip.tag === "p" &&
+      probedChip.accentControls === 0,
+    `${probedChip?.label} on ${probedChip?.tag} · ${probedChip?.accentControls} filled control(s)`,
+  );
+  const probeCalls = radarrStub.calls.slice(probeCallsBefore);
+  check(
+    "the probe asked the library directly and never added anything",
+    probeCalls.some((call) => call.startsWith("GET /api/v3/movie?tmdbId=438631")) &&
+      !probeCalls.some((call) => call.startsWith("POST")),
+    probeCalls.join(" / ") || "no arr call",
+  );
+
+  const inArrShots = await captureMatrix(
+    page,
+    "title-in-arr",
+    "on the already-in-arr chip",
+    "/browse/movie/438631",
+  );
+
+  // The card's half of the same fact. The row the probe wrote carries the arr
+  // id, so the shelf reads it from SQLite: no per-title socket during a render.
+  const cardCallsBefore = radarrStub.calls.length;
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const inArrCard = page.locator('main a[href="/browse/movie/438631"]').first();
+  await inArrCard.scrollIntoViewIfNeeded();
+  const inArrTag = await inArrCard.evaluate((node) => {
+    const pill = node.querySelector("[data-arr-presence]");
+    return pill
+      ? { text: pill.textContent?.trim() ?? "", kind: pill.getAttribute("data-arr-presence") }
+      : null;
+  });
+  check(
+    "a poster card names the app that already tracks the title",
+    inArrTag?.text === "In Radarr" && inArrTag?.kind === "radarr",
+    `${inArrTag?.text ?? "(no tag)"} · ${inArrTag?.kind ?? "none"}`,
+  );
+  check(
+    "the card read SQLite instead of probing the title again",
+    !radarrStub.calls.slice(cardCallsBefore).some((call) => call.includes("tmdbId=438631")),
+    radarrStub.calls.slice(cardCallsBefore).join(" / ") || "no arr call",
+  );
+  await page.waitForTimeout(150);
+  await inArrCard.screenshot({ path: join(EVIDENCE_DIR, "poster-in-arr-375-dark.png") });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.waitForTimeout(150);
+  await inArrCard.screenshot({ path: join(EVIDENCE_DIR, "poster-in-arr-375-light.png") });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+
   // Four states and a series, seeded the way the store writes them; each title's
   // page reads its word back from the stub. `checked_at` starts null so the first
   // visit is the one that proves the refresh path.

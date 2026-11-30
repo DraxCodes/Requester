@@ -3,7 +3,7 @@ import { getDb } from "@/server/db";
 import { request, session, user } from "@/server/db/schema";
 import { countActiveAdmins } from "@/server/auth/users";
 import { readCachedTitle } from "@/server/metadata";
-import type { RequestFailure, RequestStatus } from "@/lib/request-copy";
+import type { RequestFailure, RequestStatus, RequestWord } from "@/lib/request-copy";
 import { listRequestRowsPage, type RequestRow } from "@/server/requests/store";
 
 /**
@@ -37,9 +37,11 @@ export type AdminRequestItem = {
   mediaType: "movie" | "tv";
   tmdbId: number;
   title: string | null;
-  status: RequestStatus;
+  status: RequestWord;
   /** First name, resolved for the sentence; the id never reaches the screen. */
   requestedBy: string | null;
+  /** `asked` for a tap, `arr` for a title the probe found already tracked. */
+  origin: "asked" | "arr";
   createdAt: Date;
   lastError: RequestFailure | null;
 };
@@ -85,8 +87,9 @@ function toItem(row: RequestRow, names: Map<string, string>): AdminRequestItem {
     mediaType: row.mediaType,
     tmdbId: row.tmdbId,
     title: cached?.title ?? null,
-    status: row.status,
+    status: row.origin === "arr" && row.status === "requested" ? "inArr" : row.status,
     requestedBy: name ? (name.trim().split(/\s+/)[0] ?? null) : null,
+    origin: row.origin,
     createdAt: row.createdAt,
     lastError: (row.lastError as RequestFailure | null) ?? null,
   };

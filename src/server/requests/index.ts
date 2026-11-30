@@ -5,11 +5,12 @@ import type { SessionUser } from "@/server/auth/session";
 import type { LibrarySource, OwnedTitle } from "@/server/library";
 import { ensurePlexFresh, ownedTitle } from "@/server/library";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
-import type { RequestFailure, RequestStateView, RequestStatus } from "@/lib/request-copy";
+import type { RequestFailure, RequestStateView, RequestWord } from "@/lib/request-copy";
 import { integrationFor } from "@/lib/request-copy";
 import {
   addTitle,
   lookupTitle,
+  probeTitle,
   readTitleStatus,
   resolveDefaults,
   setupBlock,
@@ -28,7 +29,7 @@ import { listRequestRows, readRequest, recordRequest, recordStatus, type Request
 
 export type RequestState = {
   /** `none` is the absence of a row: nothing has been asked for this title. */
-  status: RequestStatus | "none";
+  status: RequestWord | "none";
   checkedAt: Date | null;
   /** The last read of arr failed. The word is the last one arr proved. */
   stale: boolean;
@@ -50,8 +51,21 @@ export type RequestListItem = RequestState & {
   /** From lane 1's cache, so a retry from this page can still match the series exactly. */
   tvdbId: number | null;
   requestedBy: string | null;
+  /** `asked` for a tap, `arr` for a title the probe found already tracked. */
+  origin: "asked" | "arr";
   createdAt: Date;
 };
+
+/**
+ * The word a stored row shows.
+ *
+ * The database's four statuses describe the last read of arr. `inArr` is a
+ * view-level word: a discovered title that arr tracks but is not fetching has
+ * no honest "On its way", because nobody asked this app to fetch it.
+ */
+function shownStatus(row: RequestRow): RequestWord {
+  return row.origin === "arr" && row.status === "requested" ? "inArr" : row.status;
+}
 
 function stateFor(
   row: RequestRow | null,
@@ -62,7 +76,7 @@ function stateFor(
     return { status: "none", checkedAt: null, stale: false, failure: null, blocked, sources };
   }
   return {
-    status: row.status,
+    status: shownStatus(row),
     checkedAt: row.statusCheckedAt,
     stale: row.statusStale,
     failure: (row.lastError as RequestFailure | null) ?? null,
@@ -193,6 +207,7 @@ export async function createRequest(
       status: "requested",
       requestedBy: actor?.id ?? null,
       checkedAt: null,
+      origin: "asked",
     });
     return refreshRequest({ mediaType, tmdbId }, deps);
   }
@@ -211,9 +226,58 @@ export async function createRequest(
     status: "requested",
     requestedBy: actor?.id ?? null,
     checkedAt: new Date(deps.now?.() ?? Date.now()),
+    origin: "asked",
   });
 
   return stateFor(readRequest(mediaType, tmdbId), null);
+}
+
+/**
+ * The proactive probe: the title page asks arr after first paint whether
+ * someone already added this title.
+ *
+ * It writes only on a positive answer, and the row remembers `origin: "arr"`
+ * so the chip can say *Already in Radarr* rather than promising a download
+ * nobody asked this app to start. A failed probe is silent — it adds a fact or
+ * nothing; it must not replace a working "Ask for it" with a failure sentence
+ * the person did not provoke by tapping.
+ *
+ * The route's `hasSeenTitle` guard runs before this, so the ids here are ones
+ * the app has already cached or requested.
+ */
+export async function probeRequest(
+  { mediaType, tmdbId, tvdbId }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null },
+  deps: ArrDeps = {},
+): Promise<RequestState> {
+  const owned = ownedTitle(mediaType, tmdbId);
+  if (owned) return ownedState(owned);
+
+  // A row is already a definite answer. Probing again would be a socket spent
+  // to learn something the chip is already showing.
+  const existing = readRequest(mediaType, tmdbId);
+  if (existing) return stateFor(existing, null);
+
+  const blocked = setupBlock(mediaType);
+  if (blocked) return stateFor(null, blocked);
+
+  const probe = await probeTitle({ mediaType, tmdbId, tvdbId }, deps);
+  if (!probe.ok || probe.arrId === null) {
+    return { status: "none", checkedAt: null, stale: false, failure: null, blocked: null, sources: [] };
+  }
+
+  recordRequest({
+    mediaType,
+    tmdbId,
+    arrId: probe.arrId,
+    status: "requested",
+    requestedBy: null,
+    checkedAt: null,
+    origin: "arr",
+  });
+
+  // checkedAt is null, so this reads the title and queue now and settles on
+  // Ready to watch / Downloading / Already in arr.
+  return refreshRequest({ mediaType, tmdbId }, deps);
 }
 
 /**
@@ -280,6 +344,7 @@ export function listRequests(): RequestListItem[] {
       posterPath: cached?.posterPath ?? null,
       tvdbId: cached?.externalIds?.tvdbId ?? null,
       requestedBy: requestedBy ? (requestedBy.trim().split(/\s+/)[0] ?? null) : null,
+      origin: row.origin,
       createdAt: row.createdAt,
     };
   });

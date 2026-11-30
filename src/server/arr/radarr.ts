@@ -37,6 +37,9 @@ export type AddResult =
 
 export type TitleSnapshot = { inLibrary: boolean; hasFile: boolean };
 
+/** Does arr already have this title? The probe's one question, with no add. */
+export type ProbeResult = { ok: true; arrId: number | null } | { ok: false; failure: ArrFailure };
+
 function movieDraft(entry: Record<string, unknown>, tmdbId: number): Record<string, unknown> | null {
   if (numberField(entry, "tmdbId") !== tmdbId) return null;
   if (typeof entry.title !== "string" || !entry.title) return null;
@@ -73,6 +76,21 @@ export async function lookupMovie({ tmdbId }: { tmdbId: number }, deps: ArrDeps 
 
   // An empty lookup is a title Radarr does not know. That is a sentence, not a throw.
   return { ok: true, lookup: { kind: "absent" } };
+}
+
+/**
+ * The proactive probe: is the film already in Radarr?
+ *
+ * `/movie?tmdbId=` is the direct query and answers `[]` for a title that is
+ * not there, so this is one call and no draft. It deliberately does not look
+ * the title up: a probe that Radarr cannot answer should cost one request, not
+ * two, and "not in the library" is the only other answer the chip needs.
+ */
+export async function probeMovie(tmdbId: number, deps: ArrDeps = {}): Promise<ProbeResult> {
+  const library = await findInLibrary(tmdbId, deps);
+  return library.ok
+    ? { ok: true, arrId: library.arrId }
+    : { ok: false, failure: library.failure ?? "unreachable" };
 }
 
 export async function addMovie({

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { GenreFilter } from "@/components/browse/genre-filter";
 import { TypeFilter } from "@/components/browse/type-filter";
 import { PosterRails } from "@/components/poster/poster-rails";
@@ -15,6 +16,7 @@ import {
 import { genreBySlug, genreMissingKindCopy, genreSubtitle } from "@/lib/genres";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { getSessionUser } from "@/server/auth/session";
+import { arrPresenceForTitles, ensureArrPresenceFresh } from "@/server/arr";
 import { availabilityForTitles } from "@/server/library";
 import { getBrowseSections, searchTitles } from "@/server/metadata";
 import { SearchResults } from "./search-results";
@@ -50,9 +52,12 @@ export default async function BrowsePage({
     ? []
     : await getBrowseSections({ filter, genre, sort, force: refresh === "1" });
   // One batch for whichever surface is about to draw: search results or rails.
-  const availability = availabilityForTitles(
-    search ? search.titles : sections.flatMap((section) => section.titles),
-  );
+  const drawn = search ? search.titles : sections.flatMap((section) => section.titles);
+  const availability = availabilityForTitles(drawn);
+  // The cached arr index, read from SQLite. It is refreshed after the response
+  // so a cold index costs a page view's tags, never a page-view wait.
+  const arrPresence = arrPresenceForTitles(drawn);
+  after(() => ensureArrPresenceFresh());
 
   const current = await getSessionUser();
   const isAdmin = current?.role === "admin";
@@ -152,7 +157,9 @@ export default async function BrowsePage({
         </Button>
       </form>
 
-      {search ? <SearchResults search={search} isAdmin={isAdmin} availability={availability} /> : null}
+      {search ? (
+        <SearchResults search={search} isAdmin={isAdmin} availability={availability} arrPresence={arrPresence} />
+      ) : null}
 
       {unconfigured ? (
         <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
@@ -244,7 +251,9 @@ export default async function BrowsePage({
         </div>
       ) : null}
 
-      {!search && hasRails ? <PosterRails sections={sections} availability={availability} /> : null}
+      {!search && hasRails ? (
+        <PosterRails sections={sections} availability={availability} arrPresence={arrPresence} />
+      ) : null}
 
       {!search && hasRails && retryable ? (
         <p className="mt-10 text-sm text-muted">
