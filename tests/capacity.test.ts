@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { getDb } from "@/server/db";
+import { integration } from "@/server/db/schema";
+import { saveIntegration } from "@/server/settings";
+import { medianRuntime, profileMegabytesPerMinute, readCapacity } from "@/server/capacity";
+
+const GB = 1024 * 1024 * 1024;
+const MB = 1024 * 1024;
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+beforeEach(() => {
+  const db = getDb();
+  db.delete(integration).run();
+  saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr.test:7878", secret: "radarr-key-1234567890abcd" });
+});
+
+describe("profileMegabytesPerMinute", () => {
+  it("reads the largest allowed band", () => {
+    const body = {
+      id: 7,
+      items: [
+        { quality: { name: "Bluray-1080p" }, allowed: true, maxSize: 120 },
+        { quality: { name: "WEBDL-720p" }, allowed: true, maxSize: 40 },
+        { quality: { name: "Remux" }, allowed: false, maxSize: 400 },
+      ],
+    };
+    expect(profileMegabytesPerMinute(body)).toBe(120);
+  });
+
+  it("is null when nothing is allowed", () => {
+    expect(profileMegabytesPerMinute({ items: [{ allowed: false, maxSize: 120 }] })).toBeNull();
+    expect(profileMegabytesPerMinute(null)).toBeNull();
+  });
+});
+
+describe("medianRuntime", () => {
+  it("takes the middle of the library's runtimes", () => {
+    expect(medianRuntime([{ runtime: 90 }, { runtime: 110 }, { runtime: 400 }])).toBe(110);
+  });
+
+  it("ignores films with no runtime", () => {
+    expect(medianRuntime([{ runtime: 0 }, { runtime: 100 }])).toBe(100);
+    expect(medianRuntime([])).toBeNull();
+  });
+});
+
+describe("readCapacity", () => {
+  it("multiplies the profile's ceiling by the library's typical runtime", async () => {
+    const payload = [
+      { path: "/storage", freeSpace: 47 * GB, totalSpace: 500 * GB },
+    ];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/diskspace")) return jsonResponse(payload);
+      if (url.includes("/qualityprofile/7")) return jsonResponse({ items: [{ allowed: true, maxSize: 120 }] });
+      if (url.includes("/movie")) return jsonResponse([{ runtime: 90 }, { runtime: 100 }, { runtime: 110 }]);
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+
+    const capacity = await readCapacity(
+      { mediaType: "movie", rootFolder: "/storage/Movies", qualityProfileId: 7 },
+      { fetchImpl },
+    );
+
+    // 100 minutes × 120 MB = 11.7 GB, and 47 GB of room fits four of those.
+    expect(capacity.estimateBytes).toBe(Math.round(100 * 120 * MB));
+    expect(capacity.fits).toBe(4);
+    expect(capacity.disk?.freeBytes).toBe(47 * GB);
+  });
+
+  it("says nothing about size when the profile is unknown", async () => {
+    const fetchImpl = (async () => jsonResponse([{ path: "/storage", freeSpace: 1, totalSpace: 2 }])) as unknown as typeof fetch;
+    const capacity = await readCapacity(
+      { mediaType: "movie", rootFolder: "/storage", qualityProfileId: null },
+      { fetchImpl },
+    );
+    expect(capacity.estimateBytes).toBeNull();
+    expect(capacity.fits).toBeNull();
+  });
+
+  it("does not guess for television yet", async () => {
+    const fetchImpl = (async () => jsonResponse([{ path: "/storage", freeSpace: 1, totalSpace: 2 }])) as unknown as typeof fetch;
+    const capacity = await readCapacity(
+      { mediaType: "tv", rootFolder: "/storage", qualityProfileId: 4 },
+      { fetchImpl },
+    );
+    expect(capacity.estimateBytes).toBeNull();
+  });
+});

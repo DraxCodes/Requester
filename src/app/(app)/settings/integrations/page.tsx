@@ -14,7 +14,9 @@ import {
   type IntegrationSummary,
 } from "@/server/settings";
 import { INTEGRATION_TYPES, integrationLabel, type IntegrationType } from "@/lib/integration";
-import { readDiskspace, diskspaceLine, type Diskspace } from "@/server/arr";
+import { diskspaceLine } from "@/server/arr";
+import { readCapacity, type Capacity } from "@/server/capacity";
+import { approximate } from "@/server/capacity/estimate";
 import { storedDefaults } from "@/server/arr";
 import { notifySummary } from "@/server/notify";
 import { NotifyForm } from "./notify-form";
@@ -65,11 +67,16 @@ export default async function IntegrationsPage() {
   // much room the disk it writes to has. Two calls at most, on a forced-dynamic
   // page nobody but an admin opens.
   const configuredTypes = INTEGRATION_TYPES.filter((type) => integrations.some((row) => row.type === type));
-  const storage: { type: IntegrationType; root: string; disk: Diskspace | null }[] = await Promise.all(
+  const storage: { type: IntegrationType; root: string; capacity: Capacity }[] = await Promise.all(
     configuredTypes.map(async (type) => {
-      const root = storedDefaults(type)?.rootFolder ?? null;
-      const disk = await readDiskspace({ mediaType: type === "radarr" ? "movie" : "tv", rootFolder: root });
-      return { type, root: root ?? "not set", disk };
+      const defaults = storedDefaults(type);
+      const root = defaults?.rootFolder ?? null;
+      const capacity = await readCapacity({
+        mediaType: type === "radarr" ? "movie" : "tv",
+        rootFolder: root,
+        qualityProfileId: defaults?.qualityProfileId ?? null,
+      });
+      return { type, root: root ?? "not set", capacity };
     }),
   );
 
@@ -125,13 +132,22 @@ export default async function IntegrationsPage() {
             <p className="mt-3 text-sm text-muted">Connect Radarr or Sonarr to see it.</p>
           ) : (
             <ul role="list" className="mt-3 divide-y divide-border">
-              {storage.map(({ type, root, disk }) => (
+              {storage.map(({ type, root, capacity }) => (
                 <li key={type} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
                   <span className="text-foreground">
                     {integrationLabel(type)} <span className="font-mono text-xs text-muted">{root}</span>
                   </span>
                   <span className="tabular-nums text-muted" data-diskspace={type}>
-                    {diskspaceLine(disk)}
+                    {diskspaceLine(capacity.disk)}
+                    {capacity.estimateBytes !== null ? (
+                      <>
+                        {" · "}
+                        <span data-capacity-estimate={type}>
+                          one more is {approximate(capacity.estimateBytes)}
+                          {capacity.fits !== null ? `, room for ${capacity.fits}` : ""}
+                        </span>
+                      </>
+                    ) : null}
                   </span>
                 </li>
               ))}
