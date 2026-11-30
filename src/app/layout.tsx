@@ -9,7 +9,15 @@ export const metadata: Metadata = {
   // and opens without browser chrome rather than competing with a browser tab.
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Requester", statusBarStyle: "black-translucent" },
-  icons: { apple: "/apple-touch-icon.png" },
+  // Declaring `icons` replaces the file-convention icon, so the SVG that
+  // `app/icon.svg` was serving has to be named here or the tab goes blank.
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {
