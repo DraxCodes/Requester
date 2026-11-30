@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/server/db";
 import { integration } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
-import { medianRuntime, profileMegabytesPerMinute, readCapacity } from "@/server/capacity";
+import { medianRuntime, profileMegabytesPerMinute, qualityDefinitionSizes, readCapacity } from "@/server/capacity";
 
 const GB = 1024 * 1024 * 1024;
 const MB = 1024 * 1024;
@@ -28,6 +28,27 @@ describe("profileMegabytesPerMinute", () => {
       ],
     };
     expect(profileMegabytesPerMinute(body)).toBe(120);
+  });
+
+  it("inherits the size from the global quality definitions, as Radarr ships them", () => {
+    // Measured shape: the profile's own maxSize is null; the numbers live in
+    // /qualitydefinition, keyed by quality id.
+    const profile = {
+      items: [
+        { quality: { id: 7, name: "Bluray-1080p" }, allowed: true, maxSize: null },
+        { quality: { id: 4, name: "WEBDL-720p" }, allowed: false, maxSize: null },
+      ],
+    };
+    const definitions = qualityDefinitionSizes([
+      { quality: { id: 7 }, maxSize: 200 },
+      { quality: { id: 4 }, maxSize: 60 },
+    ]);
+    expect(profileMegabytesPerMinute(profile, definitions)).toBe(200);
+  });
+
+  it("prefers a size the profile sets itself", () => {
+    const profile = { items: [{ quality: { id: 7 }, allowed: true, maxSize: 150 }] };
+    expect(profileMegabytesPerMinute(profile, new Map([[7, 200]]))).toBe(150);
   });
 
   it("is null when nothing is allowed", () => {
@@ -56,6 +77,7 @@ describe("readCapacity", () => {
       const url = String(input);
       if (url.includes("/diskspace")) return jsonResponse(payload);
       if (url.includes("/qualityprofile/7")) return jsonResponse({ items: [{ allowed: true, maxSize: 120 }] });
+      if (url.includes("/qualitydefinition")) return jsonResponse([]);
       if (url.includes("/movie")) return jsonResponse([{ runtime: 90 }, { runtime: 100 }, { runtime: 110 }]);
       return jsonResponse({}, 404);
     }) as typeof fetch;

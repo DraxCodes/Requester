@@ -20,8 +20,29 @@ export type Capacity = {
   fits: number | null;
 };
 
+/**
+ * `qualitydefinition` is where the numbers actually live.
+ *
+ * Measured on Radarr 5.3.6: a profile's own `items[].maxSize` is null on a
+ * stock profile — the sizes come from the global quality definitions, keyed by
+ * quality id, and the profile only says which of them are allowed. Reading just
+ * the profile is how the first version of this returned nothing at all.
+ */
+export function qualityDefinitionSizes(body: unknown): Map<number, number> {
+  const sizes = new Map<number, number>();
+  for (const entry of asArray(body) ?? []) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    const quality = asRecord(record.quality);
+    const id = quality ? numberField(quality, "id") : null;
+    const maxSize = numberField(record, "maxSize");
+    if (id !== null && maxSize !== null && maxSize > 0) sizes.set(id, maxSize);
+  }
+  return sizes;
+}
+
 /** A quality profile's ceiling, as MB per minute, from its allowed qualities. */
-export function profileMegabytesPerMinute(body: unknown): number | null {
+export function profileMegabytesPerMinute(body: unknown, definitions: Map<number, number> = new Map()): number | null {
   const record = asRecord(body);
   if (!record) return null;
 
@@ -32,7 +53,13 @@ export function profileMegabytesPerMinute(body: unknown): number | null {
     const item = asRecord(entry);
     if (!item) return [];
     if (!booleanField(item, "allowed")) return [];
-    const maxSize = numberField(item, "maxSize");
+
+    const own = numberField(item, "maxSize");
+    const quality = asRecord(item.quality);
+    const qualityId = quality ? numberField(quality, "id") : null;
+    const inherited = qualityId === null ? null : definitions.get(qualityId) ?? null;
+    const maxSize = own !== null && own > 0 ? own : inherited;
+
     return maxSize !== null && maxSize > 0 ? [{ megabytesPerMinute: maxSize }] : [];
   });
 
@@ -70,12 +97,14 @@ export async function readCapacity(
     return { disk, estimateBytes: null, fits: null };
   }
 
-  const [profile, library] = await Promise.all([
+  const [profile, definitions, library] = await Promise.all([
     arrRequest<unknown>(type, `/qualityprofile/${qualityProfileId}`, {}, deps),
+    arrRequest<unknown>(type, "/qualitydefinition", {}, deps),
     arrRequest<unknown>(type, "/movie", {}, deps),
   ]);
 
-  const rate = profile.ok ? profileMegabytesPerMinute(profile.body) : null;
+  const sizes = definitions.ok ? qualityDefinitionSizes(definitions.body) : new Map<number, number>();
+  const rate = profile.ok ? profileMegabytesPerMinute(profile.body, sizes) : null;
   const runtime = library.ok ? medianRuntime(library.body) : null;
   const estimateBytes = estimateMovieBytes({ runtimeMinutes: runtime, megabytesPerMinute: rate });
 
