@@ -839,6 +839,44 @@ try {
   );
   await page.screenshot({ path: join(EVIDENCE_DIR, "browse-unconfigured-375-dark.png"), fullPage: true });
 
+  // The vault before any integration exists: one sentence naming what is missing
+  // and the way to the fix, not a page of zeroes that looks like an empty library.
+  await page.goto(`${BASE_URL}/settings/vault`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const vaultUnconfigured = await page.evaluate(() => {
+    const text = document.body.innerText;
+    return {
+      heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
+      plex: text.includes("Plex isn’t configured."),
+      explains: text.includes("The vault reads its inventory from a Plex library."),
+      settings: [...document.querySelectorAll("main a")].some(
+        (link) => link.getAttribute("href") === "/settings/integrations",
+      ),
+      stats: document.querySelectorAll("[data-stat]").length,
+      refresh: [...document.querySelectorAll("main button")].filter((button) =>
+        button.textContent?.includes("Refresh"),
+      ).length,
+    };
+  });
+  check(
+    "the vault before configuration names the missing integration and offers the fix",
+    vaultUnconfigured.heading === "Media vault" &&
+      vaultUnconfigured.plex &&
+      vaultUnconfigured.explains &&
+      vaultUnconfigured.settings &&
+      vaultUnconfigured.stats === 0 &&
+      vaultUnconfigured.refresh === 0,
+    `${vaultUnconfigured.heading}: plex ${vaultUnconfigured.plex}, stats ${vaultUnconfigured.stats}, refresh ${vaultUnconfigured.refresh}`,
+  );
+  const vaultUnconfiguredShots = await captureMatrix(
+    page,
+    "vault-unconfigured",
+    "on the vault before configuration",
+    "/settings/vault",
+  );
+
   // The rails. Fixtures supply the lists and the titles; the posters are real
   // TMDB files fetched through the app's own proxy, so this exercises the
   // bounded image path rather than a local placeholder. All nine rows are seeded
@@ -876,12 +914,12 @@ try {
   );
 
   await page.click('form:has(#plex-url) button[value="sync"]');
-  await waitForText(page, 'form:has(#plex-url) p[role="status"]', "Synced 2 titles");
+  await waitForText(page, 'form:has(#plex-url) p[role="status"]', "Synced 3 titles");
   await page.reload({ waitUntil: "networkidle" });
   const plexSyncLine = await plexCardText();
   check(
     "the Plex block reports the last sync and its title and episode inventory",
-    /Last synced .* · 2 titles · 3 episodes/.test(plexSyncLine),
+    /Last synced .* · 3 titles · 3 episodes/.test(plexSyncLine),
     plexSyncLine.includes("Last synced") ? "line present" : "no line",
   );
   check(
@@ -2185,9 +2223,9 @@ try {
     emptyOverview.chartText.replace(/\s+/g, " ").trim(),
   );
   check(
-    "the section nav names all four routes and marks Overview",
+    "the section nav names all five routes and marks Overview",
     emptyOverview.sections.join("|") ===
-      "/settings|/settings/integrations|/settings/accounts|/settings/invitations" &&
+      "/settings|/settings/integrations|/settings/accounts|/settings/invitations|/settings/vault" &&
       emptyOverview.current === "Overview",
     `${emptyOverview.current}: ${emptyOverview.sections.join(" / ")}`,
   );
@@ -2855,6 +2893,155 @@ try {
   );
   const requestsEmptyShots = await captureMatrix(page, "requests-empty", "on the empty list", "/requests");
   const emptyStops = await keyboardPass(page, "/requests");
+
+  // ---- Lane 10: the media vault ---------------------------------------------
+
+  // The inventory is already in SQLite from the Plex sync above; Sonarr has a
+  // library but no snapshot yet. Refresh is the one control that may open a
+  // socket, so it is the proof that the page render does not.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${BASE_URL}/settings/vault`, { waitUntil: "networkidle" });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
+  const vaultBefore = await page.evaluate(() => {
+    const text = document.body.innerText;
+    return {
+      sonarrUnchecked: text.includes("Sonarr hasn’t been checked yet"),
+      untrackedUnchecked: text.includes("Sonarr hasn’t been checked yet. Refresh once"),
+      tabs: [...document.querySelectorAll('nav[aria-label="Administration sections"] a')].map(
+        (link) => link.getAttribute("href"),
+      ),
+    };
+  });
+  check(
+    "the vault says Sonarr has not been checked rather than inventing an answer",
+    vaultBefore.sonarrUnchecked && vaultBefore.untrackedUnchecked,
+    `on-air ${vaultBefore.sonarrUnchecked}, comparison ${vaultBefore.untrackedUnchecked}`,
+  );
+  check(
+    "the vault tab strip keeps all five admin routes",
+    vaultBefore.tabs.join("|") ===
+      "/settings|/settings/integrations|/settings/accounts|/settings/invitations|/settings/vault",
+    vaultBefore.tabs.join(" / "),
+  );
+
+  const plexCallsBeforeRefresh = plexStub.calls.length;
+  const sonarrCallsBeforeRefresh = sonarrStub.calls.length;
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.waitForFunction(() => document.body.innerText.includes("Sonarr reported"), {
+    timeout: 20_000,
+  });
+  check(
+    "Refresh reads Plex and Sonarr, and the answer names both",
+    plexStub.calls.length > plexCallsBeforeRefresh &&
+      sonarrStub.calls.length > sonarrCallsBeforeRefresh,
+    `${plexStub.calls.length - plexCallsBeforeRefresh} plex, ${sonarrStub.calls.length - sonarrCallsBeforeRefresh} sonarr`,
+  );
+
+  await page.reload({ waitUntil: "networkidle" });
+  const vault = await page.evaluate(() => {
+    const stat = (marker) =>
+      Number(document.querySelector(`[data-stat="${marker}"]`)?.getAttribute("data-value") ?? -1);
+    const bars = (section) =>
+      [...document.querySelectorAll(`[data-vault-section="${section}"] li[data-bar-label]`)].map(
+        (row) => ({
+          label: row.getAttribute("data-bar-label"),
+          value: Number(row.getAttribute("data-bar-value")),
+          detail: row.querySelector("span.tabular-nums")?.textContent?.trim() ?? "",
+          width: row.querySelector("span[style]")?.getAttribute("style") ?? "",
+        }),
+      );
+    return {
+      counts: {
+        films: stat("films"),
+        series: stat("series"),
+        episodes: stat("episodes"),
+        plays: stat("plays"),
+      },
+      genres: bars("genres"),
+      popular: bars("popular"),
+      continuing: document.querySelector("[data-vault-continuing]")?.textContent?.trim() ?? "",
+      nextLabel: [...document.querySelectorAll("h3")].some(
+        (heading) => heading.textContent?.trim() === "Next episodes",
+      ),
+      nextEpisodes: document.querySelector("[data-vault-next-episodes]")?.textContent ?? "",
+      untrackedCount: document.querySelector("[data-vault-untracked-count]")?.textContent?.trim() ?? "",
+      untracked: [...document.querySelectorAll("[data-vault-untracked] a")].map((link) => ({
+        text: link.textContent?.trim() ?? "",
+        href: link.getAttribute("href"),
+      })),
+      recent: document.querySelectorAll("[data-vault-recent] li").length,
+      text: document.body.innerText,
+      tabs: [...document.querySelectorAll('nav[aria-label="Administration sections"] a')].map(
+        (link) => link.getAttribute("href"),
+      ),
+    };
+  });
+
+  check(
+    "the vault counts the matched films, series and episodes, and the week's plays",
+    vault.counts.films === 1 &&
+      vault.counts.series === 2 &&
+      vault.counts.episodes === 3 &&
+      vault.counts.plays === 9,
+    JSON.stringify(vault.counts),
+  );
+  check(
+    "the genre breakdown leads with Drama across both kinds, with a real bar",
+    vault.genres[0]?.label === "Drama" &&
+      vault.genres[0]?.value === 3 &&
+      vault.genres[0]?.detail.includes("1 film") &&
+      vault.genres[0]?.detail.includes("2 series") &&
+      /%$/.test(vault.genres[0]?.width ?? ""),
+    `${vault.genres[0]?.label} ${vault.genres[0]?.value} (${vault.genres[0]?.detail}); ${vault.genres[0]?.width}`,
+  );
+  check(
+    "on air labels its next-episode list and reports the continuing series",
+    vault.continuing === "1 series still airing" &&
+      vault.nextLabel &&
+      vault.nextEpisodes.includes("One Piece") &&
+      vault.nextEpisodes.includes("S1E4"),
+    `${vault.continuing} · label ${vault.nextLabel} · ${vault.nextEpisodes.replace(/\s+/g, " ").trim().slice(0, 80)}`,
+  );
+  check(
+    "popular this week names the most-played title and its count",
+    vault.popular[0]?.label === "Breaking Bad" &&
+      vault.popular[0]?.value === 4 &&
+      vault.popular[0]?.detail.includes("4 plays"),
+    `${vault.popular[0]?.label} ${vault.popular[0]?.value} (${vault.popular[0]?.detail})`,
+  );
+  check(
+    "the vault lists the Plex series Sonarr is not tracking, and links it",
+    vault.untrackedCount.includes("1 series is") &&
+      vault.untracked.length === 1 &&
+      vault.untracked[0]?.text === "Breaking Bad" &&
+      vault.untracked[0]?.href === "/browse/tv/1396",
+    `${vault.untrackedCount} → ${vault.untracked.map((row) => `${row.text} ${row.href}`).join(" / ")}`,
+  );
+  check(
+    "recently added lists the three stamped titles and not the unstamped one",
+    vault.recent === 3 && !vault.text.includes("A Local Home Video"),
+    `${vault.recent} rows`,
+  );
+  check(
+    "the vault says where each fact came from",
+    vault.text.includes("Genres and play counts come from Plex") &&
+      vault.text.includes("airing status comes from Sonarr"),
+    "attribution present",
+  );
+
+  const plexCallsAfterRefresh = plexStub.calls.length;
+  const sonarrCallsAfterRefresh = sonarrStub.calls.length;
+  await page.reload({ waitUntil: "networkidle" });
+  check(
+    "a vault render opens no Plex or Sonarr socket",
+    plexStub.calls.length === plexCallsAfterRefresh &&
+      sonarrStub.calls.length === sonarrCallsAfterRefresh,
+    `${plexStub.calls.length - plexCallsAfterRefresh} plex, ${sonarrStub.calls.length - sonarrCallsAfterRefresh} sonarr`,
+  );
+
+  const vaultShots = await captureMatrix(page, "vault", "on the media vault", "/settings/vault");
 
   // The ask state, then the flip. The stub holds the POST so the busy word has a
   // moment of its own; every measurement is of the painted box.
@@ -4077,6 +4264,10 @@ try {
       title: "Invitations (`/settings/invitations`)",
       stops: await keyboardPass(page, "/settings/invitations"),
     },
+    {
+      title: "The vault (`/settings/vault`)",
+      stops: await keyboardPass(page, "/settings/vault"),
+    },
     { title: "Browse rows (`/browse`)", stops: await keyboardPass(page, "/browse", 100) },
     { title: "Browse results (`/browse?q=dune`)", stops: await keyboardPass(page, "/browse?q=dune") },
     { title: "A title (`/browse/movie/634649`)", stops: await keyboardPass(page, "/browse/movie/634649") },
@@ -4342,6 +4533,8 @@ try {
       ...searchShots.map((name) => `- \`${name}\` (search results, local stub)`),
       ...settingsShots.map((name) => `- \`${name}\` (the admin overview, empty)`),
       ...integrationShots.map((name) => `- \`${name}\` (integrations)`),
+      ...vaultUnconfiguredShots.map((name) => `- \`${name}\` (the vault before an integration exists)`),
+      ...vaultShots.map((name) => `- \`${name}\` (the media vault: counts, genres, on air, popular, Plex-only series, recently added)`),
       ...invitationShots.map((name) => `- \`${name}\` (invitations, empty)`),
       ...setupShots.map((name) => `- \`${name}\` (first run)`),
       "- `settings-overview-populated-375-dark.png`, `settings-overview-populated-900-light.png` (the overview with five requests: three numbers, the status rule, eight weeks, the attention row)",

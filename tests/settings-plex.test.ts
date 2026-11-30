@@ -24,6 +24,9 @@ function summary(extra: Partial<MediaServerSummary> = {}): MediaServerSummary {
     lastSyncError: null,
     itemCount: 0,
     episodeCount: 0,
+    historySyncedAt: null,
+    historyError: null,
+    playCount: 0,
     updatedAt: new Date(NOW),
     ...extra,
   };

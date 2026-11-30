@@ -25,6 +25,10 @@ export type IntegrationSummary = {
   maskedSecret: string;
   /** False when `ENCRYPTION_KEY` changed and the stored value no longer opens. */
   readable: boolean;
+  /** The last successful Sonarr library snapshot; null for Radarr and never-synced rows. */
+  librarySyncedAt: Date | null;
+  /** Why the last library snapshot failed, as an enum id. */
+  libraryError: string | null;
   updatedAt: Date;
 };
 
@@ -47,6 +51,8 @@ function toSummary(row: IntegrationRow): IntegrationSummary {
     baseUrl: row.baseUrl,
     maskedSecret: secret.masked,
     readable: secret.readable,
+    librarySyncedAt: row.librarySyncedAt,
+    libraryError: row.libraryError ?? null,
     updatedAt: row.updatedAt,
   };
 }

@@ -11,19 +11,22 @@ export function Stat({
   value,
   href,
   tone = "normal",
+  size = "default",
 }: {
-  marker: "week" | "ready" | "failed";
+  marker: "week" | "ready" | "failed" | "films" | "series" | "episodes" | "plays";
   label: string;
   value: number;
   href?: string;
   tone?: "normal" | "danger";
+  /** `compact` keeps a four-up strip below its page title. */
+  size?: "default" | "compact";
 }) {
   const body = (
     <>
       <span
-        className={`block text-2xl font-semibold tabular-nums tracking-tight sm:text-3xl ${
-          tone === "danger" && value > 0 ? "text-danger" : "text-foreground"
-        }`}
+        className={`block font-semibold tabular-nums tracking-tight ${
+          size === "compact" ? "text-xl sm:text-2xl" : "text-2xl sm:text-3xl"
+        } ${tone === "danger" && value > 0 ? "text-danger" : "text-foreground"}`}
       >
         {value}
       </span>

@@ -9,3 +9,4 @@ export * from "./foundation";
 export * from "./library";
 export * from "./media";
 export * from "./requests";
+export * from "./vault";

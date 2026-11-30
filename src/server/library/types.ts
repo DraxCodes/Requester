@@ -23,6 +23,24 @@ export type LibraryTitle = {
   year: number | null;
   /** Plex `leafCount` for a show; null for a film or when Plex omitted it. */
   episodeCount: number | null;
+  /** The server's genre tags, as it spells them. Empty when it returned none. */
+  genres?: string[];
+  /** Plex `addedAt`; null when the server omitted it, never a zero-date stand-in. */
+  addedAt?: Date | null;
+};
+
+/**
+ * One playback event the media server recorded.
+ *
+ * `sourceKey` is the server's stable id for the event (Plex's `historyKey`
+ * reduced to its number). It is what makes a re-sweep an upsert. No account,
+ * device or address travels with it: the vault counts plays, not people.
+ */
+export type LibraryPlay = {
+  sourceKey: string;
+  mediaType: MediaType;
+  tmdbId: number;
+  viewedAt: Date;
 };
 
 /**
@@ -62,6 +80,12 @@ export type MediaServerSummary = {
   itemCount: number;
   /** Episodes in the index. Zero on a library synced before the episode sweep. */
   episodeCount: number;
+  /** The last successful playback-history sweep; null when none has run. */
+  historySyncedAt: Date | null;
+  /** Why the last history sweep failed, as an enum id. */
+  historyError: LibraryFailure | null;
+  /** Playback events currently retained (the sweep keeps thirty days). */
+  playCount: number;
   updatedAt: Date;
 };
 

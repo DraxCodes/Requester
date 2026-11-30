@@ -1,4 +1,4 @@
-import type { LibraryEpisode, LibraryTitle } from "./types";
+import type { LibraryEpisode, LibraryPlay, LibraryTitle } from "./types";
 import { readMediaServer, readMediaServerSecret } from "./store";
 import type { LibraryDeps, LibraryFailure } from "./types";
 
@@ -19,6 +19,9 @@ import type { LibraryDeps, LibraryFailure } from "./types";
 const TIMEOUT_MS = 5_000;
 const PAGE_SIZE = 500;
 const MAX_PAGES_PER_SECTION = 200;
+const HISTORY_PAGE_SIZE = 500;
+const MAX_HISTORY_PAGES = 40;
+const HISTORY_WINDOW_MS = 30 * 86_400_000;
 
 export type PlexSection = {
   key: string;
@@ -27,6 +30,11 @@ export type PlexSection = {
 };
 
 export type PlexTitle = LibraryTitle;
+
+/** The state of one playback-history sweep: plays, or why it could not run. */
+export type PlexHistory =
+  | { ok: true; plays: LibraryPlay[] }
+  | { ok: false; failure: LibraryFailure };
 
 export type PlexReply<T> =
   | { ok: true; status: number; body: T }
@@ -73,6 +81,29 @@ function numberField(record: Record<string, unknown>, key: string): number | nul
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+/** Plex seconds, or null. Zero is "not reported", never 1970. */
+function secondsDate(value: number | null): Date | null {
+  return value !== null && value > 0 ? new Date(value * 1_000) : null;
+}
+
+/**
+ * Plex's genre tag array as the vault stores it.
+ *
+ * The JSON shape is `Genre: [{ tag: "Drama" }]`; a plain string is accepted
+ * too because some agent versions flatten it. Duplicates are dropped and empty
+ * tags are not names.
+ */
+function genreNames(value: unknown): string[] {
+  const names = new Set<string>();
+  for (const entry of asArray(value) ?? []) {
+    const record = asRecord(entry);
+    const name = typeof entry === "string" ? entry : record ? stringField(record, "tag") : null;
+    const trimmed = name?.trim();
+    if (trimmed) names.add(trimmed);
+  }
+  return [...names];
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -223,6 +254,8 @@ export function parsePlexRow(row: unknown): PlexTitle | null {
     title,
     year: numberField(record, "year"),
     episodeCount,
+    genres: genreNames(record.Genre),
+    addedAt: secondsDate(numberField(record, "addedAt")),
   };
 }
 
@@ -275,6 +308,128 @@ export function parseEpisodeRow(
 function totalSize(body: unknown): number | null {
   const container = mediaContainer(body);
   return container ? numberField(container, "totalSize") : null;
+}
+
+/** The last path segment of a Plex key, or null for a bare collection. */
+function lastPathSegment(value: string): string | null {
+  const parts = value.split("/").filter(Boolean);
+  const last = parts[parts.length - 1];
+  return last && last !== "history" ? last : null;
+}
+
+function ratingKey(record: Record<string, unknown>, key: string): string | null {
+  return stringField(record, key) ?? numberField(record, key)?.toString() ?? null;
+}
+
+export type HistoryMaps = {
+  /** `ratingKey` → TMDB id, from the movie sweep. */
+  movies: Map<string, number>;
+  /** `ratingKey` → TMDB id, from the show sweep. */
+  shows: Map<string, number>;
+};
+
+/**
+ * One playback-history row as a play, or null when it cannot be keyed.
+ *
+ * The row is the server's memory of one play: a film's own `ratingKey`, or an
+ * episode's `grandparentRatingKey` (the series). A row whose title the sweep
+ * could not match to TMDB has no identity to count, so it is dropped rather
+ * than guessed from `title`.
+ *
+ * `accountID` and `deviceID` are in the body and deliberately never read.
+ */
+export function parseHistoryRow(row: unknown, maps: HistoryMaps): LibraryPlay | null {
+  const record = asRecord(row);
+  if (!record) return null;
+
+  const rawKey = stringField(record, "historyKey") ?? numberField(record, "historyKey")?.toString() ?? null;
+  const sourceKey = rawKey ? lastPathSegment(rawKey) : null;
+  if (!sourceKey) return null;
+
+  const viewedAt = numberField(record, "viewedAt");
+  if (viewedAt === null || viewedAt <= 0) return null;
+
+  if (record.type === "movie") {
+    const ownKey = ratingKey(record, "ratingKey");
+    const tmdbId = ownKey ? maps.movies.get(ownKey) : undefined;
+    if (tmdbId === undefined) return null;
+    return { sourceKey, mediaType: "movie", tmdbId, viewedAt: new Date(viewedAt * 1_000) };
+  }
+
+  if (record.type === "episode") {
+    const parent =
+      ratingKey(record, "grandparentRatingKey") ??
+      (stringField(record, "grandparentKey")
+        ? lastPathSegment(stringField(record, "grandparentKey")!)
+        : null);
+    const tmdbId = parent ? maps.shows.get(parent) : undefined;
+    if (tmdbId === undefined) return null;
+    return { sourceKey, mediaType: "tv", tmdbId, viewedAt: new Date(viewedAt * 1_000) };
+  }
+
+  return null;
+}
+
+/** Parse one history page. The cutoff is applied by the sweep, not here. */
+export function parseHistoryPage(body: unknown, maps: HistoryMaps): LibraryPlay[] {
+  return containerRows(body, "Metadata").flatMap((row) => parseHistoryRow(row, maps) ?? []);
+}
+
+/**
+ * Sweep the last thirty days of playback history.
+ *
+ * Newest first, then stop on the first page that reaches the cutoff, so the
+ * request needs no comparison operator in its query. Plex ignores a
+ * URL-encoded `viewedAt>=`, so the sort-then-stop form is the reliable one.
+ *
+ * A capped sweep is a failure: a truncated history would silently undercount
+ * the week, and the page would present it as complete.
+ */
+async function fetchPlexHistory(
+  location: PlexLocation,
+  maps: HistoryMaps,
+  cutoff: number,
+  deps: LibraryDeps,
+): Promise<PlexHistory> {
+  const seen = new Map<string, LibraryPlay>();
+  let start = 0;
+
+  for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
+    const path =
+      `/status/sessions/history/all?sort=viewedAt:desc` +
+      `&X-Plex-Container-Start=${start}&X-Plex-Container-Size=${HISTORY_PAGE_SIZE}`;
+    const reply = await plexRequest<unknown>(location, path, deps);
+    if (!reply.ok) return { ok: false, failure: reply.failure };
+
+    const rows = containerRows(reply.body, "Metadata");
+    if (rows.length === 0) return { ok: true, plays: [...seen.values()] };
+
+    let sawOld = false;
+    for (const row of rows) {
+      const play = parseHistoryRow(row, maps);
+      if (!play) {
+        // An unmatched row can still be the oldest one: it may be the row that
+        // tells us the page has crossed the cutoff.
+        const raw = asRecord(row);
+        const viewedAt = raw ? numberField(raw, "viewedAt") : null;
+        if (viewedAt !== null && viewedAt > 0 && viewedAt * 1_000 < cutoff) sawOld = true;
+        continue;
+      }
+      if (play.viewedAt.getTime() < cutoff) {
+        sawOld = true;
+        continue;
+      }
+      seen.set(`${play.mediaType}:${play.sourceKey}`, play);
+    }
+
+    const total = totalSize(reply.body);
+    if (total !== null && start + rows.length >= total) return { ok: true, plays: [...seen.values()] };
+    if (total === null && rows.length < HISTORY_PAGE_SIZE) return { ok: true, plays: [...seen.values()] };
+    if (sawOld) return { ok: true, plays: [...seen.values()] };
+    start += rows.length;
+  }
+
+  return { ok: false, failure: "rejected" };
 }
 
 /** Plex section types: 1 movies, 2 shows, 4 episodes. */
@@ -355,8 +510,18 @@ async function readEveryRow({
  * not match to TMDB has nowhere to belong, and a guessed match would tag the
  * wrong series.
  */
-export async function fetchPlexLibrary(deps: LibraryDeps = {}): Promise<
-  | { ok: true; sections: number; titles: PlexTitle[]; episodes: LibraryEpisode[] }
+export async function fetchPlexLibrary(
+  deps: LibraryDeps = {},
+  options: { withHistory?: boolean } = {},
+): Promise<
+  | {
+      ok: true;
+      sections: number;
+      titles: PlexTitle[];
+      episodes: LibraryEpisode[];
+      /** Null when the caller asked for the inventory only. */
+      history: PlexHistory | null;
+    }
   | { ok: false; failure: LibraryFailure }
 > {
   const location = storedLocation();
@@ -367,12 +532,14 @@ export async function fetchPlexLibrary(deps: LibraryDeps = {}): Promise<
   const sections = parseSections(sectionsReply.body);
 
   const byKey = new Map<string, PlexTitle>();
+  const moviesByKey = new Map<string, number>();
   for (const section of sections.filter((entry) => entry.type === "movie")) {
     const page = await readEveryRow({ location, section, type: 1, deps });
     if (!page.ok) return { ok: false, failure: page.failure };
     for (const title of page.rows.flatMap((row) => parsePlexRow(row) ?? [])) {
       const key = `${title.mediaType}:${title.tmdbId}`;
       if (!byKey.has(key)) byKey.set(key, title);
+      moviesByKey.set(title.sourceItemId, title.tmdbId);
     }
   }
 
@@ -399,10 +566,24 @@ export async function fetchPlexLibrary(deps: LibraryDeps = {}): Promise<
     }
   }
 
+  const now = deps.now?.() ?? Date.now();
+  // The request path refreshes the title index only: a non-admin tap must not
+  // start a playback-handling sweep. The admin Refresh asks for both halves.
+  const history =
+    options.withHistory === false
+      ? null
+      : await fetchPlexHistory(
+          location,
+          { movies: moviesByKey, shows: showsByKey },
+          now - HISTORY_WINDOW_MS,
+          deps,
+        );
+
   return {
     ok: true,
     sections: sections.length,
     titles: [...byKey.values()],
     episodes: [...episodesByKey.values()],
+    history,
   };
 }

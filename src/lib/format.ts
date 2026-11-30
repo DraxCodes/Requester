@@ -44,6 +44,19 @@ export function formatAirDate(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : airDateFormat.format(date);
 }
 
+/** `Mon 8 Dec` for an instant, in UTC so a server zone cannot move the day. */
+const dayFormat = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+export function formatDay(at: number): string {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? "" : dayFormat.format(date);
+}
+
 /** Today as `YYYY-MM-DD` in UTC, so "unaired" is the same answer everywhere. */
 export function todayIso(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);

@@ -10,8 +10,10 @@ import {
   ownedTitle,
   readMediaCheck,
   readMediaServer,
+  recordHistoryFailure,
   recordSyncFailure,
   replaceLibrarySnapshot,
+  replacePlayHistory,
   saveMediaServer,
   writeMediaCheck,
   clearMediaCheck,
@@ -35,6 +37,20 @@ import type {
  */
 
 export { listMediaServers, ownedForTitles, ownedTitle, readMediaCheck, saveMediaServer, writeMediaCheck, clearMediaCheck };
+export {
+  genreCounts,
+  libraryCounts,
+  popularTitles,
+  recentlyAdded,
+  seriesNotInSonarr,
+} from "./store";
+export type {
+  GenreCount,
+  LibraryCounts,
+  PopularTitle,
+  RecentAddition,
+  UntrackedSeries,
+} from "./store";
 export type {
   LibraryDeps,
   LibraryEpisode,
@@ -93,7 +109,19 @@ export function seasonOwnership(tmdbId: number): Map<number, number> | null {
 }
 
 export type SyncOutcome =
-  | { ok: true; titles: number; episodes: number; seenAt: Date }
+  | {
+      ok: true;
+      titles: number;
+      episodes: number;
+      /** Playback events retained after this sweep. */
+      plays: number;
+      /**
+       * The history half; a failure here does not undo the title snapshot.
+       * Null when the caller asked for the inventory only (the request path).
+       */
+      history: { ok: true } | { ok: false; failure: LibraryFailure } | null;
+      seenAt: Date;
+    }
   | { ok: false; failure: LibraryFailure };
 
 /**
@@ -104,11 +132,14 @@ export type SyncOutcome =
  * and only the cause is recorded — a Plex outage must not empty the shelf's
  * tags.
  */
-export async function syncPlex(deps: LibraryDeps = {}): Promise<SyncOutcome> {
+export async function syncPlex(
+  deps: LibraryDeps = {},
+  options: { withHistory?: boolean } = {},
+): Promise<SyncOutcome> {
   const server = readMediaServer("plex");
   if (!server || !server.readable) return { ok: false, failure: "unconfigured" };
 
-  const result = await fetchPlexLibrary(deps);
+  const result = await fetchPlexLibrary(deps, options);
   if (!result.ok) {
     recordSyncFailure(server.id, result.failure);
     return { ok: false, failure: result.failure };
@@ -116,10 +147,29 @@ export async function syncPlex(deps: LibraryDeps = {}): Promise<SyncOutcome> {
 
   const now = deps.now?.() ?? Date.now();
   const seenAt = replaceLibrarySnapshot(server.id, result.titles, now, result.episodes);
+
+  // The two halves are independent: a Plex server that refuses its history
+  // endpoint still has a usable inventory, and the last play snapshot remains
+  // the best answer until the next sweep.
+  let history: { ok: true } | { ok: false; failure: LibraryFailure } | null = null;
+  if (result.history !== null) {
+    if (result.history.ok) {
+      replacePlayHistory(server.id, result.history.plays, now);
+      history = { ok: true };
+    } else {
+      recordHistoryFailure(server.id, result.history.failure);
+      history = { ok: false, failure: result.history.failure };
+    }
+  }
+
+  const plays = listMediaServers().find((row) => row.id === server.id)?.playCount ?? 0;
+
   return {
     ok: true,
     titles: result.titles.length,
     episodes: result.episodes.length,
+    plays,
+    history,
     seenAt,
   };
 }
@@ -146,7 +196,9 @@ export async function ensurePlexFresh(deps: LibraryDeps = {}): Promise<void> {
   const last = server.lastSyncedAt?.getTime() ?? 0;
   if (now - last < SYNC_TTL_MS) return;
 
-  await syncPlex(deps);
+  // Titles only. The request path must not decide to sweep a non-admin's
+  // playback history; the admin's Refresh is where that half belongs.
+  await syncPlex(deps, { withHistory: false });
 }
 
 /** `1,234 titles` — the count is an inventory, so it reads as one. */

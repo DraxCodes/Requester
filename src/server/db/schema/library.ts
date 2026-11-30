@@ -20,6 +20,13 @@ export const mediaServer = sqliteTable(
     lastSyncedAt: integer("last_synced_at", { mode: "timestamp" }),
     /** An enum id (`unreachable`, `refused`, `rejected`, `notfound`), never a body. */
     lastSyncError: text("last_sync_error"),
+    /**
+     * The last successful playback-history sweep. Separate from `lastSyncedAt`
+     * because the title inventory can be fresh while Plex refuses history.
+     */
+    historySyncedAt: integer("history_synced_at", { mode: "timestamp" }),
+    /** Why the last history sweep failed, as an enum id. */
+    historyError: text("history_error"),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
@@ -89,6 +96,14 @@ export const libraryItem = sqliteTable(
     year: integer("year"),
     /** Plex `leafCount` for a show; null for a film or when Plex omitted it. */
     episodeCount: integer("episode_count"),
+    /**
+     * Plex `addedAt`, the only "when did this arrive" timestamp the server
+     * reports. Null when Plex omitted it; never a zero-date stand-in.
+     *
+     * `seen_at` is the sync run and must not be reused for this: a library
+     * synced today would otherwise claim every title arrived today.
+     */
+    addedAt: integer("added_at", { mode: "timestamp" }),
     seenAt: integer("seen_at", { mode: "timestamp" }).notNull(),
   },
   (table) => [

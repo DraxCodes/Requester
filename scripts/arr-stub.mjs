@@ -27,6 +27,34 @@ const RADARR_FOLDERS = [
 const SONARR_PROFILES = [{ id: 4, name: "HD-1080p" }];
 const SONARR_FOLDERS = [{ path: "/storage/TvShows", freeSpace: 800 * 1024 ** 3 }];
 
+const DAY_MS = 86_400_000;
+
+/** One Piece, tracked and still airing: the vault's "on air" half. */
+const SONARR_LIBRARY = {
+  37854: {
+    arrId: 37854,
+    tvdbId: 81797,
+    inLibrary: true,
+    title: "One Piece",
+    status: "continuing",
+    year: 1999,
+    network: "Fuji TV",
+    nextAiring: null,
+  },
+};
+
+function defaultCalendar() {
+  return [
+    {
+      seasonNumber: 1,
+      episodeNumber: 4,
+      title: "The Pirate King",
+      airDateUtc: new Date(Date.now() + 5 * DAY_MS).toISOString(),
+      series: { tvdbId: 81797, tmdbId: 37854, title: "One Piece" },
+    },
+  ];
+}
+
 function json(response, status, body) {
   response.writeHead(status, { "content-type": "application/json" });
   response.end(JSON.stringify(body));
@@ -62,6 +90,28 @@ function seriesEntry(tvdbId, id, title) {
   };
 }
 
+/** The full `/series` row the vault reads, not the lookup row. */
+function librarySeries(tmdbId, entry) {
+  return {
+    id: entry.arrId,
+    tvdbId: entry.tvdbId,
+    tmdbId,
+    title: entry.title ?? "A Series",
+    status: entry.status ?? "ended",
+    year: entry.year ?? 2022,
+    network: entry.network ?? "HBO",
+    nextAiring: entry.nextAiring ?? null,
+    seasons: [
+      { seasonNumber: 0, monitored: false },
+      { seasonNumber: 1, monitored: true },
+    ],
+    statistics: {
+      episodeFileCount: entry.episodeFiles ?? 0,
+      totalEpisodeCount: entry.totalEpisodes ?? 0,
+    },
+  };
+}
+
 /**
  * Start one stub on an ephemeral port.
  *
@@ -79,7 +129,13 @@ export async function startArrStub({
 } = {}) {
   const calls = [];
   
-  let behaviour = { movies: {}, series: {}, duplicate: false, postDelayMs };
+  let behaviour = {
+    movies: {},
+    series: kind === "sonarr" ? SONARR_LIBRARY : {},
+    calendar: kind === "sonarr" ? defaultCalendar() : [],
+    duplicate: false,
+    postDelayMs,
+  };
 
   function configure(next) {
     behaviour = {
@@ -215,9 +271,22 @@ export async function startArrStub({
       }
 
       if (request.method === "GET" && path === "/api/v3/series") {
-        const tvdbId = Number(url.searchParams.get("tvdbId"));
+        const tvdbParam = url.searchParams.get("tvdbId");
+        if (tvdbParam === null) {
+          const rows = Object.entries(behaviour.series)
+            .filter(([, entry]) => entry.inLibrary)
+            .map(([tmdbId, entry]) => librarySeries(Number(tmdbId), entry));
+          json(response, 200, rows);
+          return;
+        }
+        const tvdbId = Number(tvdbParam);
         const entry = Object.values(behaviour.series).find((series) => series.tvdbId === tvdbId);
         json(response, 200, entry?.inLibrary ? [seriesEntry(entry.tvdbId, entry.arrId, entry.title ?? "A Series")] : []);
+        return;
+      }
+
+      if (request.method === "GET" && path === "/api/v3/calendar") {
+        json(response, 200, behaviour.calendar);
         return;
       }
 

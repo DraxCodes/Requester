@@ -29,6 +29,13 @@ export const integration = sqliteTable("integration", {
   secretEnc: text("secret_enc").notNull(),
   qualityProfileId: integer("quality_profile_id"),
   rootFolder: text("root_folder"),
+  /**
+   * The last successful airing/library snapshot for Sonarr. Radarr leaves both
+   * null until a lane needs its library too. The error is an enum id, never a
+   * response body, a URL or a key.
+   */
+  librarySyncedAt: integer("library_synced_at", { mode: "timestamp" }),
+  libraryError: text("library_error"),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
 });

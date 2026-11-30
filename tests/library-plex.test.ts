@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/server/db";
-import { libraryItem, mediaServer } from "@/server/db/schema";
+import { libraryItem, libraryPlay, mediaServer } from "@/server/db/schema";
 import {
   listMediaServers,
   saveMediaServer,
   syncPlex,
   testPlex,
 } from "@/server/library";
-import { listPlexSections, parsePlexPage } from "@/server/library/plex";
+import {
+  listPlexSections,
+  parseHistoryPage,
+  parseHistoryRow,
+  parsePlexPage,
+} from "@/server/library/plex";
 
 /**
  * The Plex adapter, at the seam where every branch is reachable without a port.
@@ -91,6 +96,7 @@ function sections(rows: unknown[]) {
 
 beforeEach(() => {
   const db = getDb();
+  db.delete(libraryPlay).run();
   db.delete(libraryItem).run();
   db.delete(mediaServer).run();
 });
@@ -303,5 +309,177 @@ describe("test connection", () => {
     const result = await testPlex({ baseUrl: PLEX_BASE }, { fetchImpl });
     expect(result).toMatchObject({ ok: false, failure: "unconfigured", attempted: false });
     expect(calls).toHaveLength(0);
+  });
+});
+const HISTORY_MAPS = {
+  movies: new Map([["1", 603]]),
+  shows: new Map([["2", 1399]]),
+};
+
+describe("the vault's facts on a Plex row", () => {
+  it("reads genre tags as trimmed, deduplicated names", () => {
+    const titles = parsePlexPage(
+      page([
+        {
+          ...movie("1", 603),
+          Genre: [{ tag: "Drama" }, { tag: " Crime " }, { tag: "Drama" }, { tag: "" }],
+        },
+      ]),
+    );
+
+    expect(titles[0]?.genres).toEqual(["Drama", "Crime"]);
+  });
+
+  it("reads addedAt as seconds and keeps a missing one null, never 1970", () => {
+    const [dated] = parsePlexPage(page([{ ...movie("1", 603), addedAt: 1_700_000_000 }]));
+    const [undated] = parsePlexPage(page([movie("1", 603)]));
+
+    expect(dated?.addedAt?.getTime()).toBe(1_700_000_000_000);
+    expect(undated?.addedAt).toBeNull();
+  });
+});
+
+describe("parsing playback history", () => {
+  it("resolves a film by its own ratingKey and an episode by its grandparent", () => {
+    const film = parseHistoryRow(
+      {
+        historyKey: "/status/sessions/history/77",
+        type: "movie",
+        ratingKey: "1",
+        viewedAt: 1_700_000_000,
+      },
+      HISTORY_MAPS,
+    );
+    const episode = parseHistoryRow(
+      {
+        historyKey: "/status/sessions/history/78",
+        type: "episode",
+        grandparentKey: "/library/metadata/2",
+        viewedAt: 1_700_000_100,
+      },
+      HISTORY_MAPS,
+    );
+
+    expect(film).toEqual({
+      sourceKey: "77",
+      mediaType: "movie",
+      tmdbId: 603,
+      viewedAt: new Date(1_700_000_000_000),
+    });
+    expect(episode).toMatchObject({ sourceKey: "78", mediaType: "tv", tmdbId: 1399 });
+  });
+
+  it("skips a row with no key, no play time, or an unmatched title", () => {
+    const rows = [
+      { type: "movie", ratingKey: "1", viewedAt: 1_700_000_000 },
+      { historyKey: "/status/sessions/history/1", type: "movie", ratingKey: "1" },
+      { historyKey: "/status/sessions/history/2", type: "movie", ratingKey: "999", viewedAt: 1_700_000_000 },
+      { historyKey: "/status/sessions/history/3", type: "episode", grandparentRatingKey: "999", viewedAt: 1_700_000_000 },
+      { historyKey: "/status/sessions/history", type: "movie", ratingKey: "1", viewedAt: 1_700_000_000 },
+    ];
+
+    expect(parseHistoryPage(page(rows), HISTORY_MAPS)).toEqual([]);
+  });
+
+  it("never copies an account, a device or a address into a play", () => {
+    const play = parseHistoryRow(
+      {
+        historyKey: "/status/sessions/history/77",
+        type: "movie",
+        ratingKey: "1",
+        viewedAt: 1_700_000_000,
+        accountID: 4,
+        deviceID: 9,
+        title: "private",
+      },
+      HISTORY_MAPS,
+    );
+
+    expect(play).not.toBeNull();
+    expect(Object.keys(play ?? {}).sort()).toEqual(["mediaType", "sourceKey", "tmdbId", "viewedAt"]);
+  });
+});
+
+describe("sweeping playback history", () => {
+  it("stores the recent plays and reports the history half", async () => {
+    configurePlex();
+    const now = Date.UTC(2026, 10, 28, 12, 0, 0);
+    const seconds = Math.floor(now / 1_000);
+    const { fetchImpl } = stub({
+      "/library/sections": () => ({
+        status: 200,
+        body: sections([
+          { key: "1", type: "movie", title: "Movies" },
+          { key: "2", type: "show", title: "TV Shows" },
+        ]),
+      }),
+      "/library/sections/1/all": (url) => ({
+        status: 200,
+        body: page(url.searchParams.get("type") === "4" ? [] : [movie("1", 603)]),
+      }),
+      "/library/sections/2/all": (url) => ({
+        status: 200,
+        body: page(url.searchParams.get("type") === "4" ? [] : [show("2", 1399)]),
+      }),
+      "/status/sessions/history/all": () => ({
+        status: 200,
+        body: page([
+          { historyKey: "/status/sessions/history/100", type: "movie", ratingKey: "1", viewedAt: seconds - 3_600 },
+          { historyKey: "/status/sessions/history/101", type: "episode", grandparentRatingKey: "2", viewedAt: seconds - 7_200 },
+          // Older than the thirty-day window: never stored.
+          { historyKey: "/status/sessions/history/102", type: "movie", ratingKey: "1", viewedAt: seconds - 40 * 86_400 },
+        ]),
+      }),
+    });
+
+    const result = await syncPlex({ fetchImpl, now: () => now });
+
+    expect(result).toMatchObject({ ok: true, titles: 2, plays: 2, history: { ok: true } });
+    const rows = getDb().select().from(libraryPlay).all();
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.sourceKey).sort()).toEqual(["100", "101"]);
+  });
+
+  it("keeps the title snapshot when history cannot be read", async () => {
+    configurePlex();
+    const { fetchImpl } = stub({
+      "/library/sections": () => ({
+        status: 200,
+        body: sections([{ key: "1", type: "movie", title: "Movies" }]),
+      }),
+      "/library/sections/1/all": () => ({ status: 200, body: page([movie("1", 603)]) }),
+    });
+
+    const result = await syncPlex({ fetchImpl });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.titles).toBe(1);
+    expect(result.history?.ok).toBe(false);
+    expect(listMediaServers()[0]?.itemCount).toBe(1);
+    expect(listMediaServers()[0]?.historyError).not.toBeNull();
+  });
+});
+
+describe("the request path's title-only sync", () => {
+  it("does not open the history endpoint when history is not asked for", async () => {
+    configurePlex();
+    const { fetchImpl, calls } = stub({
+      "/library/sections": () => ({
+        status: 200,
+        body: sections([{ key: "1", type: "movie", title: "Movies" }]),
+      }),
+      "/library/sections/1/all": () => ({ status: 200, body: page([movie("1", 603)]) }),
+      // Present but must never be reached by this call.
+      "/status/sessions/history/all": () => ({ status: 200, body: page([]) }),
+    });
+
+    const result = await syncPlex({ fetchImpl }, { withHistory: false });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.titles).toBe(1);
+    expect(result.history).toBeNull();
+    expect(calls.some((call) => call.path.startsWith("/status/sessions/history"))).toBe(false);
   });
 });
