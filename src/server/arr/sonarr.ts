@@ -2,6 +2,7 @@ import {
   arrRequest,
   asArray,
   asRecord,
+  clearQueue,
   isAlreadyAdded,
   numberField,
   type ArrDeps,
@@ -164,6 +165,8 @@ export async function readSeries(arrId: number, deps: ArrDeps = {}): Promise<
 
 /** Take this series back out of Sonarr. Files are left alone, as with films. */
 export async function deleteSeries(arrId: number, deps: ArrDeps = {}): Promise<{ ok: true } | { ok: false; failure: ArrFailure }> {
+  await clearQueue("sonarr", "seriesId", arrId, deps);
+
   const reply = await arrRequest<unknown>("sonarr", `/series/${arrId}`, { method: "DELETE" }, deps);
   if (!reply.ok && reply.failure === "notfound") return { ok: true };
   return reply.ok ? { ok: true } : { ok: false, failure: reply.failure };

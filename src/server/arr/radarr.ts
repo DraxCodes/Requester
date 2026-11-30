@@ -3,6 +3,7 @@ import {
   asArray,
   asRecord,
   booleanField,
+  clearQueue,
   isAlreadyAdded,
   numberField,
   type ArrDeps,
@@ -142,6 +143,11 @@ export async function readMovie(arrId: number, deps: ArrDeps = {}): Promise<
  * arr's to clean up; a finished file stays until somebody says otherwise.
  */
 export async function deleteMovie(arrId: number, deps: ArrDeps = {}): Promise<{ ok: true } | { ok: false; failure: ArrFailure }> {
+  // Removing the record does not stop a download that is already running: arr
+  // forgets the film and the client keeps chewing. The queue item has to be
+  // removed *from the client* first, or "cancel" is a lie that costs bandwidth.
+  await clearQueue("radarr", "movieId", arrId, deps);
+
   const reply = await arrRequest<unknown>("radarr", `/movie/${arrId}`, { method: "DELETE" }, deps);
   // Already gone is the outcome the caller wanted.
   if (!reply.ok && reply.failure === "notfound") return { ok: true };

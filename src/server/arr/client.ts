@@ -121,6 +121,38 @@ export async function arrRequest<T>(
  * `MovieExistsValidator` on Radarr 5.3.6 and `SeriesExistsValidator` on Sonarr
  * 3.0.10. This is the one place a body is inspected, and it produces a boolean.
  */
+/**
+ * Take this title's active download off the client, before its record is
+ * removed from arr.
+ *
+ * Measured on Radarr 5.3.6: `DELETE /movie/{id}` forgets the film but leaves
+ * the grab running in the download client, so a "cancelled" request still burns
+ * bandwidth and still lands on disk. `removeFromClient=true` is what actually
+ * stops it. A queue read that fails is not fatal: the record removal that
+ * follows is still the answer the person asked for.
+ */
+export async function clearQueue(
+  type: IntegrationType,
+  idField: "movieId" | "seriesId",
+  arrId: number,
+  deps: ArrDeps = {},
+): Promise<void> {
+  const query = await arrRequest<unknown>(type, `/queue?page=1&pageSize=100&${idField}s=${arrId}`, {}, deps);
+  if (!query.ok) return;
+
+  for (const entry of asArray(asRecord(query.body)?.records) ?? []) {
+    const record = asRecord(entry);
+    const queueId = record ? numberField(record, "id") : null;
+    if (queueId === null) continue;
+    await arrRequest<unknown>(
+      type,
+      `/queue/${queueId}?removeFromClient=true&blocklist=false`,
+      { method: "DELETE" },
+      deps,
+    );
+  }
+}
+
 export function isAlreadyAdded(body: unknown): boolean {
   if (!Array.isArray(body)) return false;
   return body.some((entry) => {

@@ -771,3 +771,29 @@ describe("reconcileInFlight", () => {
     expect(second.calls).toHaveLength(0);
   });
 });
+
+describe("cancel takes the download off the client first", () => {
+  it("clears the queue item before removing the film", async () => {
+    configureRadarr();
+    const first = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [] }),
+      "GET /api/v3/movie/lookup": () => ({ status: 200, body: [MOVIE_DRAFT] }),
+      "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 44 } }),
+    });
+    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+
+    const removal = stub({
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 1, records: [{ id: 77, movieId: 44 }] } }),
+      "DELETE /api/v3/queue/77": () => ({ status: 200, body: {} }),
+      "DELETE /api/v3/movie/44": () => ({ status: 202, body: {} }),
+    });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+
+    expect(state.status).toBe("cancelled");
+    const queueIndex = removal.calls.findIndex((call) => call.startsWith("DELETE /api/v3/queue/77"));
+    const movieIndex = removal.calls.findIndex((call) => call.startsWith("DELETE /api/v3/movie/44"));
+    expect(queueIndex).toBeGreaterThanOrEqual(0);
+    // The client has to be told before arr forgets which film it was fetching.
+    expect(queueIndex).toBeLessThan(movieIndex);
+  });
+});
