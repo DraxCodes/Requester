@@ -13,6 +13,8 @@ import {
   readCheckStamp,
   type IntegrationSummary,
 } from "@/server/settings";
+import { notifySummary } from "@/server/notify";
+import { NotifyForm } from "./notify-form";
 import { SettingsForm, type ArrCheckValue, type IntegrationFormValue } from "../settings-form";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +56,7 @@ export default async function IntegrationsPage() {
   const plex = listMediaServers().find((row) => row.kind === "plex") ?? null;
   const plexCheck = readMediaCheck("plex");
   const now = Date.now();
+  const notify = notifySummary();
 
   const plexCheckValue: ArrCheckValue = {
     line: mediaCheckLine(plex, plexCheck, now),
@@ -94,6 +97,8 @@ export default async function IntegrationsPage() {
             plexSync={plexSyncValue}
           />
         </div>
+
+        <NotifyForm configured={notify.configured} masked={notify.masked} source={notify.source} />
       </div>
     </main>
   );

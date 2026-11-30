@@ -4,6 +4,8 @@ import { getDb } from "@/server/db";
 import type { SessionUser } from "@/server/auth/session";
 import type { LibrarySource, OwnedTitle } from "@/server/library";
 import { ensurePlexFresh, ownedTitle } from "@/server/library";
+import { loadEnv } from "@/server/env";
+import { notifyReady, readNotifyTarget } from "@/server/notify";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
 import type { RequestFailure, RequestStateView, RequestWord } from "@/lib/request-copy";
 import { integrationFor } from "@/lib/request-copy";
@@ -168,6 +170,7 @@ export async function refreshRequest(
 
   const result = await readTitleStatus({ mediaType, arrId: row.arrId }, deps);
   if (result.ok) {
+    if (result.status === "ready" && row.status !== "ready") await announceReady({ mediaType, tmdbId });
     recordStatus({ id: row.id, status: result.status, checkedAt: new Date(now), stale: false, lastError: null });
   } else {
     recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: result.failure });
@@ -176,6 +179,26 @@ export async function refreshRequest(
   // Progress rides on this answer and on nothing else: it is true for as long as
   // the queue row is, and a failed read has nothing honest to say about it.
   return stateFor(readRequest(mediaType, tmdbId), null, [], result.ok ? result.progress : null);
+}
+
+/**
+ * Say "it's ready" once, when a row first becomes Ready.
+ *
+ * The transition is the trigger, so the duplicate case looks after itself: the
+ * row is written ready in the same breath, and the next read sees ready already.
+ * Nothing is sent when no webhook is configured, and a webhook that is down
+ * cannot fail the request that discovered the completion.
+ */
+async function announceReady(row: { mediaType: MediaType; tmdbId: number }): Promise<void> {
+  if (!readNotifyTarget()) return;
+  const cached = readCachedTitle(row.mediaType, row.tmdbId);
+  const base = loadEnv().baseUrl.replace(/\/+$/, "");
+  await notifyReady({
+    title: cached?.title ?? null,
+    year: cached?.year ?? null,
+    mediaType: row.mediaType,
+    href: `${base}/browse/${row.mediaType}/${row.tmdbId}`,
+  }).catch(() => null);
 }
 
 /**
@@ -235,7 +258,10 @@ export async function reconcileInFlight(deps: ArrDeps = {}): Promise<number> {
       // The media server is the household's own answer, and it is a local query:
       // no socket, and it wins over a library that has not imported yet.
       if (ownedTitle(row.mediaType, row.tmdbId)) {
-        if (row.status !== "ready") changed += 1;
+        if (row.status !== "ready") {
+          changed += 1;
+          await announceReady(row);
+        }
         recordStatus({ id: row.id, status: "ready", checkedAt: new Date(now), stale: false, lastError: null });
         continue;
       }
@@ -244,7 +270,10 @@ export async function reconcileInFlight(deps: ArrDeps = {}): Promise<number> {
         { inLibrary: true, hasFile: snapshot.files.get(row.arrId) ?? false },
         snapshot.queued.has(row.arrId),
       );
-      if (status !== row.status) changed += 1;
+      if (status !== row.status) {
+        changed += 1;
+        if (status === "ready") await announceReady(row);
+      }
       recordStatus({ id: row.id, status, checkedAt: new Date(now), stale: false, lastError: null });
     }
   }

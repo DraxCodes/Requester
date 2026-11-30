@@ -29,6 +29,8 @@ import {
   testUsedStoredRow,
   writeCheckStamp,
 } from "@/server/settings";
+import { loadEnv as readEnvForNotify } from "@/server/env";
+import { clearNotifyTarget, notifyReady, saveNotifyTarget } from "@/server/notify";
 import { resolveUpdate } from "@/server/update";
 
 /**
@@ -285,5 +287,49 @@ export async function savePlex(
     kind: "save",
     ok: true,
     message: "Plex settings saved. Sync now to tag what you already have.",
+  };
+}
+
+/**
+ * The alerts webhook. An empty field turns notifications off rather than saving
+ * nothing — "off" has to be reachable from the same control that turns it on.
+ */
+export async function saveNotify(_previous: SettingsState, formData: FormData): Promise<SettingsState> {
+  if (!(await isAdmin())) return { kind: "save", ok: false, message: NOT_ADMIN_MESSAGE };
+
+  const raw = text(formData.get("webhook"));
+  if (raw.trim() === "") {
+    clearNotifyTarget();
+    revalidatePath("/settings/integrations");
+    return { kind: "save", ok: true, message: "Alerts are off." };
+  }
+
+  const saved = saveNotifyTarget(raw);
+  if (!saved.ok) return { kind: "save", ok: false, message: saved.error };
+
+  revalidatePath("/settings/integrations");
+  return { kind: "save", ok: true, message: "Saved. Send a test to prove the channel." };
+}
+
+/** Posts through the same path a completed request uses, so the test is real. */
+export async function testNotify(): Promise<SettingsState> {
+  if (!(await isAdmin())) return { kind: "test", ok: false, message: NOT_ADMIN_MESSAGE };
+
+  const result = await notifyReady({
+    title: "Test message",
+    year: null,
+    mediaType: "movie",
+    href: readEnvForNotify().baseUrl,
+  });
+
+  if (!result) return { kind: "test", ok: false, message: "No webhook is set yet." };
+  if (result.ok) return { kind: "test", ok: true, message: "Test sent." };
+  return {
+    kind: "test",
+    ok: false,
+    message:
+      result.failure === "unreachable"
+        ? "Could not reach that address."
+        : "That address refused the message.",
   };
 }

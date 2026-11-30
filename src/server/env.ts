@@ -24,6 +24,8 @@ export type Env = {
    * URL here is never built from a request; see `src/server/update`.
    */
   updateManifestUrl: string | null;
+  /** Optional webhook for "it's ready" messages; the Settings field wins. */
+  notifyWebhookUrl: string | null;
 };
 
 let cached: Env | null = null;
@@ -84,6 +86,7 @@ export function loadEnv(): Env {
     trustedOrigins: Array.from(new Set([baseUrl, ...extraOrigins])),
     appVersion: process.env.APP_VERSION ?? "dev",
     updateManifestUrl: process.env.UPDATE_MANIFEST_URL?.trim() || null,
+    notifyWebhookUrl: process.env.NOTIFY_WEBHOOK_URL?.trim() || null,
   };
 
   return cached;
