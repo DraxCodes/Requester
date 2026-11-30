@@ -423,6 +423,25 @@ async function castState(page) {
 }
 
 /**
+ * The title page's discovery rails: their headings, their cards and where each
+ * card points. One sample per rail, because "three rails" and "one rail drawn
+ * three times" look identical from the wrapper alone.
+ */
+async function titleRailState(page) {
+  return page.evaluate(() => {
+    const rails = [...document.querySelectorAll("[data-title-rails] section[data-rail-section]")];
+    return {
+      present: document.querySelector("[data-title-rails]") !== null,
+      labels: rails.map((rail) => rail.querySelector("h2")?.textContent?.trim() ?? ""),
+      cards: rails.map((rail) => rail.querySelectorAll("li").length),
+      hrefs: rails.map((rail) =>
+        [...rail.querySelectorAll("a[href]")].map((link) => link.getAttribute("href")),
+      ),
+    };
+  });
+}
+
+/**
  * A rail's arrow controls as drawn. `shown` reads the computed display because
  * the buttons exist at 375 but are hidden by `sm:flex`; counting nodes would
  * call that a mobile control.
@@ -887,6 +906,11 @@ try {
     "the verify rows were seeded",
     seededRows.rows === 9,
     `${seededRows.rows} rows, ${seededRows.titles} titles`,
+  );
+  check(
+    "the title-page discover rails were seeded",
+    seededRows.titleRails === 6,
+    `${seededRows.titleRails} rails`,
   );
 
   // Plex is configured through the real form, tested, and synced against the
@@ -1715,6 +1739,7 @@ try {
     .waitForSelector('[data-rail-next="cast"]', { state: "attached", timeout: 5_000 })
     .catch(() => null);
   const castArrowsAt375 = await railArrowState(page, "cast");
+  const titleRails = await titleRailState(page);
 
   check(
     "a title page names the title, the year and the length",
@@ -1764,6 +1789,19 @@ try {
     "the cast rail's arrows are hidden where swipe is native",
     castArrowsAt375.prev?.shown === false && castArrowsAt375.next?.shown === false,
     `prev ${castArrowsAt375.prev?.shown}, next ${castArrowsAt375.next?.shown}`,
+  );
+  check(
+    "a title page offers three discovery rails, named for what they follow",
+    titleRails.present &&
+      titleRails.labels.join(" | ") ===
+        "More like this | More with Tom Holland | More from Jon Watts",
+    titleRails.labels.join(" | "),
+  );
+  check(
+    "every discovery rail draws cards and never links back to the page it is on",
+    titleRails.cards.every((cards) => cards > 0) &&
+      titleRails.hrefs.every((hrefs) => hrefs.length > 0 && !hrefs.includes("/browse/movie/634649")),
+    titleRails.cards.join(" / "),
   );
   check(
     "the trailer list names all three videos, in order, and fetches none yet",
@@ -1821,6 +1859,7 @@ try {
   await page.locator("[data-trailer-section]").screenshot({
     path: join(EVIDENCE_DIR, "title-trailers-375-dark.png"),
   });
+  await shotBlock(page, "[data-title-rails]", "title-rails-375-dark.png");
 
   // Open the first player. Both network waits are on the requests the disclosure
   // is meant to cause, so "it fetched" and "it painted" are proved by events
@@ -1982,6 +2021,7 @@ try {
   await page.locator("[data-trailer-section]").screenshot({
     path: join(EVIDENCE_DIR, "title-trailers-900-light.png"),
   });
+  await shotBlock(page, "[data-title-rails]", "title-rails-900-light.png");
   const widePlayer = page
     .waitForRequest((request) => request.url().includes("/embed/JfVOs4VSpmA"), { timeout: 20_000 })
     .catch(() => null);
@@ -3616,6 +3656,13 @@ try {
   await settleImages(page);
 
   const seasonBlock = await seasonSectionState(page);
+  const seriesRails = await titleRailState(page);
+  check(
+    "a series follows its creator for the third rail",
+    seriesRails.labels.join(" | ") ===
+      "More like this | More with Jonathan Roumie | More from Dallas Jenkins",
+    seriesRails.labels.join(" | "),
+  );
   check(
     "a series page lists its seasons after the cast rail",
     seasonBlock.section === true &&

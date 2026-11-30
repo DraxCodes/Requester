@@ -1,6 +1,6 @@
 # Capture report
 
-- Commit: `6541a94` + uncommitted changes
+- Commit: `31c2111` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
 - Server: the real production build on http://localhost:3100, verify-only secrets
@@ -210,7 +210,8 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the vault before configuration at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the vault before configuration at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the vault before configuration at 900 light | 900 <= 900 |
-| PASS | the verify rows were seeded | 9 rows, 77 titles |
+| PASS | the verify rows were seeded | 9 rows, 98 titles |
+| PASS | the title-page discover rails were seeded | 6 rails |
 | PASS | a Plex test of the saved row leaves a past-tense stamp | stamp present |
 | PASS | the Plex block reports the last sync and its title and episode inventory | line present |
 | PASS | the Plex block offers Test and Sync now | controls present |
@@ -311,6 +312,8 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | every cast card holds a 4:5 box | 0.800 / 0.800 / 0.800 / 0.800 / 0.800 / 0.800 |
 | PASS | the cast rail overflows and its captions share a baseline | 752 > 343, tops 1048.6/1048.6/1048.6/1048.6/1048.6/1048.6 |
 | PASS | the cast rail's arrows are hidden where swipe is native | prev false, next false |
+| PASS | a title page offers three discovery rails, named for what they follow | More like this \| More with Tom Holland \| More from Jon Watts |
+| PASS | every discovery rail draws cards and never links back to the page it is on | 4 / 3 / 2 |
 | PASS | the trailer list names all three videos, in order, and fetches none yet | Official Trailer / Official Teaser Trailer / First 10 Minutes · requests 0 |
 | PASS | the cast rail scrolls from its own focus | focused true, scrollLeft 0 → 128 |
 | PASS | no horizontal overflow on a title page at 375 dark | 375 <= 375 |
@@ -487,6 +490,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | Escape closes the menu and returns focus to the identity | open false, focus on summary true |
 | PASS | the menu fits at 900 in the light theme too | 2 items, overflow 0 |
 | PASS | the key saved and came back masked to its last four |  |
+| PASS | a series follows its creator for the third rail | More like this \| More with Jonathan Roumie \| More from Dallas Jenkins |
 | PASS | a series page lists its seasons after the cast rail | {"heading":"Seasons","castBefore":true,"beforeTrailer":true} |
 | PASS | every season card names its season, links to its page and five carry their own poster | Season 1: 8 episodes · 2019 art / Season 2: 8 episodes · 2021 art / Season 3: 8 episodes · 2022 art / Season 4: 8 episodes · 2024 art / Season 5: 8 episodes · 2025 art / Specials: 0 episodes · 2017 type:S0 |
 | PASS | specials sort last and keep their own name | Season 1 / Season 2 / Season 3 / Season 4 / Season 5 / Specials |
@@ -569,10 +573,10 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | every keyboard stop shows a focus ring on the vault (`/settings/vault`) | 18/18 |
 | PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 66/66 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 11/11 |
+| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 23/23 |
 | PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 6/6 |
 | PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 6/6 |
-| PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 15/15 |
+| PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 26/26 |
 | PASS | every keyboard stop shows a focus ring on a season (`/browse/tv/85077/season/1`) | 12/12 |
 | PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 10/10 |
 | PASS | every keyboard stop shows a focus ring on the request list, empty (`/requests`) | 5/5 |

@@ -85,9 +85,12 @@ export const SHELF_FIXTURES = [
     runtimeMinutes: 148,
     status: "Released",
     genres: ["Action", "Adventure", "Science Fiction"],
+    director: { id: 1168051, name: "Jon Watts" },
+    // The lead carries a TMDB id so the title page's "More with …" rail has a
+    // person to follow; the roster below is otherwise display data.
     cast: [
-      { name: "Tom Holland", character: "Peter Parker", profilePath: "/xKBAaPIa1c7tzZD3Y0MhBLv4hPE.jpg" },
-      { name: "Zendaya", character: "MJ", profilePath: "/1qup8tSt95HLbcy2c2xrx4iJNxv.jpg" },
+      { id: 1136406, name: "Tom Holland", character: "Peter Parker", profilePath: "/xKBAaPIa1c7tzZD3Y0MhBLv4hPE.jpg" },
+      { id: 505710, name: "Zendaya", character: "MJ", profilePath: "/1qup8tSt95HLbcy2c2xrx4iJNxv.jpg" },
       {
         name: "Benedict Cumberbatch",
         character: "Doctor Strange",
@@ -210,8 +213,11 @@ export const SHELF_FIXTURES = [
     seasonCount: 5,
     episodeCount: 40,
     genres: ["Drama", "Family"],
+    // A series follows its creator for the third rail: episode directors vary,
+    // the creator credit is stable. The lead's id is what the actor rail needs.
+    creators: [{ id: 1573671, name: "Dallas Jenkins" }],
     cast: [
-      { name: "Jonathan Roumie", character: "Jesus" },
+      { id: 1573670, name: "Jonathan Roumie", character: "Jesus" },
       { name: "Elizabeth Tabish", character: "Mary Magdalene" },
       { name: "Shahar Isaac", character: "Simon Peter" },
     ],
@@ -364,6 +370,25 @@ export const SCI_FI_UPCOMING_FILMS = [1368337, 1003596].map(fixture).filter(Bool
 // "coming soon" rail beside its own popular rail would make the screenshot an
 // argument against the copy rather than for it.
 export const SCI_FI_UPCOMING_SERIES = [213375].map(fixture).filter(Boolean);
+
+/**
+ * The title page's discovery rails, keyed by the row id the metadata seam
+ * builds.
+ *
+ * These are fixtures, not claims about TMDB's recommendations: the capture must
+ * not depend on what a live similar/person endpoint returns today. They reuse
+ * the shelf objects so every poster is a real TMDB path and the rich detail on
+ * the page's own title survives the write. The person ids are the ones in the
+ * fixture payloads above; a mismatch would show up as a missing rail.
+ */
+export const TITLE_RAIL_FIXTURES = {
+  "similar:movie:634649": [284053, 580489, 566525, 791373].map(fixture).filter(Boolean),
+  "person:1136406:cast": [634649, 284053, 580489, 512195].map(fixture).filter(Boolean),
+  "person:1168051:crew": [634649, 566525, 284053].map(fixture).filter(Boolean),
+  "similar:tv:85077": [84773, 213375, 254630, 279246].map(fixture).filter(Boolean),
+  "person:1573670:cast": [85077, 37854, 84773].map(fixture).filter(Boolean),
+  "person:1573671:crew": [85077, 84773, 213375].map(fixture).filter(Boolean),
+};
 
 /**
  * Season payloads, for the season page's evidence.
@@ -672,15 +697,31 @@ export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
       titles: SCI_FI_UPCOMING_SERIES,
       fetchedAt,
     }),
+    // The title rails are written before `trending-week` so the full fixture
+    // objects are the last word in `media_cache`; otherwise a card-only rail
+    // entry could strip the page it points at.
+    ...Object.fromEntries(
+      Object.entries(TITLE_RAIL_FIXTURES).map(([rowId, titles]) => [
+        rowId,
+        writeRow({ dbPath, rowId, titles, fetchedAt }),
+      ]),
+    ),
     "trending-week": writeRow({ dbPath, rowId: "trending-week", titles: SHELF_FIXTURES, fetchedAt }),
   };
+  const titleRailCount = Object.keys(TITLE_RAIL_FIXTURES).length;
 
   // The season rows ride every re-seed: the title page's season list and the
   // three photographed season states must exist together, or a re-seed after a
   // settings save would leave the season page with nothing to open.
   seedSeasons({ dbPath, fetchedAt });
 
-  return { rows: Object.keys(counts).length, titles: Object.values(counts).reduce((total, n) => total + n, 0) };
+  return {
+    // `rows` keeps meaning the browse rows the old assertion counts; the title
+    // rails are their own table of contents and are reported separately.
+    rows: Object.keys(counts).length - titleRailCount,
+    titles: Object.values(counts).reduce((total, n) => total + n, 0),
+    titleRails: titleRailCount,
+  };
 }
 
 /**
