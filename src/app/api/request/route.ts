@@ -24,6 +24,8 @@ type Body = {
   tmdbId: number;
   tvdbId?: number | null;
   intent: "request" | "refresh" | "probe" | "cancel";
+  /** Seasons to monitor. Absent or empty means the whole series. */
+  seasons: number[] | null;
 };
 
 const MEDIA_TYPES: Record<MediaType, true> = { movie: true, tv: true };
@@ -41,11 +43,23 @@ function parseBody(raw: unknown): Body | null {
   const intent = value.intent;
   if (intent !== "request" && intent !== "refresh" && intent !== "probe" && intent !== "cancel") return null;
 
+  const seasonsRaw = value.seasons;
+  const seasons =
+    Array.isArray(seasonsRaw) && seasonsRaw.length > 0 && seasonsRaw.length <= 60
+      ? [
+          ...new Set(
+            seasonsRaw.filter(
+              (entry): entry is number => typeof entry === "number" && Number.isInteger(entry) && entry >= 0 && entry <= 99,
+            ),
+          ),
+        ].sort((a, b) => a - b)
+      : null;
+
   const tvdbId = value.tvdbId;
   const cleanTvdbId =
     typeof tvdbId === "number" && Number.isInteger(tvdbId) && tvdbId > 0 && tvdbId < 99_999_999 ? tvdbId : null;
 
-  return { mediaType: mediaType as MediaType, tmdbId, tvdbId: cleanTvdbId, intent };
+  return { mediaType: mediaType as MediaType, tmdbId, tvdbId: cleanTvdbId, intent, seasons };
 }
 
 export async function POST(request: Request) {

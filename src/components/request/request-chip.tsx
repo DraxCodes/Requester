@@ -1,4 +1,4 @@
-import { etaLabel, requestLabel, STALE_FRESHNESS, type RequestWord } from "@/lib/request-copy";
+import { etaLabel, requestLabel, seasonScopeLabel, STALE_FRESHNESS, type RequestWord } from "@/lib/request-copy";
 
 /**
  * The chip, presentational only.
@@ -81,12 +81,15 @@ export function RequestStatusChip({
   stale,
   sourceLine,
   progress,
+  seasons,
   innerRef,
 }: {
   status: RequestWord;
   label?: string;
   /** How far a download has got. Only a Downloading chip says the number. */
   progress?: { percent: number; etaSeconds: number | null } | null;
+  /** Which seasons were asked for; null is the whole series. */
+  seasons?: number[] | null;
   /** The last refresh failed; the chip says so instead of showing a timestamp. */
   stale?: boolean;
   /** `On Plex` replaces the freshness line when a library already has it. */
@@ -101,7 +104,9 @@ export function RequestStatusChip({
   const word = label ?? requestLabel(status);
   const shown = status === "downloading" && progress ? `${word} · ${progress.percent}%` : word;
   const eta = status === "downloading" && progress ? etaLabel(progress.etaSeconds) : null;
-  const sub = sourceLine ?? eta ?? (stale ? STALE_FRESHNESS : null);
+  // Scope first: "Season 3" is more useful than a percentage to somebody who
+  // asked for one season of a show they already watch.
+  const sub = seasonScopeLabel(seasons) ?? sourceLine ?? eta ?? (stale ? STALE_FRESHNESS : null);
 
   return (
     <div>

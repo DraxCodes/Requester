@@ -53,6 +53,8 @@ export type RequestState = {
    * to SQLite would outlive the download that produced it.
    */
   progress: DownloadProgress | null;
+  /** The seasons asked for, or null when the whole series was asked for. */
+  seasons: number[] | null;
 };
 
 export type RequestListItem = RequestState & {
@@ -88,7 +90,7 @@ function stateFor(
   progress: DownloadProgress | null = null,
 ): RequestState {
   if (!row) {
-    return { status: "none", checkedAt: null, stale: false, failure: null, blocked, sources, progress };
+    return { status: "none", checkedAt: null, stale: false, failure: null, blocked, sources, progress, seasons: null };
   }
   return {
     status: shownStatus(row),
@@ -98,7 +100,25 @@ function stateFor(
     blocked: null,
     sources,
     progress,
+    seasons: parseSeasonScope(row.seasonScope),
   };
+}
+
+/**
+ * The stored scope, as numbers. A malformed column is "the whole series" rather
+ * than a crash: a wrong sub-line is a smaller defect than a request page that
+ * will not render.
+ */
+function parseSeasonScope(raw: string | null): number[] | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const seasons = parsed.filter((entry): entry is number => typeof entry === "number" && Number.isInteger(entry));
+    return seasons.length > 0 ? seasons : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -118,6 +138,8 @@ function ownedState(owned: OwnedTitle): RequestState {
     blocked: null,
     sources: owned.sources,
     progress: null,
+    // The media server holds the title, not a request: nobody asked for a season.
+    seasons: null,
   };
 }
 
@@ -323,7 +345,12 @@ export async function cancelRequest(
  * request in a state nobody can resolve.
  */
 export async function createRequest(
-  { mediaType, tmdbId, tvdbId }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null },
+  {
+    mediaType,
+    tmdbId,
+    tvdbId,
+    seasons,
+  }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null; seasons?: readonly number[] | null },
   actor: SessionUser | null,
   deps: ArrDeps = {},
 ): Promise<RequestState> {
@@ -334,6 +361,15 @@ export async function createRequest(
 
   const owned = ownedTitle(mediaType, tmdbId);
   if (owned) return ownedState(owned);
+
+  // A row that arr already answered for is not re-added under a narrower scope:
+  // asking for season 3 of a series somebody asked for whole would otherwise
+  // relabel the row and lie about what was requested. Merging scopes is a later
+  // lane; refusing is honest until then.
+  const settled = readRequest(mediaType, tmdbId);
+  if (settled && settled.arrId !== null && settled.status !== "failed" && settled.status !== "cancelled") {
+    return stateFor(settled, null);
+  }
 
   const blocked = setupBlock(mediaType);
   if (blocked) return stateFor(readRequest(mediaType, tmdbId), blocked);
@@ -360,12 +396,13 @@ export async function createRequest(
       requestedBy: actor?.id ?? null,
       checkedAt: null,
       origin: "asked",
+      seasonScope: seasons ?? null,
     });
     return refreshRequest({ mediaType, tmdbId }, deps);
   }
 
   const added = await addTitle(
-    { mediaType, tmdbId, tvdbId, draft: lookup.lookup.draft, defaults },
+    { mediaType, tmdbId, tvdbId, draft: lookup.lookup.draft, defaults, seasons: seasons ?? null },
     deps,
   );
 
@@ -377,6 +414,7 @@ export async function createRequest(
     arrId: added.arrId,
     status: "requested",
     requestedBy: actor?.id ?? null,
+    seasonScope: seasons ?? null,
     checkedAt: new Date(deps.now?.() ?? Date.now()),
     origin: "asked",
   });
@@ -414,7 +452,7 @@ export async function probeRequest(
 
   const probe = await probeTitle({ mediaType, tmdbId, tvdbId }, deps);
   if (!probe.ok || probe.arrId === null) {
-    return { status: "none", checkedAt: null, stale: false, failure: null, blocked: null, sources: [], progress: null };
+    return { status: "none", checkedAt: null, stale: false, failure: null, blocked: null, sources: [], progress: null, seasons: null };
   }
 
   recordRequest({
@@ -467,7 +505,7 @@ function failRequest({
     return stateFor(readRequest(mediaType, tmdbId), null);
   }
 
-  return { status: "none", checkedAt: null, stale: true, failure, blocked: null, sources: [], progress: null };
+  return { status: "none", checkedAt: null, stale: true, failure, blocked: null, sources: [], progress: null, seasons: null };
 }
 
 /**
@@ -518,5 +556,6 @@ export function toView(state: RequestState): RequestStateView {
     blocked: state.blocked,
     sources: state.sources,
     progress: state.progress,
+    seasons: state.seasons,
   };
 }

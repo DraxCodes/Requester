@@ -41,6 +41,13 @@ export const request = sqliteTable(
     /** The user who asked. `/requests` resolves the first name; no FK — the auth table is Better Auth's. */
     requestedBy: text("requested_by"),
     /**
+     * Which seasons were asked for, as a JSON array, or null for the whole
+     * series. Sonarr monitors per season, so "season 3 of a twelve-season show"
+     * is a different request from "the show" and the row has to be able to say
+     * which one it was.
+     */
+    seasonScope: text("season_scope"),
+    /**
      * How the row came to exist. `asked` is a person tapping Ask for it; `arr`
      * is the proactive probe finding the title already in Radarr or Sonarr.
      * Only `arr` rows read "Already in Radarr" when arr has no file and no

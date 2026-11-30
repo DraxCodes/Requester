@@ -95,6 +95,24 @@ export function etaLabel(etaSeconds: number | null): string | null {
   return hours === 1 ? "~1 hour left" : `~${hours} hours left`;
 }
 
+/**
+ * "Season 3", "Seasons 1 and 2", "Seasons 1–4".
+ *
+ * A run collapses to a range so the line stays one line at 375; anything else is
+ * written out, because "1, 2 and 4" is what a person would say.
+ */
+export function seasonScopeLabel(seasons: readonly number[] | null | undefined): string | null {
+  if (!seasons || seasons.length === 0) return null;
+  const sorted = [...seasons].sort((a, b) => a - b);
+  if (sorted.length === 1) return `Season ${sorted[0]}`;
+
+  const contiguous = sorted.every((value, index) => index === 0 || value === sorted[index - 1]! + 1);
+  if (contiguous && sorted.length > 2) return `Seasons ${sorted[0]}–${sorted[sorted.length - 1]}`;
+
+  const head = sorted.slice(0, -1).join(", ");
+  return `Seasons ${head} and ${sorted[sorted.length - 1]}`;
+}
+
 export function checkedLabel(checkedAt: Date | null, stale: boolean, now: number = Date.now()): string | null {
   if (!checkedAt) return null;
   if (stale) return STALE_FRESHNESS;
@@ -164,6 +182,8 @@ export type RequestStateView = {
   sources: LibrarySource[];
   /** How far the download has got, when arr is fetching it right now. */
   progress: { percent: number; etaSeconds: number | null } | null;
+  /** Seasons asked for, or null for the whole series. */
+  seasons: number[] | null;
 };
 
 /** Rank of a state, so a refresh can never walk a chip backwards. */

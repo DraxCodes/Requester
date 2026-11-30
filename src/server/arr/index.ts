@@ -46,17 +46,20 @@ export function addTitle(
     tvdbId,
     draft,
     defaults,
+    seasons = null,
   }: {
     mediaType: MediaType;
     tmdbId: number;
     tvdbId?: number | null;
     draft: Record<string, unknown>;
     defaults: ArrDefaults;
+    /** Seasons to monitor; null means the whole series. */
+    seasons?: readonly number[] | null;
   },
   deps: ArrDeps = {},
 ): Promise<AddResult> {
   return mediaType === "tv"
-    ? addSeries({ tmdbId, tvdbId, draft, defaults, deps })
+    ? addSeries({ tmdbId, tvdbId, draft, defaults, seasons, deps })
     : addMovie({ tmdbId, draft, defaults, deps });
 }
 

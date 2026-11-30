@@ -111,15 +111,17 @@ export async function addSeries({
   tvdbId,
   draft,
   defaults,
+  seasons = null,
   deps = {},
 }: {
   tmdbId: number;
   tvdbId?: number | null;
   draft: Record<string, unknown>;
   defaults: ArrDefaults;
+  seasons?: readonly number[] | null;
   deps?: ArrDeps;
 }): Promise<AddResult> {
-  const reply = await arrRequest<unknown>("sonarr", "/series", { method: "POST", body: seriesAddBody(draft, defaults) }, deps);
+  const reply = await arrRequest<unknown>("sonarr", "/series", { method: "POST", body: seriesAddBody(draft, defaults, seasons) }, deps);
 
   if (reply.ok) {
     const record = asRecord(reply.body);

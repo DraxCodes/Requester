@@ -46,6 +46,8 @@ type Props = {
   refreshOnMount?: boolean;
   /** `mt-6` on the title page; the list rows set their own spacing. */
   className?: string;
+  /** Seasons to ask for. Absent or empty asks for the whole series. */
+  seasons?: readonly number[];
 };
 
 export function RequestControl({
@@ -57,6 +59,7 @@ export function RequestControl({
   setupHref = null,
   refreshOnMount = true,
   className = "mt-6",
+  seasons,
 }: Props) {
   const [state, setState] = useState<RequestStateView>(initial);
   const [busy, setBusy] = useState(false);
@@ -70,7 +73,7 @@ export function RequestControl({
       const response = await fetch("/api/request", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mediaType, tmdbId, tvdbId, intent }),
+        body: JSON.stringify({ mediaType, tmdbId, tvdbId, intent, seasons }),
       });
       if (!response.ok) return null;
       return (await response.json()) as RequestStateView;
@@ -178,6 +181,7 @@ export function RequestControl({
           label={state.status === "inArr" ? requestLabel("inArr", type) : undefined}
           stale={state.stale}
           progress={state.progress}
+          seasons={state.seasons}
           sourceLine={availabilitySourcesLine(state.sources)}
           innerRef={statusRef}
         />

@@ -1,0 +1,1 @@
+ALTER TABLE `request` ADD `season_scope` text;

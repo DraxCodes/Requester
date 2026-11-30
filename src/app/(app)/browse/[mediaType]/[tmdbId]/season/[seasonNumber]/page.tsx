@@ -12,7 +12,9 @@ import { formatAirDate, formatEpisodeCount, formatRuntime, formatSeasonName, syn
 import { toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { cn } from "@/lib/utils";
+import { RequestControl } from "@/components/request/request-control";
 import { getSessionUser } from "@/server/auth/session";
+import { getRequestState, toView } from "@/server/requests";
 import { getSeason, getTitleDetail, type Episode } from "@/server/metadata";
 import { seasonAvailability } from "@/server/library";
 
@@ -113,6 +115,12 @@ export default async function SeasonPage({
 
   const episodes = season.episodes;
   const today = todayIso();
+
+  // The season's own ask: Sonarr monitors per season, so "season 3" is a real
+  // request and not a slice of the series one. Read from SQLite; no socket.
+  const current = await getSessionUser();
+  const isAdmin = current?.role === "admin";
+  const requestState = toView(getRequestState("tv", tmdbId));
   const backdrop = posterUrl(title.backdropPath, "w1280");
 
   // One SQLite read for the season. Nothing here opens a socket: the index was
@@ -198,6 +206,16 @@ export default async function SeasonPage({
           </div>
         </div>
       </header>
+
+      <RequestControl
+        mediaType="tv"
+        tmdbId={tmdbId}
+        tvdbId={title.externalIds?.tvdbId ?? null}
+        initial={requestState}
+        isAdmin={isAdmin}
+        seasons={[seasonNumber]}
+        className="mt-5"
+      />
 
       {season.overview ? (
         <p data-season-overview="" className="mt-5 max-w-[56ch] text-base leading-relaxed text-foreground/90">{season.overview}</p>

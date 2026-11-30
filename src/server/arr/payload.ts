@@ -44,15 +44,38 @@ export function movieAddBody(
  * `languageProfileId` is sent only when the instance still has language profiles:
  * Sonarr v4 dropped the concept, and sending a field it no longer knows is a 400.
  */
-export function seriesAddBody(draft: Record<string, unknown>, defaults: ArrDefaults): Record<string, unknown> {
+export function seriesAddBody(
+  draft: Record<string, unknown>,
+  defaults: ArrDefaults,
+  seasons: readonly number[] | null = null,
+): Record<string, unknown> {
+  // A partial ask monitors those seasons and nothing else: spreading the draft
+  // would keep whatever the lookup marked, which for a fresh series is every
+  // season, and that is the 100 GB the household did not ask for.
+  const scope = seasons && seasons.length > 0 ? new Set(seasons) : null;
+  const draftSeasons = Array.isArray(draft.seasons) ? draft.seasons : null;
+  const seasons_ = scope && draftSeasons
+    ? draftSeasons.flatMap((entry) => {
+        if (!entry || typeof entry !== "object") return [];
+        const season = entry as Record<string, unknown>;
+        const number = typeof season.seasonNumber === "number" ? season.seasonNumber : null;
+        if (number === null) return [];
+        return [{ ...season, monitored: scope.has(number) }];
+      })
+    : undefined;
+
   return {
     ...draft,
+    ...(seasons_ ? { seasons: seasons_ } : {}),
     qualityProfileId: defaults.qualityProfileId,
     rootFolderPath: defaults.rootFolder,
     ...(defaults.languageProfileId === null ? {} : { languageProfileId: defaults.languageProfileId }),
     seasonFolder: true,
     monitored: true,
     addOptions: {
+      // `none` because the per-season flags above are the decision; the add-level
+      // monitor would otherwise re-mark seasons the person left out.
+      monitor: seasons_ ? "none" : "all",
       ignoreEpisodesWithFiles: true,
       ignoreEpisodesWithoutFiles: false,
       searchForMissingEpisodes: true,

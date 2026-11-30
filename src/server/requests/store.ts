@@ -38,6 +38,7 @@ export function recordRequest({
   requestedBy,
   checkedAt,
   origin = "asked",
+  seasonScope = null,
 }: {
   mediaType: MediaType;
   tmdbId: number;
@@ -47,6 +48,8 @@ export function recordRequest({
   checkedAt: Date | null;
   /** `asked` for a person's tap, `arr` for the proactive probe. */
   origin?: "asked" | "arr";
+  /** The seasons asked for, or null for the whole series. */
+  seasonScope?: readonly number[] | null;
 }): RequestRow {
   const now = new Date();
   getDb()
@@ -62,6 +65,7 @@ export function recordRequest({
       lastError: null,
       requestedBy,
       origin,
+      seasonScope: seasonScope && seasonScope.length > 0 ? JSON.stringify([...seasonScope].sort((a, b) => a - b)) : null,
       createdAt: now,
       updatedAt: now,
     })
@@ -73,6 +77,7 @@ export function recordRequest({
         statusCheckedAt: checkedAt,
         statusStale: false,
         lastError: null,
+        seasonScope: seasonScope && seasonScope.length > 0 ? JSON.stringify([...seasonScope].sort((a, b) => a - b)) : null,
         // A person's tap upgrades a probe's discovery; a probe never downgrades
         // a row somebody asked for.
         ...(origin === "asked" ? { origin } : {}),
