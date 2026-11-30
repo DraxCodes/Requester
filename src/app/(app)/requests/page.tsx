@@ -193,8 +193,8 @@ export default async function RequestsPage({
 
       <section className="mt-10">
         <h2 className="text-lg font-semibold tracking-tight text-foreground">
-          {items.length === 0 ? "Nothing yet" : "Requests"}
-        </h2>
+                  {items.length === 0 ? "Nothing yet" : "All requests"}
+                </h2>
 
         {items.length === 0 ? (
           <div className="mt-4 rounded-[var(--radius)] border border-dashed border-border p-5">
