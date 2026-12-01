@@ -7,8 +7,9 @@ import { ensurePlexFresh, ownedTitle } from "@/server/library";
 import { loadEnv } from "@/server/env";
 import { notifyReady, readNotifyTarget } from "@/server/notify";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
-import type { RequestFailure, RequestStateView, RequestWord } from "@/lib/request-copy";
+import type { RequestFailure, RequestStateView, RequestWarning, RequestWord } from "@/lib/request-copy";
 import { integrationFor } from "@/lib/request-copy";
+import { readAskWarning } from "@/server/capacity";
 import {
   addTitle,
   lookupTitle,
@@ -20,6 +21,7 @@ import {
   resolveDefaults,
   setupBlock,
   STATUS_TTL_MS,
+  storedDefaults,
   type ArrDeps,
   type DownloadProgress,
 } from "@/server/arr";
@@ -55,6 +57,14 @@ export type RequestState = {
   progress: DownloadProgress | null;
   /** The seasons asked for, or null when the whole series was asked for. */
   seasons: number[] | null;
+  /**
+   * The ask stopped short of arr because the disk would go under the floor.
+   *
+   * It is a refusal, not a failure: nothing was written, no sentence about a
+   * broken app is true, and the next POST either confirms the ask or names a
+   * cheaper profile.
+   */
+  warning: RequestWarning | null;
 };
 
 export type RequestListItem = RequestState & {
@@ -88,9 +98,20 @@ function stateFor(
   blocked: "unconfigured" | "unset" | null,
   sources: LibrarySource[] = [],
   progress: DownloadProgress | null = null,
+  warning: RequestWarning | null = null,
 ): RequestState {
   if (!row) {
-    return { status: "none", checkedAt: null, stale: false, failure: null, blocked, sources, progress, seasons: null };
+    return {
+      status: "none",
+      checkedAt: null,
+      stale: false,
+      failure: null,
+      blocked,
+      sources,
+      progress,
+      seasons: null,
+      warning,
+    };
   }
   return {
     status: shownStatus(row),
@@ -101,6 +122,7 @@ function stateFor(
     sources,
     progress,
     seasons: parseSeasonScope(row.seasonScope),
+    warning,
   };
 }
 
@@ -140,6 +162,7 @@ function ownedState(owned: OwnedTitle): RequestState {
     progress: null,
     // The media server holds the title, not a request: nobody asked for a season.
     seasons: null,
+    warning: null,
   };
 }
 
@@ -335,14 +358,25 @@ export async function cancelRequest(
   return stateFor(readRequest(mediaType, tmdbId), null);
 }
 
+function draftRuntimeMinutes(draft: Record<string, unknown>): number | null {
+  const runtime = draft.runtime;
+  return typeof runtime === "number" && Number.isFinite(runtime) && runtime > 0 ? Math.round(runtime) : null;
+}
+
 /**
  * Turn a tap into a row, or into a sentence saying why not.
  *
  * Order matters and each step is a fact: can this app honour a request at all
  * (SQLite), does the library already have it (a query), does arr know the title
- * (a lookup), and did the add land (a 201, or a duplicate 400 read as "already").
- * The row is written only after a definite answer, so a crash cannot strand a
- * request in a state nobody can resolve.
+ * (a lookup), does the ask fit on the disk (arr's own numbers), and did the add
+ * land (a 201, or a duplicate 400 read as "already"). The row is written only
+ * after a definite answer, so a crash cannot strand a request in a state nobody
+ * can resolve.
+ *
+ * `confirm` and `qualityProfileId` are the two ways past the storage warning,
+ * and both are explicit: the first says "yes, even so", the second says "then
+ * give me the smaller file". Absent both, a warning is a refusal and nothing is
+ * written.
  */
 export async function createRequest(
   {
@@ -350,7 +384,18 @@ export async function createRequest(
     tmdbId,
     tvdbId,
     seasons,
-  }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null; seasons?: readonly number[] | null },
+    confirm = false,
+    qualityProfileId = null,
+  }: {
+    mediaType: MediaType;
+    tmdbId: number;
+    tvdbId?: number | null;
+    seasons?: readonly number[] | null;
+    /** The person read the warning and asked anyway. */
+    confirm?: boolean;
+    /** The person read the warning and chose a cheaper profile instead. */
+    qualityProfileId?: number | null;
+  },
   actor: SessionUser | null,
   deps: ArrDeps = {},
 ): Promise<RequestState> {
@@ -401,8 +446,41 @@ export async function createRequest(
     return refreshRequest({ mediaType, tmdbId }, deps);
   }
 
+  // The chosen profile is measured like any other: picking a smaller file is a
+  // decision about which copy, not permission to fill the disk. So the gate
+  // runs on whatever profile would actually be added, and only `confirm` — a
+  // person saying "yes, even so" — walks past it.
+  const chosenProfileId = qualityProfileId ?? defaults.qualityProfileId;
+  if (!confirm) {
+    const warning = await readAskWarning(
+      {
+        mediaType,
+        // The folder the admin set is where the bytes land; the defaults object
+        // is the same row, but spelled out here so a future defaults change
+        // cannot silently point the estimate at a different disk.
+        rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
+        qualityProfileId: chosenProfileId,
+        runtimeMinutes: draftRuntimeMinutes(lookup.lookup.draft),
+      },
+      deps,
+    );
+    if (warning) return stateFor(readRequest(mediaType, tmdbId), null, [], null, warning);
+  }
+
   const added = await addTitle(
-    { mediaType, tmdbId, tvdbId, draft: lookup.lookup.draft, defaults, seasons: seasons ?? null },
+    {
+      mediaType,
+      tmdbId,
+      tvdbId,
+      draft: lookup.lookup.draft,
+      // Only the profile can differ from the admin's setup: a person who chose a
+      // smaller file gets that profile, and the folder and language stay put.
+      defaults:
+        chosenProfileId === defaults.qualityProfileId
+          ? defaults
+          : { ...defaults, qualityProfileId: chosenProfileId },
+      seasons: seasons ?? null,
+    },
     deps,
   );
 
@@ -452,7 +530,17 @@ export async function probeRequest(
 
   const probe = await probeTitle({ mediaType, tmdbId, tvdbId }, deps);
   if (!probe.ok || probe.arrId === null) {
-    return { status: "none", checkedAt: null, stale: false, failure: null, blocked: null, sources: [], progress: null, seasons: null };
+    return {
+      status: "none",
+      checkedAt: null,
+      stale: false,
+      failure: null,
+      blocked: null,
+      sources: [],
+      progress: null,
+      seasons: null,
+      warning: null,
+    };
   }
 
   recordRequest({
@@ -505,7 +593,17 @@ function failRequest({
     return stateFor(readRequest(mediaType, tmdbId), null);
   }
 
-  return { status: "none", checkedAt: null, stale: true, failure, blocked: null, sources: [], progress: null, seasons: null };
+  return {
+    status: "none",
+    checkedAt: null,
+    stale: true,
+    failure,
+    blocked: null,
+    sources: [],
+    progress: null,
+    seasons: null,
+    warning: null,
+  };
 }
 
 /**
@@ -557,5 +655,6 @@ export function toView(state: RequestState): RequestStateView {
     sources: state.sources,
     progress: state.progress,
     seasons: state.seasons,
+    warning: state.warning,
   };
 }

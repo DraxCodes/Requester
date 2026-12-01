@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { integrationLabel } from "@/lib/integration";
 import { availabilitySourcesLine } from "@/lib/library";
 import {
+  approxSize,
   failureSentence,
   integrationFor,
   REQUEST_BUSY_LABEL,
   requestLabel,
   statusRank,
+  warningSentence,
   type RequestStateView,
   type RequestWord,
 } from "@/lib/request-copy";
@@ -67,13 +69,19 @@ export function RequestControl({
   // once, in place, and can back out without touching anything else.
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const statusRef = useRef<HTMLParagraphElement>(null);
+  // Where a refusal lands the keyboard, so the sentence that stopped the ask is
+  // read rather than skipped past.
+  const warnRef = useRef<HTMLParagraphElement>(null);
 
-  async function send(intent: "request" | "refresh" | "probe" | "cancel"): Promise<RequestStateView | null> {
+  async function send(
+    intent: "request" | "refresh" | "probe" | "cancel",
+    override: { confirm?: boolean; qualityProfileId?: number } = {},
+  ): Promise<RequestStateView | null> {
     try {
       const response = await fetch("/api/request", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mediaType, tmdbId, tvdbId, intent, seasons }),
+        body: JSON.stringify({ mediaType, tmdbId, tvdbId, intent, seasons, ...override }),
       });
       if (!response.ok) return null;
       return (await response.json()) as RequestStateView;
@@ -117,16 +125,17 @@ export function RequestControl({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function ask() {
+  async function ask(override: { confirm?: boolean; qualityProfileId?: number } = {}) {
     if (busy) return;
     setBusy(true);
 
-    const next = await send("request");
+    const next = await send("request", override);
     if (next) {
       setState(next);
-      // Land the keyboard user on the answer rather than on the document body.
-      // The chip is `tabIndex={-1}`, so it is focusable once and not a new stop.
-      requestAnimationFrame(() => statusRef.current?.focus());
+      // Land the keyboard user on the answer rather than on the document body:
+      // on a refusal that is the sentence that explains it, otherwise the chip.
+      // Both are `tabIndex={-1}`, so they are focusable once and not new stops.
+      requestAnimationFrame(() => (warnRef.current ?? statusRef.current)?.focus());
     }
     setBusy(false);
   }
@@ -165,8 +174,44 @@ export function RequestControl({
 
   return (
     <div className={className} data-request-control="">
-      {interactive ? (
-        <RequestButton onClick={ask} busy={busy}>
+      {state.warning ? (
+        <div data-request-warning="">
+          <p
+            ref={warnRef}
+            tabIndex={-1}
+            role="status"
+            aria-live="polite"
+            className="max-w-[46ch] text-sm leading-relaxed text-foreground focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-focus"
+          >
+            {warningSentence(state.warning)}
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <RequestButton onClick={() => ask({ confirm: true })} busy={busy}>
+              {busy ? REQUEST_BUSY_LABEL : "Ask anyway"}
+            </RequestButton>
+            {state.warning.lessers.map((lesser) => (
+              <button
+                key={lesser.qualityProfileId}
+                type="button"
+                onClick={() => ask({ qualityProfileId: lesser.qualityProfileId })}
+                disabled={busy}
+                className="inline-flex h-10 items-center gap-2 rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated px-4 text-sm font-medium text-foreground transition-colors hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-70"
+              >
+                {lesser.name}
+                <span className="tabular-nums text-muted">{approxSize(lesser.estimateBytes)}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setState((current) => ({ ...current, warning: null }))}
+              className="rounded text-sm text-muted underline underline-offset-4 hover:text-foreground"
+            >
+              Not now
+            </button>
+          </div>
+        </div>
+      ) : interactive ? (
+        <RequestButton onClick={() => ask()} busy={busy}>
           {busy
             ? REQUEST_BUSY_LABEL
             : withdrawn

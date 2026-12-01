@@ -26,6 +26,10 @@ type Body = {
   intent: "request" | "refresh" | "probe" | "cancel";
   /** Seasons to monitor. Absent or empty means the whole series. */
   seasons: number[] | null;
+  /** The person read the storage warning and asked anyway. */
+  confirm: boolean;
+  /** The person read the storage warning and chose a cheaper profile. */
+  qualityProfileId: number | null;
 };
 
 const MEDIA_TYPES: Record<MediaType, true> = { movie: true, tv: true };
@@ -59,7 +63,17 @@ function parseBody(raw: unknown): Body | null {
   const cleanTvdbId =
     typeof tvdbId === "number" && Number.isInteger(tvdbId) && tvdbId > 0 && tvdbId < 99_999_999 ? tvdbId : null;
 
-  return { mediaType: mediaType as MediaType, tmdbId, tvdbId: cleanTvdbId, intent, seasons };
+  // The two ways past a storage warning. Anything else about them — a string, a
+  // negative id — is not a decision a person can have made by tapping, so it
+  // reads as "no override" rather than failing the ask.
+  const confirm = value.confirm === true;
+  const profileRaw = value.qualityProfileId;
+  const qualityProfileId =
+    typeof profileRaw === "number" && Number.isInteger(profileRaw) && profileRaw > 0 && profileRaw < 99_999_999
+      ? profileRaw
+      : null;
+
+  return { mediaType: mediaType as MediaType, tmdbId, tvdbId: cleanTvdbId, intent, seasons, confirm, qualityProfileId };
 }
 
 export async function POST(request: Request) {
