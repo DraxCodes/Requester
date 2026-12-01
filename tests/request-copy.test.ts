@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  approxSize,
   askedLabel,
   checkedLabel,
+  exactSize,
   failureSentence,
   integrationFor,
   requestLabel,
   REQUEST_BUSY_LABEL,
   statusRank,
+  warningSentence,
   type RequestFailure,
 } from "@/lib/request-copy";
 
@@ -108,5 +111,38 @@ describe("freshness and order", () => {
     const order = (["none", "failed", "requested", "inArr", "downloading", "ready"] as const).map(statusRank);
     expect(order).toEqual([0, 0, 1, 1, 2, 3]);
     for (let i = 1; i < order.length; i += 1) expect(order[i]!).toBeGreaterThanOrEqual(order[i - 1]!);
+  });
+});
+
+describe("the storage warning", () => {
+  const GB = 1024 ** 3;
+  const MB = 1024 ** 2;
+
+  it("sizes bytes at the scale a person reads them", () => {
+    expect(approxSize(4 * MB)).toBe("≈ 4 MB");
+    expect(approxSize(11.72 * GB)).toBe("≈ 11.7 GB");
+    expect(approxSize(11.71875 * GB)).toBe("≈ 11.7 GB");
+    expect(approxSize(2 * 1024 ** 4)).toBe("≈ 2 TB");
+  });
+
+  it("drops the tilde when the number is a fact, not an estimate", () => {
+    expect(exactSize(20 * GB)).toBe("20 GB");
+    expect(exactSize(9.2 * GB)).toBe("≈ 9.2 GB".replace("≈ ", ""));
+  });
+
+  it("names the cost, what is left, the disk and the policy", () => {
+    const sentence = warningSentence({
+      estimateBytes: Math.round(11.71875 * GB),
+      freeBytes: 30 * GB,
+      freeAfterBytes: Math.round(30 * GB - 11.71875 * GB),
+      floorBytes: 20 * GB,
+      path: "/storage",
+      lessers: [],
+    });
+
+    // One sentence, no jargon, and every number the server measured.
+    expect(sentence).toBe(
+      "≈ 11.7 GB would leave 18.3 GB free on /storage, under the 20 GB this app keeps free.",
+    );
   });
 });

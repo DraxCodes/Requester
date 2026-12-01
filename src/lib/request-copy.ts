@@ -96,6 +96,64 @@ export function etaLabel(etaSeconds: number | null): string | null {
 }
 
 /**
+ * "≈ 11.7 GB", "20 GB" — binary units, because every storage screen a person
+ * compares this to uses them.
+ *
+ * The tilde is not decoration: the number is arr's ceiling multiplied by a
+ * runtime, so it is an upper bound. Only the copy that says "about" gets one.
+ */
+export function approxSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  // Gigabytes and up keep one decimal, because that is the scale a person
+  // compares ("18.3 GB free against a 20 GB floor"); smaller units are already
+  // precise enough as whole numbers.
+  const rounded = unit >= 3 ? Math.round(value * 10) / 10 : Math.round(value);
+  return `≈ ${rounded} ${units[unit]}`;
+}
+
+/** The same size without the tilde: a floor and a free-space reading are facts. */
+export function exactSize(bytes: number): string {
+  return approxSize(bytes).replace("≈ ", "");
+}
+
+/**
+ * The warning an ask earns when it would take the disk under the floor.
+ *
+ * These are the numbers the server read from arr; the client only formats them.
+ * `lessers` is the same ask in cheaper profiles, cheapest first — the second
+ * half of "block and confirm" is that a person who cannot have it big can have
+ * it smaller without leaving the page.
+ */
+export type RequestWarning = {
+  estimateBytes: number;
+  freeBytes: number;
+  freeAfterBytes: number;
+  floorBytes: number;
+  /** The path arr reported for the disk this would land on. */
+  path: string;
+  lessers: { qualityProfileId: number; name: string; estimateBytes: number }[];
+};
+
+/**
+ * The one sentence that explains why the ask stopped.
+ *
+ * Two numbers and a policy, in the order a person needs them: what it would
+ * cost, what that leaves, and the line it crosses. The disk is named because a
+ * household with two drives needs to know which one is full.
+ */
+export function warningSentence(warning: RequestWarning): string {
+  return `${approxSize(warning.estimateBytes)} would leave ${exactSize(
+    warning.freeAfterBytes,
+  )} free on ${warning.path}, under the ${exactSize(warning.floorBytes)} this app keeps free.`;
+}
+
+/**
  * "Season 3", "Seasons 1 and 2", "Seasons 1–4".
  *
  * A run collapses to a range so the line stays one line at 375; anything else is
@@ -208,6 +266,12 @@ export type RequestStateView = {
   progress: { percent: number; etaSeconds: number | null } | null;
   /** Seasons asked for, or null for the whole series. */
   seasons: number[] | null;
+  /**
+   * The ask would take the disk under the floor. Present only on a refusal:
+   * it is the server's "not yet", and the next POST either confirms it or
+   * carries a cheaper profile.
+   */
+  warning: RequestWarning | null;
 };
 
 /** Rank of a state, so a refresh can never walk a chip backwards. */
