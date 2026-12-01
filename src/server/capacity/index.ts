@@ -2,6 +2,8 @@ import type { MediaType } from "@/server/metadata";
 import { arrRequest, asArray, asRecord, booleanField, numberField, type ArrDeps } from "@/server/arr/client";
 import { readDiskspace, type Diskspace } from "@/server/arr/diskspace";
 import { estimateMovieBytes, howManyFit, medianBytesPerMinute, upperMegabytesPerMinute } from "./estimate";
+import { readStorageFloorBytes } from "./floor";
+import { planAsk } from "./plan";
 
 /**
  * The storage screen's arithmetic, with the two reads it needs.
@@ -113,3 +115,142 @@ export async function readCapacity(
 
 /** Kept exported so the episode path can reuse the same rate later. */
 export { medianBytesPerMinute };
+
+/** One alternative profile, with what this same title would cost in it. */
+export type QualityOption = {
+  qualityProfileId: number;
+  name: string;
+  megabytesPerMinute: number;
+  estimateBytes: number;
+};
+
+/**
+ * The same ask in a cheaper profile.
+ *
+ * "Lesser" is not a judgement about names — it is the profile's own ceiling
+ * being strictly lower than the one the admin chose, measured in arr's own
+ * megabytes-per-minute. Anything equal or higher is not an offer: asking
+ * "would you like it in 4K instead?" when the person is already out of room is
+ * the opposite of help. Profiles with no readable ceiling are left out rather
+ * than guessed at, and the list is capped because three is already a choice and
+ * five is a menu.
+ */
+export function lesserQualityOptions(
+  body: unknown,
+  definitions: Map<number, number>,
+  {
+    runtimeMinutes,
+    selectedRate,
+    selectedId,
+    limit = 3,
+  }: { runtimeMinutes: number | null; selectedRate: number | null; selectedId: number | null; limit?: number },
+): QualityOption[] {
+  if (selectedRate === null || selectedRate <= 0) return [];
+  if (runtimeMinutes === null || runtimeMinutes <= 0) return [];
+
+  const options = (asArray(body) ?? []).flatMap((entry) => {
+    const record = asRecord(entry);
+    if (!record) return [];
+
+    const id = numberField(record, "id");
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    if (id === null || id === selectedId || !name) return [];
+
+    const rate = profileMegabytesPerMinute(record, definitions);
+    if (rate === null || rate <= 0 || rate >= selectedRate) return [];
+
+    const estimateBytes = estimateMovieBytes({ runtimeMinutes, megabytesPerMinute: rate });
+    if (estimateBytes === null) return [];
+
+    return [{ qualityProfileId: id, name, megabytesPerMinute: rate, estimateBytes }];
+  });
+
+  return options.sort((a, b) => a.estimateBytes - b.estimateBytes).slice(0, limit);
+}
+
+/**
+ * What an ask would cost, and whether it takes the disk under the floor.
+ *
+ * Only films, because only films have an estimate: a series needs episode
+ * sampling that does not exist yet, and a warning built on a made-up episode
+ * count would be worse than no warning at all. Every read here is arr's own —
+ * `/diskspace` for the room, `/qualitydefinition` and `/qualityprofile` for the
+ * size bands, `/movie` for the household's typical runtime when the title's own
+ * runtime is not known yet.
+ *
+ * Null means "no warning to give", and that covers five different situations on
+ * purpose: not a film, the admin switched it off, no disk answered, no
+ * estimate, or the ask fits. None of them should stop a request.
+ */
+export type AskWarning = {
+  estimateBytes: number;
+  freeBytes: number;
+  freeAfterBytes: number;
+  floorBytes: number;
+  /** The path arr reported, so the sentence can name the disk it means. */
+  path: string;
+  lessers: QualityOption[];
+};
+
+export async function readAskWarning(
+  {
+    mediaType,
+    rootFolder,
+    qualityProfileId,
+    runtimeMinutes = null,
+  }: {
+    mediaType: MediaType;
+    rootFolder: string | null;
+    qualityProfileId: number | null;
+    runtimeMinutes?: number | null;
+  },
+  deps: ArrDeps = {},
+): Promise<AskWarning | null> {
+  if (mediaType !== "movie" || qualityProfileId === null) return null;
+
+  const floorBytes = readStorageFloorBytes();
+  if (floorBytes === null) return null;
+
+  const disk = await readDiskspace({ mediaType, rootFolder }, deps);
+  if (!disk) return null;
+
+  const [profiles, definitions] = await Promise.all([
+    arrRequest<unknown>("radarr", "/qualityprofile", {}, deps),
+    arrRequest<unknown>("radarr", "/qualitydefinition", {}, deps),
+  ]);
+  if (!profiles.ok) return null;
+
+  const sizes = definitions.ok ? qualityDefinitionSizes(definitions.body) : new Map<number, number>();
+  const chosen = (asArray(profiles.body) ?? []).flatMap((entry) => {
+    const record = asRecord(entry);
+    return record && numberField(record, "id") === qualityProfileId ? [record] : [];
+  })[0];
+
+  const rate = chosen ? profileMegabytesPerMinute(chosen, sizes) : null;
+  if (rate === null) return null;
+
+  // The film's own runtime when browse already cached it, otherwise what the
+  // household's films usually run — the same median the storage screen uses.
+  let runtime = runtimeMinutes;
+  if (runtime === null || runtime <= 0) {
+    const library = await arrRequest<unknown>("radarr", "/movie", {}, deps);
+    runtime = library.ok ? medianRuntime(library.body) : null;
+  }
+
+  const estimateBytes = estimateMovieBytes({ runtimeMinutes: runtime, megabytesPerMinute: rate });
+  const plan = planAsk({ freeBytes: disk.freeBytes, estimateBytes, floorBytes });
+  if (!plan || !plan.blocks || estimateBytes === null) return null;
+
+  return {
+    estimateBytes,
+    freeBytes: disk.freeBytes,
+    freeAfterBytes: plan.freeAfterBytes,
+    floorBytes,
+    path: disk.path,
+    lessers: lesserQualityOptions(profiles.body, sizes, {
+      runtimeMinutes: runtime,
+      selectedRate: rate,
+      selectedId: qualityProfileId,
+    }),
+  };
+}
