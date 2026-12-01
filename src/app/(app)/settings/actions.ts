@@ -31,6 +31,7 @@ import {
 } from "@/server/settings";
 import { loadEnv as readEnvForNotify } from "@/server/env";
 import { clearNotifyTarget, notifyReady, saveNotifyTarget } from "@/server/notify";
+import { saveStorageFloorGb } from "@/server/capacity/floor";
 import { resolveUpdate } from "@/server/update";
 
 /**
@@ -331,5 +332,37 @@ export async function testNotify(): Promise<SettingsState> {
       result.failure === "unreachable"
         ? "Could not reach that address."
         : "That address refused the message.",
+  };
+}
+
+/**
+ * How much room a request must leave behind.
+ *
+ * Arr's own `/diskspace` is the only source for the numbers, so this is a
+ * threshold rather than a measurement: 0 turns the warning off, and anything
+ * above zero makes a request that would eat into it stop and ask first. The
+ * sentence below repeats the number back, because "Saved." after a field you
+ * edited is the kind of confirmation that hides a typo.
+ */
+export async function saveStorageFloor(_previous: SettingsState, formData: FormData): Promise<SettingsState> {
+  if (!(await isAdmin())) return { kind: "save", ok: false, message: NOT_ADMIN_MESSAGE };
+
+  const raw = text(formData.get("floorGb")).trim();
+  const value = raw === "" ? Number.NaN : Number(raw);
+  if (!Number.isFinite(value) || value < 0 || value > 1_000_000) {
+    return { kind: "save", ok: false, message: "Give a number of gigabytes, or 0 to turn the warning off." };
+  }
+
+  saveStorageFloorGb(value);
+  // The warning shows on browse and on the title page; both are re-rendered so
+  // the new threshold is in force without a hard reload.
+  revalidatePath("/settings/integrations");
+  revalidatePath("/browse");
+
+  const gb = Math.round(value);
+  return {
+    kind: "save",
+    ok: true,
+    message: gb === 0 ? "The storage warning is off." : `Requests will keep ${gb} GB free.`,
   };
 }
