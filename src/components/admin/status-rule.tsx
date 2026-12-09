@@ -9,6 +9,7 @@ import type { StatusCounts } from "@/server/admin/overview";
 const SEGMENTS: Array<{ key: keyof StatusCounts; label: string; swatch: string }> = [
   { key: "requested", label: "On its way", swatch: "bg-muted/40" },
   { key: "downloading", label: "Downloading", swatch: "bg-accent" },
+  { key: "pending", label: "Waiting on you", swatch: "bg-muted" },
   { key: "ready", label: "Ready", swatch: "bg-success" },
   { key: "failed", label: "Failed", swatch: "bg-danger" },
 ];

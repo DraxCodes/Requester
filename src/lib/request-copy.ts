@@ -15,7 +15,14 @@ import type { LibrarySource } from "@/lib/library";
  * exception, because it is the arr's own name for the thing a person copies.
  */
 
-export type RequestStatus = "requested" | "downloading" | "ready" | "failed" | "cancelled";
+export type RequestStatus =
+  | "requested"
+  | "downloading"
+  | "ready"
+  | "failed"
+  | "cancelled"
+  | "pending"
+  | "declined";
 
 /**
  * A word the chip can show. `inArr` is not an arr status: it is the view's
@@ -50,8 +57,24 @@ export function requestLabel(status: RequestWord | "none", type?: IntegrationTyp
       return "Try again";
     case "cancelled":
       return "Cancelled";
+    case "pending":
+      return "Waiting for approval";
+    case "declined":
+      return "Not approved";
   }
 }
+
+/**
+ * The one line under a chip that is waiting on somebody else.
+ *
+ * It is the difference between "your ask did nothing" and "your ask is with a
+ * person", so it is a sentence rather than a timestamp: nothing is arriving, and
+ * a clock would imply otherwise.
+ */
+export const PENDING_HINT = "An admin has to say yes.";
+
+/** The same courtesy after a no: the ask is still there to make again. */
+export const DECLINED_HINT = "Ask again if it is still wanted.";
 
 /** In place, same width: the busy word is never a spinner somewhere else. */
 export const REQUEST_BUSY_LABEL = "Asking…";
@@ -138,6 +161,12 @@ export type RequestWarning = {
   /** The path arr reported for the disk this would land on. */
   path: string;
   lessers: { qualityProfileId: number; name: string; estimateBytes: number }[];
+  /**
+   * The same ask would also wait for an admin. One sentence, one decision point:
+   * the person learns both facts before tapping, rather than confirming a
+   * warning only to be told there is a second gate behind it.
+   */
+  needsApproval?: boolean;
 };
 
 /**
@@ -151,6 +180,46 @@ export function warningSentence(warning: RequestWarning): string {
   return `${approxSize(warning.estimateBytes)} would leave ${exactSize(
     warning.freeAfterBytes,
   )} free on ${warning.path}, under the ${exactSize(warning.floorBytes)} this app keeps free.`;
+}
+
+/**
+ * The second sentence a warning earns when the same ask also needs a person.
+ *
+ * Kept out of `warningSentence` because the floor is a fact about the disk and
+ * approval is a fact about the household's policy. Both are true, and a person
+ * should learn both before they tap rather than discover the second gate after.
+ */
+export function approvalClause(warning: RequestWarning): string | null {
+  return warning.needsApproval ? "It also needs an admin’s yes." : null;
+}
+
+/**
+ * The queue's numbers for one waiting ask: what it costs, what is free now, on
+ * which disk.
+ *
+ * A series has no estimate yet and says so instead of printing a dash: "Size
+ * unknown" is the honest version of a number nobody can produce yet. The free
+ * space is read when the admin looks, not when the ask was made — that is the
+ * number the decision is actually about.
+ */
+export function decisionLine({
+  estimateBytes,
+  freeBytes,
+  path,
+}: {
+  estimateBytes: number | null;
+  freeBytes: number | null;
+  path: string | null;
+}): string {
+  const size =
+    estimateBytes !== null && Number.isFinite(estimateBytes) && estimateBytes > 0
+      ? approxSize(estimateBytes)
+      : "Size unknown";
+  const room =
+    freeBytes !== null && Number.isFinite(freeBytes) && freeBytes > 0
+      ? `${exactSize(freeBytes)} free${path ? ` on ${path}` : ""}`
+      : "Free space unknown";
+  return `${size} · ${room}`;
 }
 
 /**
@@ -282,9 +351,15 @@ export function statusRank(status: RequestWord | "none"): number {
     case "failed":
       return 0;
     case "cancelled":
-      // The same rung as nothing at all: a cancelled request asks to be made again.
+    case "declined":
+      // The same rung as nothing at all: a cancelled or refused request asks to
+      // be made again.
       return 0;
     case "requested":
+      return 1;
+    case "pending":
+      // A settled answer, not progress: an admin has it, and a mount-time
+      // refresh must not walk it back to "Ask for it".
       return 1;
     case "inArr":
       // The same rung as On its way: it is a settled answer, not progress.

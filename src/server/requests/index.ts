@@ -9,7 +9,8 @@ import { notifyReady, readNotifyTarget } from "@/server/notify";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
 import type { RequestFailure, RequestStateView, RequestWarning, RequestWord } from "@/lib/request-copy";
 import { integrationFor } from "@/lib/request-copy";
-import { readAskWarning } from "@/server/capacity";
+import { readAskFacts, warningFromFacts } from "@/server/capacity";
+import { decideAsk, readApprovalPolicy } from "@/server/capacity/approval";
 import {
   addTitle,
   lookupTitle,
@@ -25,7 +26,7 @@ import {
   type ArrDeps,
   type DownloadProgress,
 } from "@/server/arr";
-import { listRequestRows, readRequest, recordRequest, recordStatus, type RequestRow } from "./store";
+import { listRequestRows, readRequest, recordApproval, recordDecision, recordPending, recordRequest, recordStatus, type RequestRow } from "./store";
 
 /**
  * The requests seam.
@@ -79,6 +80,8 @@ export type RequestListItem = RequestState & {
   requestedBy: string | null;
   /** `asked` for a tap, `arr` for a title the probe found already tracked. */
   origin: "asked" | "arr";
+  /** What the ask would cost, when it was held for a decision. */
+  estimatedBytes: number | null;
   createdAt: Date;
 };
 
@@ -358,6 +361,124 @@ export async function cancelRequest(
   return stateFor(readRequest(mediaType, tmdbId), null);
 }
 
+/**
+ * An admin's yes.
+ *
+ * The row has been waiting, so the world may have moved while it did. Everything
+ * arr is asked again — the defaults, the title, the disk — because the estimate
+ * in the row is a memory and the add has to be true now. A disk that has since
+ * fallen under the floor stops the approval once and asks for `confirm`, exactly
+ * as the ask path does: the admin is the last person to see the number, not
+ * exempt from it.
+ *
+ * A failed approval changes nothing about the queue. The row stays pending, goes
+ * stale and keeps the failure, which is the honest shape: nothing was added, and
+ * the next tap can try again.
+ */
+export async function approveRequest(
+  { mediaType, tmdbId, confirm = false }: { mediaType: MediaType; tmdbId: number; confirm?: boolean },
+  actor: SessionUser | null,
+  deps: ArrDeps = {},
+): Promise<RequestState> {
+  const row = readRequest(mediaType, tmdbId);
+  if (!row) return stateFor(null, setupBlock(mediaType));
+  // Only a waiting row can be approved: an admin double-tap, or a page left open,
+  // must not add a title a second time.
+  if (row.status !== "pending") return stateFor(row, null);
+
+  const blocked = setupBlock(mediaType);
+  if (blocked) return stateFor(row, blocked);
+
+  const type = integrationFor(mediaType);
+  const defaults = await resolveDefaults(type, deps);
+  if (!defaults) return stateFor(row, "unset");
+
+  const now = deps.now?.() ?? Date.now();
+  // The profile the asker chose, not the one setup happens to say today.
+  const profileId = row.qualityProfileId ?? defaults.qualityProfileId;
+
+  const facts = await readAskFacts(
+    {
+      mediaType,
+      rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
+      qualityProfileId: profileId,
+    },
+    deps,
+  );
+  if (!confirm) {
+    const warning = warningFromFacts(facts);
+    if (warning) return stateFor(row, null, [], null, warning);
+  }
+
+  const tvdbId = readCachedTitle(mediaType, tmdbId)?.externalIds?.tvdbId ?? null;
+  const lookup = await lookupTitle({ mediaType, tmdbId, tvdbId }, deps);
+  if (!lookup.ok) {
+    recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: lookup.failure });
+    return stateFor(readRequest(mediaType, tmdbId), null);
+  }
+  if (lookup.lookup.kind === "absent") {
+    recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: "notfound" });
+    return stateFor(readRequest(mediaType, tmdbId), null);
+  }
+
+  const decidedAt = new Date(now);
+  const decidedBy = actor?.id ?? null;
+
+  if (lookup.lookup.kind === "inLibrary") {
+    recordApproval({ id: row.id, arrId: lookup.lookup.arrId, decidedBy, decidedAt });
+    return refreshRequest({ mediaType, tmdbId }, deps);
+  }
+
+  // The same body the ask path would have sent, from the profile and scope the
+  // row remembers rather than from whatever setup says now.
+  const added = await addTitle(
+    {
+      mediaType,
+      tmdbId,
+      tvdbId,
+      draft: lookup.lookup.draft,
+      defaults:
+        profileId === defaults.qualityProfileId ? defaults : { ...defaults, qualityProfileId: profileId },
+      seasons: parseSeasonScope(row.seasonScope),
+    },
+    deps,
+  );
+
+  if (!added.ok) {
+    recordStatus({ id: row.id, checkedAt: decidedAt, stale: true, lastError: added.failure });
+    return stateFor(readRequest(mediaType, tmdbId), null);
+  }
+
+  recordApproval({ id: row.id, arrId: added.arrId, decidedBy, decidedAt });
+  return stateFor(readRequest(mediaType, tmdbId), null);
+}
+
+/**
+ * An admin's no.
+ *
+ * Nothing is sent anywhere: the row keeps the fact that somebody asked, the
+ * estimate that was refused, and who said no. It is re-askable like a cancelled
+ * request, because the person asking again is new intent rather than a mistake
+ * to be corrected.
+ */
+export async function declineRequest(
+  { mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number },
+  actor: SessionUser | null,
+  deps: ArrDeps = {},
+): Promise<RequestState> {
+  const row = readRequest(mediaType, tmdbId);
+  if (!row) return stateFor(null, setupBlock(mediaType));
+  if (row.status !== "pending") return stateFor(row, null);
+
+  recordDecision({
+    id: row.id,
+    status: "declined",
+    decidedBy: actor?.id ?? null,
+    decidedAt: new Date(deps.now?.() ?? Date.now()),
+  });
+  return stateFor(readRequest(mediaType, tmdbId), null);
+}
+
 function draftRuntimeMinutes(draft: Record<string, unknown>): number | null {
   const runtime = draft.runtime;
   return typeof runtime === "number" && Number.isFinite(runtime) && runtime > 0 ? Math.round(runtime) : null;
@@ -412,6 +533,9 @@ export async function createRequest(
   // relabel the row and lie about what was requested. Merging scopes is a later
   // lane; refusing is honest until then.
   const settled = readRequest(mediaType, tmdbId);
+  // A row already waiting is waiting. The second tap neither re-decides nor
+  // re-writes: it reads back the answer the queue already holds.
+  if (settled?.status === "pending") return stateFor(settled, null);
   if (settled && settled.arrId !== null && settled.status !== "failed" && settled.status !== "cancelled") {
     return stateFor(settled, null);
   }
@@ -447,24 +571,53 @@ export async function createRequest(
   }
 
   // The chosen profile is measured like any other: picking a smaller file is a
-  // decision about which copy, not permission to fill the disk. So the gate
-  // runs on whatever profile would actually be added, and only `confirm` — a
-  // person saying "yes, even so" — walks past it.
+  // decision about which copy, not permission to fill the disk. So both gates
+  // run on whatever profile would actually be added.
+  //
+  // There are two, and they answer different questions. The floor is the
+  // person's — "this would leave you with nothing, are you sure" — and `confirm`
+  // answers it. The approval gate is the household's — "this is more than we
+  // agreed to spend" — and nothing the asker taps answers it. One read of arr's
+  // numbers feeds both, so they cannot disagree about the same ask.
   const chosenProfileId = qualityProfileId ?? defaults.qualityProfileId;
+  const facts = await readAskFacts(
+    {
+      mediaType,
+      // The folder the admin set is where the bytes land; the defaults object
+      // is the same row, but spelled out here so a future defaults change
+      // cannot silently point the estimate at a different disk.
+      rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
+      qualityProfileId: chosenProfileId,
+      runtimeMinutes: draftRuntimeMinutes(lookup.lookup.draft),
+    },
+    deps,
+  );
+  const decision = decideAsk({
+    mediaType,
+    estimateBytes: facts?.estimateBytes ?? null,
+    freeBytes: facts?.freeBytes ?? null,
+    policy: readApprovalPolicy(),
+  });
+
   if (!confirm) {
-    const warning = await readAskWarning(
-      {
-        mediaType,
-        // The folder the admin set is where the bytes land; the defaults object
-        // is the same row, but spelled out here so a future defaults change
-        // cannot silently point the estimate at a different disk.
-        rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
-        qualityProfileId: chosenProfileId,
-        runtimeMinutes: draftRuntimeMinutes(lookup.lookup.draft),
-      },
-      deps,
-    );
+    // `needsApproval` travels with the warning so the sentence can say both
+    // facts at once: confirming the floor is not the asker's way past a queue.
+    const warning = warningFromFacts(facts, decision.pending);
     if (warning) return stateFor(readRequest(mediaType, tmdbId), null, [], null, warning);
+  }
+
+  if (decision.pending) {
+    // Held, not failed. Nothing has been sent, the row is the queue, and the
+    // asker's chip says who has it rather than implying a download started.
+    recordPending({
+      mediaType,
+      tmdbId,
+      requestedBy: actor?.id ?? null,
+      estimatedBytes: facts?.estimateBytes ?? null,
+      qualityProfileId: chosenProfileId,
+      seasonScope: seasons ?? null,
+    });
+    return stateFor(readRequest(mediaType, tmdbId), null);
   }
 
   const added = await addTitle(
@@ -633,6 +786,7 @@ export function listRequests(): RequestListItem[] {
       tvdbId: cached?.externalIds?.tvdbId ?? null,
       requestedBy: requestedBy ? (requestedBy.trim().split(/\s+/)[0] ?? null) : null,
       origin: row.origin,
+      estimatedBytes: row.estimatedBytes,
       createdAt: row.createdAt,
     };
   });

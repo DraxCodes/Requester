@@ -27,6 +27,8 @@ function toneFor(status: RequestWord | "none"): Tone {
       return "danger";
     case "none":
     case "cancelled":
+    case "pending":
+    case "declined":
       return "muted";
   }
 }
@@ -82,6 +84,7 @@ export function RequestStatusChip({
   sourceLine,
   progress,
   seasons,
+  hint,
   innerRef,
 }: {
   status: RequestWord;
@@ -94,6 +97,8 @@ export function RequestStatusChip({
   stale?: boolean;
   /** `On Plex` replaces the freshness line when a library already has it. */
   sourceLine?: string | null;
+  /** What a waiting or refused chip says under itself, when there is nothing better. */
+  hint?: string | null;
   innerRef?: React.Ref<HTMLParagraphElement>;
 }) {
   const tone = toneFor(status);
@@ -106,7 +111,7 @@ export function RequestStatusChip({
   const eta = status === "downloading" && progress ? etaLabel(progress.etaSeconds) : null;
   // Scope first: "Season 3" is more useful than a percentage to somebody who
   // asked for one season of a show they already watch.
-  const sub = seasonScopeLabel(seasons) ?? sourceLine ?? eta ?? (stale ? STALE_FRESHNESS : null);
+  const sub = seasonScopeLabel(seasons) ?? sourceLine ?? eta ?? hint ?? (stale ? STALE_FRESHNESS : null);
 
   return (
     <div>

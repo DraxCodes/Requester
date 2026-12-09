@@ -112,6 +112,144 @@ export function recordStatus({
     .run();
 }
 
+/**
+ * Hold an ask that needs a person.
+ *
+ * The row is written before anything is sent, so the queue reads from one place
+ * and a pending row can never pass for progress: `arr_id` is null and stays null
+ * until an admin approves. The chosen profile travels with the estimate because
+ * approval has to send the copy that was refused, not whatever setup says by
+ * then.
+ *
+ * Upsert like `recordRequest`: a retry after a withdrawal reuses the row, and a
+ * re-ask after a decline clears the old decision rather than stacking a second
+ * row the unique index would refuse.
+ */
+export function recordPending({
+  mediaType,
+  tmdbId,
+  requestedBy,
+  estimatedBytes,
+  qualityProfileId,
+  seasonScope = null,
+}: {
+  mediaType: MediaType;
+  tmdbId: number;
+  requestedBy: string | null;
+  estimatedBytes: number | null;
+  qualityProfileId: number | null;
+  seasonScope?: readonly number[] | null;
+}): RequestRow {
+  const now = new Date();
+  const scope =
+    seasonScope && seasonScope.length > 0 ? JSON.stringify([...seasonScope].sort((a, b) => a - b)) : null;
+
+  getDb()
+    .insert(request)
+    .values({
+      id: randomUUID(),
+      mediaType,
+      tmdbId,
+      arrId: null,
+      status: "pending",
+      statusCheckedAt: null,
+      statusStale: false,
+      lastError: null,
+      requestedBy,
+      origin: "asked",
+      seasonScope: scope,
+      estimatedBytes,
+      qualityProfileId,
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoUpdate({
+      target: [request.mediaType, request.tmdbId],
+      set: {
+        arrId: null,
+        status: "pending",
+        statusCheckedAt: null,
+        statusStale: false,
+        lastError: null,
+        requestedBy,
+        origin: "asked",
+        seasonScope: scope,
+        estimatedBytes,
+        qualityProfileId,
+        decidedBy: null,
+        decidedAt: null,
+        updatedAt: now,
+      },
+    })
+    .run();
+
+  const row = readRequest(mediaType, tmdbId);
+  if (!row) throw new Error("request row disappeared after pending upsert");
+  return row;
+}
+
+/**
+ * The admin's word, and only theirs.
+ *
+ * Separate from `recordStatus` on purpose: a refresh writes the word arr proved,
+ * and no refresh may write who decided. This is the one writer of `decided_by`
+ * and `decided_at`.
+ */
+export function recordDecision({
+  id,
+  status,
+  decidedBy,
+  decidedAt,
+}: {
+  id: string;
+  status: "requested" | "declined";
+  decidedBy: string | null;
+  decidedAt: Date;
+}): void {
+  getDb()
+    .update(request)
+    .set({ status, decidedBy, decidedAt, updatedAt: decidedAt })
+    .where(eq(request.id, id))
+    .run();
+}
+
+/**
+ * An approved ask, after arr answered with an id.
+ *
+ * One write, so there is no instant where the row is approved but has no arr id
+ * or has an id but still says pending. `status_checked_at` is the decision time
+ * because arr has just answered; the word itself still comes from `requested`,
+ * which is the only claim a 201 supports.
+ */
+export function recordApproval({
+  id,
+  arrId,
+  decidedBy,
+  decidedAt,
+}: {
+  id: string;
+  arrId: number;
+  decidedBy: string | null;
+  decidedAt: Date;
+}): void {
+  getDb()
+    .update(request)
+    .set({
+      arrId,
+      status: "requested",
+      statusCheckedAt: decidedAt,
+      statusStale: false,
+      lastError: null,
+      decidedBy,
+      decidedAt,
+      updatedAt: decidedAt,
+    })
+    .where(eq(request.id, id))
+    .run();
+}
+
 /** Newest first: the list is ordered by when somebody asked. */
 export function listRequestRows(): RequestRow[] {
   return getDb().select().from(request).orderBy(desc(request.createdAt)).all();

@@ -25,6 +25,10 @@ export type StatusCounts = {
   failed: number;
   /** Counted so a withdrawn request is neither "on its way" nor "needs attention". */
   cancelled: number;
+  /** Waiting on an admin's decision: the queue's number, not progress. */
+  pending: number;
+  /** Counted so a refused ask is not mistaken for a failure to fetch it. */
+  declined: number;
 };
 
 export type WeekBucket = {
@@ -77,7 +81,7 @@ function one(sqlCount: { n: number }[]): number {
 }
 
 function emptyStatuses(): StatusCounts {
-  return { requested: 0, downloading: 0, ready: 0, failed: 0, cancelled: 0 };
+  return { requested: 0, downloading: 0, ready: 0, failed: 0, cancelled: 0, pending: 0, declined: 0 };
 }
 
 function toItem(row: RequestRow, names: Map<string, string>): AdminRequestItem {

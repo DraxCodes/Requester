@@ -157,3 +157,18 @@ describe("a title the app has never seen", () => {
     expect(await response.json()).toMatchObject({ status: "requested", blocked: null });
   });
 });
+describe("who may decide a request", () => {
+  it("refuses a user's approve and decline, and changes nothing", async () => {
+    sessionMock.mockResolvedValue({ id: "u2", name: "Sam", email: "s@example.test", role: "user" });
+    cacheTitle();
+
+    for (const intent of ["approve", "decline"] as const) {
+      const response = await post({ mediaType: "movie", tmdbId: 603, intent });
+      // 403 rather than 404: the caller is known, the verb is known, and the
+      // answer is that this verb is not theirs. Nothing was written.
+      expect(response.status).toBe(403);
+    }
+
+    expect(getDb().select().from(request).all()).toEqual([]);
+  });
+});

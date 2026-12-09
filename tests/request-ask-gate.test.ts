@@ -4,6 +4,7 @@ import { appSetting, integration, request } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
 import { createRequest } from "@/server/requests";
 import { saveStorageFloorGb } from "@/server/capacity/floor";
+import { saveApprovalSettings } from "@/server/capacity/approval";
 
 /**
  * "Block and confirm", end to end through the seam the route calls.
@@ -67,6 +68,10 @@ beforeEach(() => {
   saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr.test:7878", secret: "radarr-key-1234567890abcd" });
   // The setup step's two answers live on the integration row.
   db.update(integration).set({ qualityProfileId: 7, rootFolder: "/storage/Movies" }).run();
+
+  // This file is about the floor. The approval gate has its own tests, so it is
+  // configured to let everything through here rather than shadowing the floor.
+  saveApprovalSettings({ capGb: 0, percentOfFree: 0, autoMovie: true, autoTv: true });
 });
 
 describe("the first ask", () => {

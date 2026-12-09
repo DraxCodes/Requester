@@ -4,9 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { integrationLabel } from "@/lib/integration";
 import { availabilitySourcesLine } from "@/lib/library";
 import {
+  approvalClause,
   approxSize,
+  DECLINED_HINT,
   failureSentence,
   integrationFor,
+  PENDING_HINT,
   REQUEST_BUSY_LABEL,
   requestLabel,
   statusRank,
@@ -155,8 +158,8 @@ export function RequestControl({
 
   // Ask, retry, or nothing left to do.
   const retry = state.status === "failed" || (state.status === "none" && state.failure !== null);
-  // A withdrawal is undoable: the chip goes back to offering the ask.
-  const withdrawn = state.status === "cancelled";
+  // A withdrawal or a refusal is undoable: the chip goes back to offering the ask.
+  const withdrawn = state.status === "cancelled" || state.status === "declined";
   const interactive = !state.blocked && (state.status === "none" || retry || withdrawn);
   // Only a request this app made, still in flight, can be taken back here.
   const canCancel = !state.blocked && (state.status === "requested" || state.status === "downloading");
@@ -168,7 +171,9 @@ export function RequestControl({
     state.status === "ready" ||
     state.status === "downloading" ||
     state.status === "inArr" ||
-    state.status === "cancelled"
+    state.status === "cancelled" ||
+    state.status === "pending" ||
+    state.status === "declined"
       ? state.status
       : "requested";
 
@@ -184,10 +189,15 @@ export function RequestControl({
             className="max-w-[46ch] text-sm leading-relaxed text-foreground focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-focus"
           >
             {warningSentence(state.warning)}
+            {approvalClause(state.warning) ? ` ${approvalClause(state.warning)}` : ""}
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <RequestButton onClick={() => ask({ confirm: true })} busy={busy}>
-              {busy ? REQUEST_BUSY_LABEL : "Ask anyway"}
+              {busy
+                ? REQUEST_BUSY_LABEL
+                : state.warning.needsApproval
+                  ? "Ask anyway — needs approval"
+                  : "Ask anyway"}
             </RequestButton>
             {state.warning.lessers.map((lesser) => (
               <button
@@ -228,6 +238,7 @@ export function RequestControl({
           progress={state.progress}
           seasons={state.seasons}
           sourceLine={availabilitySourcesLine(state.sources)}
+          hint={state.status === "pending" ? PENDING_HINT : state.status === "declined" ? DECLINED_HINT : null}
           innerRef={statusRef}
         />
       )}

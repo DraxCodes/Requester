@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/server/auth/session";
 import type { MediaType } from "@/server/metadata";
-import { cancelRequest, createRequest, hasSeenTitle, probeRequest, refreshRequest, toView } from "@/server/requests";
+import { approveRequest, cancelRequest, createRequest, declineRequest, hasSeenTitle, probeRequest, refreshRequest, toView } from "@/server/requests";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,7 @@ type Body = {
   mediaType: MediaType;
   tmdbId: number;
   tvdbId?: number | null;
-  intent: "request" | "refresh" | "probe" | "cancel";
+  intent: "request" | "refresh" | "probe" | "cancel" | "approve" | "decline";
   /** Seasons to monitor. Absent or empty means the whole series. */
   seasons: number[] | null;
   /** The person read the storage warning and asked anyway. */
@@ -45,7 +45,16 @@ function parseBody(raw: unknown): Body | null {
   if (typeof tmdbId !== "number" || !Number.isInteger(tmdbId) || tmdbId <= 0 || tmdbId > 99_999_999) return null;
 
   const intent = value.intent;
-  if (intent !== "request" && intent !== "refresh" && intent !== "probe" && intent !== "cancel") return null;
+  if (
+    intent !== "request" &&
+    intent !== "refresh" &&
+    intent !== "probe" &&
+    intent !== "cancel" &&
+    intent !== "approve" &&
+    intent !== "decline"
+  ) {
+    return null;
+  }
 
   const seasonsRaw = value.seasons;
   const seasons =
@@ -106,6 +115,19 @@ export async function POST(request: Request) {
 
   if (body.intent === "cancel") {
     return NextResponse.json(toView(await cancelRequest(body)), { status: 200 });
+  }
+
+  // A decision belongs to an admin, and the route says so itself: the page's
+  // guard does not cover a public endpoint, and a refusal here changes nothing.
+  if (body.intent === "approve" || body.intent === "decline") {
+    if (current.role !== "admin") {
+      return NextResponse.json({ error: "Only an admin can decide a request." }, { status: 403 });
+    }
+
+    if (body.intent === "decline") {
+      return NextResponse.json(toView(await declineRequest(body, current)), { status: 200 });
+    }
+    return NextResponse.json(toView(await approveRequest(body, current)), { status: 200 });
   }
 
   const state = await createRequest(body, current);

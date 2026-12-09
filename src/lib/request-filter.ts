@@ -76,12 +76,14 @@ export function matchesView(item: Filterable, view: RequestView, me: string | nu
  */
 const STATUS_ORDER: Record<string, number> = {
   failed: 0,
-  downloading: 1,
-  requested: 2,
-  inArr: 3,
-  ready: 4,
-  cancelled: 5,
-  none: 6,
+  pending: 1,
+  downloading: 2,
+  requested: 3,
+  inArr: 4,
+  ready: 5,
+  declined: 6,
+  cancelled: 7,
+  none: 8,
 };
 
 type Sortable = {

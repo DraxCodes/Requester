@@ -6,6 +6,7 @@ import { seriesAddBody } from "@/server/arr/payload";
 import { createRequest } from "@/server/requests";
 import { seasonScopeLabel } from "@/lib/request-copy";
 import { saveIntegration } from "@/server/settings";
+import { saveApprovalSettings } from "@/server/capacity/approval";
 
 /**
  * Season-level requests: the body Sonarr actually receives, the scope the row
@@ -53,6 +54,10 @@ beforeEach(() => {
   const db = getDb();
   db.delete(request).run();
   db.delete(integration).run();
+
+  // These tests are about the Sonarr body and the stored scope. The approval
+  // gate is exercised in its own file, so every ask is let through here.
+  saveApprovalSettings({ capGb: 0, percentOfFree: 0, autoMovie: true, autoTv: true });
 });
 
 describe("seriesAddBody", () => {

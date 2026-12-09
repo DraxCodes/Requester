@@ -190,9 +190,31 @@ export type AskWarning = {
   /** The path arr reported, so the sentence can name the disk it means. */
   path: string;
   lessers: QualityOption[];
+  /** The same ask would also wait for an admin. */
+  needsApproval?: boolean;
 };
 
-export async function readAskWarning(
+/**
+ * Everything one ask's numbers are, before anybody decides what to do with them.
+ *
+ * Separate from the warning because two callers need different halves of it: the
+ * floor wants only "does this breach the floor", and the approval gate wants the
+ * estimate whether or not it does. Reading once and deciding twice is what keeps
+ * the two gates from disagreeing about the same ask.
+ */
+export type AskFacts = {
+  estimateBytes: number;
+  freeBytes: number;
+  /** Free space after the ask, as a ceiling; null when a number was missing. */
+  freeAfterBytes: number | null;
+  floorBytes: number | null;
+  path: string;
+  lessers: QualityOption[];
+  /** True only when a floor is set and this ask would cross it. */
+  blocks: boolean;
+};
+
+export async function readAskFacts(
   {
     mediaType,
     rootFolder,
@@ -205,11 +227,8 @@ export async function readAskWarning(
     runtimeMinutes?: number | null;
   },
   deps: ArrDeps = {},
-): Promise<AskWarning | null> {
+): Promise<AskFacts | null> {
   if (mediaType !== "movie" || qualityProfileId === null) return null;
-
-  const floorBytes = readStorageFloorBytes();
-  if (floorBytes === null) return null;
 
   const disk = await readDiskspace({ mediaType, rootFolder }, deps);
   if (!disk) return null;
@@ -238,13 +257,15 @@ export async function readAskWarning(
   }
 
   const estimateBytes = estimateMovieBytes({ runtimeMinutes: runtime, megabytesPerMinute: rate });
+  if (estimateBytes === null) return null;
+
+  const floorBytes = readStorageFloorBytes();
   const plan = planAsk({ freeBytes: disk.freeBytes, estimateBytes, floorBytes });
-  if (!plan || !plan.blocks || estimateBytes === null) return null;
 
   return {
     estimateBytes,
     freeBytes: disk.freeBytes,
-    freeAfterBytes: plan.freeAfterBytes,
+    freeAfterBytes: plan?.freeAfterBytes ?? null,
     floorBytes,
     path: disk.path,
     lessers: lesserQualityOptions(profiles.body, sizes, {
@@ -252,5 +273,41 @@ export async function readAskWarning(
       selectedRate: rate,
       selectedId: qualityProfileId,
     }),
+    blocks: plan?.blocks ?? false,
   };
+}
+
+/** The warning, when there is one to give: the floor is set and this ask crosses it. */
+export function warningFromFacts(facts: AskFacts | null, needsApproval = false): AskWarning | null {
+  if (!facts || !facts.blocks || facts.floorBytes === null || facts.freeAfterBytes === null) return null;
+
+  return {
+    estimateBytes: facts.estimateBytes,
+    freeBytes: facts.freeBytes,
+    freeAfterBytes: facts.freeAfterBytes,
+    floorBytes: facts.floorBytes,
+    path: facts.path,
+    lessers: facts.lessers,
+    ...(needsApproval ? { needsApproval: true } : {}),
+  };
+}
+
+export async function readAskWarning(
+  {
+    mediaType,
+    rootFolder,
+    qualityProfileId,
+    runtimeMinutes = null,
+  }: {
+    mediaType: MediaType;
+    rootFolder: string | null;
+    qualityProfileId: number | null;
+    runtimeMinutes?: number | null;
+  },
+  deps: ArrDeps = {},
+): Promise<AskWarning | null> {
+  // With the floor switched off there is no warning to give, so arr is not
+  // asked at all. The approval gate reads its own facts and is unaffected.
+  if (readStorageFloorBytes() === null) return null;
+  return warningFromFacts(await readAskFacts({ mediaType, rootFolder, qualityProfileId, runtimeMinutes }, deps));
 }

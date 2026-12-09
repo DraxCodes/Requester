@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/server/db";
+import { saveApprovalSettings } from "@/server/capacity/approval";
 import { integration, mediaCache, request, user } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
 import { saveStoredDefaults } from "@/server/arr";
@@ -103,6 +104,10 @@ beforeEach(() => {
   db.delete(integration).run();
   db.delete(mediaCache).run();
   db.delete(user).run();
+
+  // These tests are about the words a row shows, not about who may ask. The
+  // approval gate gets its own file; here every ask is allowed through.
+  saveApprovalSettings({ capGb: 0, percentOfFree: 0, autoMovie: true, autoTv: true });
 });
 
 describe("a title the library already has", () => {

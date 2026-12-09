@@ -25,7 +25,9 @@ export const request = sqliteTable(
      * the library. Null means no arr has confirmed anything.
      */
     arrId: integer("arr_id"),
-    status: text("status", { enum: ["requested", "downloading", "ready", "failed", "cancelled"] })
+    status: text("status", {
+      enum: ["requested", "downloading", "ready", "failed", "cancelled", "pending", "declined"],
+    })
       .notNull()
       .default("requested"),
     /**
@@ -47,6 +49,26 @@ export const request = sqliteTable(
      * which one it was.
      */
     seasonScope: text("season_scope"),
+    /**
+     * What this ask would cost, in bytes, at the moment it was held.
+     *
+     * A fact about the ask, not a promise about the file that lands: arr's own
+     * per-minute ceiling times a runtime. Null when nothing could be measured —
+     * a series today, a profile with no ceiling, or an ask that never waited.
+     */
+    estimatedBytes: integer("estimated_bytes"),
+    /**
+     * The profile the person asked in — the admin's default, or the cheaper
+     * one they chose instead of the ask they could not have.
+     *
+     * Stored because approval happens later and has to send the same copy that
+     * was refused, not whatever the setup says by then.
+     */
+    qualityProfileId: integer("quality_profile_id"),
+    /** The admin who approved or declined. A Better Auth user id, like `requested_by`. */
+    decidedBy: text("decided_by"),
+    /** When that decision was made. Null while the row is still waiting. */
+    decidedAt: integer("decided_at", { mode: "timestamp" }),
     /**
      * How the row came to exist. `asked` is a person tapping Ask for it; `arr`
      * is the proactive probe finding the title already in Radarr or Sonarr.
