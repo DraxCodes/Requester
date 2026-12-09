@@ -176,6 +176,12 @@ ask waits, approve-under-floor takes a second tap, declined rows are re-askable,
    both facts at once and the confirm button reads "Ask anyway — needs approval".
 4. **`readAskWarning` keeps its early return.** With the floor off it asks arr nothing, so its
    existing contract and test hold; `createRequest` reads `readAskFacts` directly.
+6. **Series pricing landed after this slice.** D7's premise was that nothing could size a series,
+   so every one waited. `capacity/series.ts` now prices a series from the household's own episodes
+   (or the profile's ceiling when there are none), and `decideAsk` applies the two triggers to both
+   media types. The switch still decides anything that cannot be sized — which is the honest half of
+   D7 kept.
+
 5. **Evidence not produced.** `npm run capture` and the `perception` score were not run for this
    slice: the queue is a new visual surface at 375/900 in both themes and the harness has no
    assertion for it yet. `tests/request-page.test.ts` does render the real page and proves an admin

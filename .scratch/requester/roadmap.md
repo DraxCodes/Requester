@@ -193,13 +193,9 @@ and both containers rebuilt from it (images 18:19–18:20). Series are still not
 
 Still to do, in the order the rest of the phase assumes:
 
-1. **Series estimator.** Bytes per minute from the most recent downloaded episodes of comparable
-   runtime, × the episode count; falls back to a per-hour figure per quality when nothing comparable
-   exists. Pure functions with tests first. Until it lands, a television ask is never size-judged.
-2. **Per-type thresholds.** A ceiling and a percentage per media type beside the global trigger.
-   Deliberately not shipped with the gate: a TV threshold has nothing to measure until the series
-   estimator exists.
-3. **Provision quality profiles into arr.** App-owned presets, created only on an explicit admin
+1. **Per-type thresholds.** A ceiling and a percentage per media type beside the global trigger. It
+   waited for the series estimator, which now exists, so a TV pair has something to measure.
+2. **Provision quality profiles into arr.** App-owned presets, created only on an explicit admin
    action and never overwriting an existing profile. Without it the "ask in 720p" offer points only
    at profiles the operator already built by hand.
 
@@ -210,6 +206,17 @@ two new chip words, the overview stat, and the settings card). Migration `0009` 
 `EXPECTED_MIGRATION_COUNT` 10. Every decision in the plan was taken as recommended and the council
 was waived by the user; the plan, its decisions and the two deviations are in
 [`lane-12-approval-gate.md`](lane-12-approval-gate.md).
+
+**As built (2026-12-09, series).** The estimator is in, and it is the household's own numbers rather
+than the profile's ceiling: `capacity/series.ts` averages each tracked show's `sizeOnDisk` over its
+`episodeFileCount` and runtime, keeps shows within ±25% of the requested runtime (newest twelve),
+and takes their median bytes-per-minute. Episodes come from the lookup draft's per-season
+`statistics` (`totalEpisodeCount`, falling back to `episodeCount`); specials are excluded and a
+scope with an un-countable season answers null rather than a partial sum. With nothing comparable on
+disk the rate falls back to the profile's megabytes-per-minute. The gate now judges series by the
+same two triggers as films once an estimate exists — which is what `D7` in the approval-gate plan
+anticipated — and the switch still decides anything that could not be sized. Field detail:
+`docs/notes/sonarr-series-fields.md`. Floor after the change: 647 tests, tsc and build clean.
 
 Everything is blocked on nothing but time; the numbers above are the design.
 
