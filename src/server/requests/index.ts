@@ -9,7 +9,7 @@ import { notifyReady, readNotifyTarget } from "@/server/notify";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
 import type { RequestFailure, RequestStateView, RequestWarning, RequestWord } from "@/lib/request-copy";
 import { integrationFor } from "@/lib/request-copy";
-import { readAskFacts, warningFromFacts } from "@/server/capacity";
+import { episodesForScope, readAskFacts, warningFromFacts } from "@/server/capacity";
 import { decideAsk, readApprovalPolicy } from "@/server/capacity/approval";
 import {
   addTitle,
@@ -397,19 +397,9 @@ export async function approveRequest(
   // The profile the asker chose, not the one setup happens to say today.
   const profileId = row.qualityProfileId ?? defaults.qualityProfileId;
 
-  const facts = await readAskFacts(
-    {
-      mediaType,
-      rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
-      qualityProfileId: profileId,
-    },
-    deps,
-  );
-  if (!confirm) {
-    const warning = warningFromFacts(facts);
-    if (warning) return stateFor(row, null, [], null, warning);
-  }
-
+  // Look up the title before measuring it: a series is sized by its episode
+  // count, and that count only exists in the lookup result. A failure here
+  // leaves the row pending and says why.
   const tvdbId = readCachedTitle(mediaType, tmdbId)?.externalIds?.tvdbId ?? null;
   const lookup = await lookupTitle({ mediaType, tmdbId, tvdbId }, deps);
   if (!lookup.ok) {
@@ -419,6 +409,23 @@ export async function approveRequest(
   if (lookup.lookup.kind === "absent") {
     recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: "notfound" });
     return stateFor(readRequest(mediaType, tmdbId), null);
+  }
+
+  const scope = parseSeasonScope(row.seasonScope);
+  const episodes = mediaType === "tv" && lookup.lookup.kind === "new" ? episodesForScope(lookup.lookup.draft, scope) : null;
+  const facts = await readAskFacts(
+    {
+      mediaType,
+      rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
+      qualityProfileId: profileId,
+      runtimeMinutes: lookup.lookup.kind === "new" ? draftRuntimeMinutes(lookup.lookup.draft) : null,
+      episodes,
+    },
+    deps,
+  );
+  if (!confirm) {
+    const warning = warningFromFacts(facts);
+    if (warning) return stateFor(row, null, [], null, warning);
   }
 
   const decidedAt = new Date(now);
@@ -439,7 +446,7 @@ export async function approveRequest(
       draft: lookup.lookup.draft,
       defaults:
         profileId === defaults.qualityProfileId ? defaults : { ...defaults, qualityProfileId: profileId },
-      seasons: parseSeasonScope(row.seasonScope),
+      seasons: scope,
     },
     deps,
   );
@@ -580,6 +587,11 @@ export async function createRequest(
   // agreed to spend" — and nothing the asker taps answers it. One read of arr's
   // numbers feeds both, so they cannot disagree about the same ask.
   const chosenProfileId = qualityProfileId ?? defaults.qualityProfileId;
+  // A series is priced by its episodes, and the draft's own season statistics are
+  // the only count the app has before anything is added: Sonarr has no episode
+  // rows for a show it does not track yet.
+  const scope = seasons ?? null;
+  const episodes = mediaType === "tv" ? episodesForScope(lookup.lookup.draft, scope) : null;
   const facts = await readAskFacts(
     {
       mediaType,
@@ -589,6 +601,7 @@ export async function createRequest(
       rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
       qualityProfileId: chosenProfileId,
       runtimeMinutes: draftRuntimeMinutes(lookup.lookup.draft),
+      episodes,
     },
     deps,
   );

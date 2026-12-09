@@ -1,7 +1,8 @@
 import type { MediaType } from "@/server/metadata";
 import { arrRequest, asArray, asRecord, booleanField, numberField, type ArrDeps } from "@/server/arr/client";
 import { readDiskspace, type Diskspace } from "@/server/arr/diskspace";
-import { estimateMovieBytes, howManyFit, medianBytesPerMinute, upperMegabytesPerMinute } from "./estimate";
+import { estimateMovieBytes, estimateEpisodesBytes, howManyFit, medianBytesPerMinute, upperMegabytesPerMinute } from "./estimate";
+import { requestedEpisodeCount, sampledBytesPerMinute, type DraftSeason, type SeriesLibraryEntry } from "./series";
 import { readStorageFloorBytes } from "./floor";
 import { planAsk } from "./plan";
 
@@ -93,8 +94,9 @@ export async function readCapacity(
   const type = mediaType === "tv" ? "sonarr" : "radarr";
   const disk = await readDiskspace({ mediaType, rootFolder }, deps);
 
-  // Television needs episode sampling to say anything honest about size, which
-  // is a later slice; a film estimate from the library is available today.
+  // This screen's question is "one more typical thing", and a series has no
+  // typical one: an episode count belongs to a title and a scope, not to the
+  // screen. The per-title estimate lives in `readAskFacts`, which has a draft.
   if (mediaType !== "movie" || qualityProfileId === null) {
     return { disk, estimateBytes: null, fits: null };
   }
@@ -142,8 +144,16 @@ export function lesserQualityOptions(
     runtimeMinutes,
     selectedRate,
     selectedId,
+    episodes = null,
     limit = 3,
-  }: { runtimeMinutes: number | null; selectedRate: number | null; selectedId: number | null; limit?: number },
+  }: {
+    runtimeMinutes: number | null;
+    selectedRate: number | null;
+    selectedId: number | null;
+    /** Episode count when this is a series ask; null for a film. */
+    episodes?: number | null;
+    limit?: number;
+  },
 ): QualityOption[] {
   if (selectedRate === null || selectedRate <= 0) return [];
   if (runtimeMinutes === null || runtimeMinutes <= 0) return [];
@@ -159,7 +169,10 @@ export function lesserQualityOptions(
     const rate = profileMegabytesPerMinute(record, definitions);
     if (rate === null || rate <= 0 || rate >= selectedRate) return [];
 
-    const estimateBytes = estimateMovieBytes({ runtimeMinutes, megabytesPerMinute: rate });
+    const estimateBytes =
+      episodes !== null && episodes > 0
+        ? estimateEpisodesBytes({ episodes, runtimeMinutes: runtimeMinutes ?? 0, bytesPerMinute: rate * 1024 * 1024 })
+        : estimateMovieBytes({ runtimeMinutes, megabytesPerMinute: rate });
     if (estimateBytes === null) return [];
 
     return [{ qualityProfileId: id, name, megabytesPerMinute: rate, estimateBytes }];
@@ -214,28 +227,101 @@ export type AskFacts = {
   blocks: boolean;
 };
 
+/**
+ * Sonarr's `/series` list, reduced to what an estimate needs.
+ *
+ * Field names are the resource's own: `runtime` on the series, and
+ * `statistics.sizeOnDisk` / `statistics.episodeFileCount` inside it — the same
+ * two numbers `readSeries` already trusts for "has every episode a file". A
+ * missing `statistics` is a series with nothing on disk, not an error.
+ */
+export function seriesLibraryEntries(body: unknown): SeriesLibraryEntry[] {
+  return (asArray(body) ?? []).flatMap((raw) => {
+    const record = asRecord(raw);
+    if (!record) return [];
+
+    const statistics = asRecord(record.statistics);
+    const added = typeof record.added === "string" ? Date.parse(record.added) : null;
+
+    return [
+      {
+        runtimeMinutes: numberField(record, "runtime"),
+        sizeOnDiskBytes: statistics ? numberField(statistics, "sizeOnDisk") : null,
+        episodeFileCount: statistics ? numberField(statistics, "episodeFileCount") : null,
+        addedAt: added !== null && Number.isFinite(added) ? added : null,
+      },
+    ];
+  });
+}
+
+/**
+ * The lookup draft's seasons, as the episode counter needs them.
+ *
+ * A Sonarr lookup result carries a `statistics` block per season; a draft that
+ * does not (an `arr` read that trimmed it) is "unknown", which the counter turns
+ * into no estimate rather than a guess at episode counts.
+ */
+export function draftSeasons(draft: Record<string, unknown> | null | undefined): DraftSeason[] | null {
+  if (!draft) return null;
+  const seasons = asArray(draft.seasons);
+  if (!seasons) return null;
+
+  return seasons.flatMap((raw) => {
+    const record = asRecord(raw);
+    if (!record) return [];
+    const seasonNumber = numberField(record, "seasonNumber");
+    if (seasonNumber === null) return [];
+
+    const statistics = asRecord(record.statistics);
+    return [
+      {
+        seasonNumber,
+        totalEpisodeCount: statistics ? numberField(statistics, "totalEpisodeCount") : null,
+        episodeCount: statistics ? numberField(statistics, "episodeCount") : null,
+      },
+    ];
+  });
+}
+
+/** Every episode the asked-for scope names, or null when the draft cannot say. */
+export function episodesForScope(
+  draft: Record<string, unknown> | null | undefined,
+  scope: readonly number[] | null,
+): number | null {
+  return requestedEpisodeCount(draftSeasons(draft), scope);
+}
+
 export async function readAskFacts(
   {
     mediaType,
     rootFolder,
     qualityProfileId,
     runtimeMinutes = null,
+    episodes = null,
   }: {
     mediaType: MediaType;
     rootFolder: string | null;
     qualityProfileId: number | null;
     runtimeMinutes?: number | null;
+    /** Episodes in scope, for a series ask. Null or zero means nothing to size. */
+    episodes?: number | null;
   },
   deps: ArrDeps = {},
 ): Promise<AskFacts | null> {
-  if (mediaType !== "movie" || qualityProfileId === null) return null;
+  if (qualityProfileId === null) return null;
+  // A series with no episode count cannot be priced at all: there is no
+  // per-episode number to multiply, and a guessed count would be a lie with a
+  // tilde in front of it.
+  if (mediaType === "tv" && (episodes === null || episodes <= 0)) return null;
+
+  const type = mediaType === "tv" ? "sonarr" : "radarr";
 
   const disk = await readDiskspace({ mediaType, rootFolder }, deps);
   if (!disk) return null;
 
   const [profiles, definitions] = await Promise.all([
-    arrRequest<unknown>("radarr", "/qualityprofile", {}, deps),
-    arrRequest<unknown>("radarr", "/qualitydefinition", {}, deps),
+    arrRequest<unknown>(type, "/qualityprofile", {}, deps),
+    arrRequest<unknown>(type, "/qualitydefinition", {}, deps),
   ]);
   if (!profiles.ok) return null;
 
@@ -248,15 +334,28 @@ export async function readAskFacts(
   const rate = chosen ? profileMegabytesPerMinute(chosen, sizes) : null;
   if (rate === null) return null;
 
-  // The film's own runtime when browse already cached it, otherwise what the
-  // household's films usually run — the same median the storage screen uses.
+  // A film whose own runtime browse has not cached falls back to what the
+  // household's films usually run. A series takes its runtime from the draft and
+  // has no such fallback: episode length is the whole multiplier.
   let runtime = runtimeMinutes;
-  if (runtime === null || runtime <= 0) {
+  if (mediaType === "movie" && (runtime === null || runtime <= 0)) {
     const library = await arrRequest<unknown>("radarr", "/movie", {}, deps);
     runtime = library.ok ? medianRuntime(library.body) : null;
   }
+  if (runtime === null || runtime <= 0) return null;
 
-  const estimateBytes = estimateMovieBytes({ runtimeMinutes: runtime, megabytesPerMinute: rate });
+  let estimateBytes: number | null;
+  if (mediaType === "tv") {
+    // The household's own bytes per minute for shows of about this length, when
+    // there are any; the profile's ceiling when there are not. The sampled rate
+    // is already bytes; the profile's is megabytes per minute.
+    const library = await arrRequest<unknown>("sonarr", "/series", {}, deps);
+    const sampled = library.ok ? sampledBytesPerMinute(seriesLibraryEntries(library.body), { runtimeMinutes: runtime }) : null;
+    const bytesPerMinute = sampled ?? rate * 1024 * 1024;
+    estimateBytes = estimateEpisodesBytes({ episodes: episodes!, runtimeMinutes: runtime, bytesPerMinute });
+  } else {
+    estimateBytes = estimateMovieBytes({ runtimeMinutes: runtime, megabytesPerMinute: rate });
+  }
   if (estimateBytes === null) return null;
 
   const floorBytes = readStorageFloorBytes();
@@ -272,6 +371,7 @@ export async function readAskFacts(
       runtimeMinutes: runtime,
       selectedRate: rate,
       selectedId: qualityProfileId,
+      episodes: mediaType === "tv" ? episodes : null,
     }),
     blocks: plan?.blocks ?? false,
   };

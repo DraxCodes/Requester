@@ -114,9 +114,11 @@ export type ApprovalDecision = {
  * missed. A missing number never invents a decision — with no estimate and the
  * switch on, the ask goes through exactly as it did before the gate existed.
  *
- * Television has no estimate in this slice, so its switch carries the whole
- * decision. That is honest: a series is the one ask nobody can price yet, and
- * the roadmap's default is that those wait.
+ * Series are judged by the same two triggers as soon as an estimate exists — a
+ * lookup that carries episode counts gives one, and a big season run should stop
+ * for the same reason a big film does. When nothing could size them (no counts
+ * in the draft, no comparable episodes in the library) the switch carries the
+ * whole decision, and its default is that they wait.
  */
 export function decideAsk({
   mediaType,
@@ -129,24 +131,21 @@ export function decideAsk({
   freeBytes: number | null;
   policy: ApprovalPolicy;
 }): ApprovalDecision {
-  if (mediaType === "movie") {
-    if (estimateBytes !== null && Number.isFinite(estimateBytes) && estimateBytes > 0) {
-      if (policy.capBytes !== null && estimateBytes > policy.capBytes) {
-        return { pending: true, reason: "cap" };
-      }
-      if (
-        policy.percentOfFree > 0 &&
-        freeBytes !== null &&
-        Number.isFinite(freeBytes) &&
-        freeBytes > 0 &&
-        estimateBytes > (freeBytes * policy.percentOfFree) / 100
-      ) {
-        return { pending: true, reason: "share" };
-      }
+  if (estimateBytes !== null && Number.isFinite(estimateBytes) && estimateBytes > 0) {
+    if (policy.capBytes !== null && estimateBytes > policy.capBytes) {
+      return { pending: true, reason: "cap" };
     }
-
-    return policy.autoMovie ? { pending: false, reason: null } : { pending: true, reason: "manual" };
+    if (
+      policy.percentOfFree > 0 &&
+      freeBytes !== null &&
+      Number.isFinite(freeBytes) &&
+      freeBytes > 0 &&
+      estimateBytes > (freeBytes * policy.percentOfFree) / 100
+    ) {
+      return { pending: true, reason: "share" };
+    }
   }
 
-  return policy.autoTv ? { pending: false, reason: null } : { pending: true, reason: "manual" };
+  const auto = mediaType === "movie" ? policy.autoMovie : policy.autoTv;
+  return auto ? { pending: false, reason: null } : { pending: true, reason: "manual" };
 }

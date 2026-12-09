@@ -38,8 +38,19 @@ const SERIES_DRAFT = {
   seasons: [{ seasonNumber: 1, monitored: true }],
 };
 
-/** Radarr with `freeGb` left, and a log of every write it was sent. */
-function radarr({ freeGb }: { freeGb: number }) {
+/**
+ * One stub for both apps: `freeGb` left, the lookup draft it answers with, and
+ * the shows already on disk. Every write is logged.
+ */
+function radarr({
+  freeGb,
+  series = [],
+  draft = SERIES_DRAFT,
+}: {
+  freeGb: number;
+  series?: unknown[];
+  draft?: Record<string, unknown>;
+}) {
   const writes: { path: string; body: Record<string, unknown> }[] = [];
 
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -59,14 +70,14 @@ function radarr({ freeGb }: { freeGb: number }) {
       const tmdbId = Number(/tmdb:(\d+)/.exec(term)?.[1] ?? DRAFT.tmdbId);
       return jsonResponse([{ ...DRAFT, tmdbId }]);
     }
-    if (url.includes("/series/lookup")) return jsonResponse([SERIES_DRAFT]);
+    if (url.includes("/series/lookup")) return jsonResponse([draft]);
     if (url.includes("/diskspace")) return jsonResponse([{ path: "/storage", freeSpace: freeGb * GB, totalSpace: 1000 * GB }]);
     if (url.includes("/qualityprofile")) return jsonResponse(PROFILES);
     if (url.includes("/qualitydefinition")) return jsonResponse([]);
     if (url.includes("/movie?tmdbId=")) return jsonResponse([]);
     if (url.includes("/series?tvdbId=")) return jsonResponse([]);
     if (url.includes("/movie")) return jsonResponse([{ runtime: 100 }]);
-    if (url.includes("/series")) return jsonResponse([{ id: 5, tvdbId: 280619, title: "The Expanse" }]);
+    if (url.includes("/series")) return jsonResponse(series);
     return jsonResponse({}, 404);
   }) as unknown as typeof fetch;
 
@@ -256,5 +267,79 @@ describe("an admin's decision", () => {
     const approved = await approveRequest({ ...ASK, confirm: true }, ADMIN, { fetchImpl: forced.fetchImpl });
     expect(approved.status).toBe("requested");
     expect(forced.writes).toHaveLength(1);
+  });
+});
+
+const SIZED_DRAFT = {
+  ...SERIES_DRAFT,
+  runtime: 45,
+  seasons: [
+    { seasonNumber: 0, monitored: false, statistics: { totalEpisodeCount: 2, episodeCount: 2 } },
+    { seasonNumber: 1, monitored: true, statistics: { totalEpisodeCount: 10, episodeCount: 10 } },
+  ],
+};
+
+/** A house that already keeps a 45-minute drama at 30 GB an episode. */
+const SHOW_ON_DISK = {
+  id: 7,
+  tvdbId: 999,
+  title: "Another Show",
+  runtime: 45,
+  added: "2026-11-01T00:00:00Z",
+  statistics: { sizeOnDisk: 300 * GB, episodeFileCount: 10 },
+};
+
+describe("a series with a price", () => {
+  const TV = { mediaType: "tv" as const, tmdbId: 280619, tvdbId: 280619 };
+
+  beforeEach(() => {
+    saveApprovalSettings({ capGb: 20, percentOfFree: 0, autoMovie: true, autoTv: true });
+    saveIntegration({ type: "sonarr", label: "Sonarr", baseUrl: "http://sonarr.test:8989", secret: "sonarr-key-1234567890abcd" });
+    getDb().update(integration).set({ qualityProfileId: 7, rootFolder: "/storage/Tv" }).run();
+  });
+
+  it("is measured from the house's own episodes and held over the cap", async () => {
+    const { fetchImpl, writes } = radarr({ freeGb: 900, series: [SHOW_ON_DISK], draft: SIZED_DRAFT });
+
+    const state = await createRequest(TV, null, { fetchImpl });
+
+    expect(state.status).toBe("pending");
+    expect(writes).toEqual([]);
+
+    const row = getDb().select().from(request).all()[0]!;
+    // 10 episodes x 45 minutes x (30 GB / 45 minutes) = 300 GB.
+    expect(row.estimatedBytes).toBe(300 * GB);
+  });
+
+  it("goes through when the same ask fits under the cap", async () => {
+    saveApprovalSettings({ capGb: 500, percentOfFree: 0, autoMovie: true, autoTv: true });
+    const { fetchImpl, writes } = radarr({ freeGb: 900, series: [SHOW_ON_DISK], draft: SIZED_DRAFT });
+
+    const state = await createRequest(TV, null, { fetchImpl });
+
+    expect(state.status).toBe("requested");
+    expect(writes).toHaveLength(1);
+  });
+
+  it("falls back to the profile's ceiling when nothing comparable is on disk", async () => {
+    saveApprovalSettings({ capGb: 20, percentOfFree: 0, autoMovie: true, autoTv: true });
+    // No shows on disk: the rate comes from the 120 MB/min profile.
+    const { fetchImpl } = radarr({ freeGb: 900, series: [], draft: SIZED_DRAFT });
+
+    const state = await createRequest(TV, null, { fetchImpl });
+
+    expect(state.status).toBe("pending");
+    expect(getDb().select().from(request).all()[0]!.estimatedBytes).toBe(Math.round(10 * 45 * 120 * MB));
+  });
+
+  it("cannot be sized when the draft carries no episode counts, so the switch decides", async () => {
+    const { fetchImpl, writes } = radarr({ freeGb: 900, series: [SHOW_ON_DISK] });
+
+    // SERIES_DRAFT has seasons without a statistics block: no count, no estimate.
+    const state = await createRequest(TV, null, { fetchImpl });
+
+    expect(state.status).toBe("requested");
+    expect(writes).toHaveLength(1);
+    expect(getDb().select().from(request).all()[0]!.estimatedBytes).toBeNull();
   });
 });
