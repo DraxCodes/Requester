@@ -33,6 +33,7 @@ import { loadEnv as readEnvForNotify } from "@/server/env";
 import { clearNotifyTarget, notifyReady, saveNotifyTarget } from "@/server/notify";
 import { saveStorageFloorGb } from "@/server/capacity/floor";
 import { saveApprovalSettings } from "@/server/capacity/approval";
+import { provisionQualityPresets } from "@/server/arr/presets";
 import { resolveUpdate } from "@/server/update";
 
 /**
@@ -419,4 +420,53 @@ export async function saveApproval(_previous: SettingsState, formData: FormData)
   const series = tvLimits ? `series wait ${tvLimits}` : "every series waits";
 
   return { kind: "save", ok: true, message: `${films}; ${series}.` };
+}
+
+export type PresetsState = { ok: boolean; message: string } | null;
+
+/**
+ * Create the app's own quality profiles in one arr.
+ *
+ * An admin action, and the only write this app makes to arr outside a request.
+ * Existing profiles are never touched — the preset's name is its identity — and
+ * a preset this instance has no qualities for is skipped and said out loud,
+ * because a profile with nothing allowed would look like a success and behave
+ * like a trap.
+ */
+export async function createQualityPresets(_previous: PresetsState, formData: FormData): Promise<PresetsState> {
+  if (!(await isAdmin())) return { ok: false, message: NOT_ADMIN_MESSAGE };
+
+  const type = asType(formData.get("type"));
+  if (!type) return { ok: false, message: "Unknown integration type." };
+
+  const result = await provisionQualityPresets(type);
+  if ("ok" in result) {
+    const name = integrationLabel(type);
+    const sentence =
+      result.failure === "unconfigured"
+        ? `${name} isn’t connected yet.`
+        : result.failure === "refused"
+          ? `${name} rejected the API key.`
+          : result.failure === "unreachable"
+            ? `Couldn’t reach ${name}.`
+            : `${name} wouldn’t answer. Try again in a moment.`;
+    return { ok: false, message: sentence };
+  }
+
+  // The setup panel lists these profiles as choices, so it is re-rendered too.
+  revalidatePath("/settings/integrations");
+  revalidatePath("/requests");
+
+  const parts = [
+    result.created.length > 0 ? `Added ${result.created.join(", ")}.` : null,
+    result.existing.length > 0
+      ? `${result.existing.join(", ")} ${result.existing.length === 1 ? "was" : "were"} already there.`
+      : null,
+    result.unmatched.length > 0
+      ? `Skipped ${result.unmatched.join(", ")}: ${integrationLabel(type)} has none of those qualities.`
+      : null,
+    result.failed.length > 0 ? `Couldn’t add ${result.failed.map((entry) => entry.name).join(", ")}.` : null,
+  ].filter((part): part is string => part !== null);
+
+  return { ok: result.failed.length === 0, message: parts.length > 0 ? parts.join(" ") : "Nothing to do." };
 }

@@ -24,6 +24,7 @@ import { notifySummary } from "@/server/notify";
 import { NotifyForm } from "./notify-form";
 import { StorageFloorForm } from "./storage-floor-form";
 import { ApprovalForm } from "./approval-form";
+import { PresetsForm } from "./presets-form";
 import { SettingsForm, type ArrCheckValue, type IntegrationFormValue } from "../settings-form";
 
 export const dynamic = "force-dynamic";
@@ -123,6 +124,29 @@ export default async function IntegrationsPage() {
             plexSync={plexSyncValue}
           />
         </div>
+
+        <section aria-labelledby="presets-heading" className="mt-10">
+          <h2 id="presets-heading" className="text-lg font-semibold tracking-tight text-foreground">
+            Quality profiles
+          </h2>
+          <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
+            Requests point at a profile in each app. If nobody has built one, these are the app’s own:
+            a 720p set, a 1080p set, and a 1080p set that allows a full Bluray. They are created only
+            when you ask, and a profile with the same name is never touched.
+          </p>
+          {configuredTypes.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">Connect Radarr or Sonarr to add them.</p>
+          ) : (
+            <ul role="list" className="mt-3 space-y-2">
+              {configuredTypes.map((type) => (
+                <li key={type} className="flex flex-wrap items-center gap-3">
+                  <span className="w-24 shrink-0 text-sm text-foreground">{integrationLabel(type)}</span>
+                  <PresetsForm type={type} label={integrationLabel(type)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
         <section aria-labelledby="storage-heading" className="mt-10">
           <h2 id="storage-heading" className="text-lg font-semibold tracking-tight text-foreground">
