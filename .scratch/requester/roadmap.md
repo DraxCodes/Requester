@@ -193,10 +193,8 @@ and both containers rebuilt from it (images 18:19–18:20). Series are still not
 
 Still to do, in the order the rest of the phase assumes:
 
-1. **Provision quality profiles into arr.** App-owned presets, created only on an explicit admin
-   action and never overwriting an existing profile. Without it the "ask in 720p" offer points only
-   at profiles the operator already built by hand.
-2. **The queue's capture assertion** — the one piece of evidence the approval gate still lacks.
+1. **The queue's capture assertion** — the one piece of evidence the approval gate still lacks, and
+   the only thing left in this phase.
 
 **As built (2026-12-09).** The approval gate and the auto-approve switches shipped in two commits:
 `943ac15` (the row's two new words and four columns, the policy module, the route's approve/decline
@@ -224,6 +222,15 @@ inherits the film value, so a database from before the split keeps the policy it
 than reverting to 20 GB / 10%. The card on Integrations → Storage carries both pairs in one form, and
 the action repeats all four numbers back. No migration: settings are keys. Floor after the change:
 651 tests, tsc and build clean.
+
+**As built (2026-12-09, presets).** "Add the presets" on Integrations creates three profiles in that
+app — `720p · efficient`, `1080p · efficient`, `1080p · best` — only on an admin's click, and only
+where a profile with that name does not exist. Qualities are selected by name against the
+instance's own `/qualitydefinition`, so ids always belong to that install, and a preset the
+instance cannot express is skipped and named rather than posted empty. One correction to the row
+above: arr has no per-profile size cap, so a preset selects qualities and does not cap bytes —
+`maxSize` is global per quality. Detail: `docs/notes/arr-quality-profiles.md`. Floor after the
+change: 663 tests, tsc and build clean.
 
 Everything is blocked on nothing but time; the numbers above are the design.
 
