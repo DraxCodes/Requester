@@ -176,6 +176,10 @@ ask waits, approve-under-floor takes a second tap, declined rows are re-askable,
    both facts at once and the confirm button reads "Ask anyway — needs approval".
 4. **`readAskWarning` keeps its early return.** With the floor off it asks arr nothing, so its
    existing contract and test hold; `createRequest` reads `readAskFacts` directly.
+7. **Per-type thresholds landed after this slice too.** D8 deferred them because a TV ceiling had
+   nothing to measure; the estimator fixed that. `approval.tvCapGb` / `approval.tvPercent` are read
+   by `decideAsk` for series, and an unwritten series pair inherits the film pair.
+
 6. **Series pricing landed after this slice.** D7's premise was that nothing could size a series,
    so every one waited. `capacity/series.ts` now prices a series from the household's own episodes
    (or the profile's ceiling when there are none), and `decideAsk` applies the two triggers to both

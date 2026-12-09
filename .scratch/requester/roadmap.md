@@ -193,11 +193,10 @@ and both containers rebuilt from it (images 18:19–18:20). Series are still not
 
 Still to do, in the order the rest of the phase assumes:
 
-1. **Per-type thresholds.** A ceiling and a percentage per media type beside the global trigger. It
-   waited for the series estimator, which now exists, so a TV pair has something to measure.
-2. **Provision quality profiles into arr.** App-owned presets, created only on an explicit admin
+1. **Provision quality profiles into arr.** App-owned presets, created only on an explicit admin
    action and never overwriting an existing profile. Without it the "ask in 720p" offer points only
    at profiles the operator already built by hand.
+2. **The queue's capture assertion** — the one piece of evidence the approval gate still lacks.
 
 **As built (2026-12-09).** The approval gate and the auto-approve switches shipped in two commits:
 `943ac15` (the row's two new words and four columns, the policy module, the route's approve/decline
@@ -217,6 +216,14 @@ disk the rate falls back to the profile's megabytes-per-minute. The gate now jud
 same two triggers as films once an estimate exists — which is what `D7` in the approval-gate plan
 anticipated — and the switch still decides anything that could not be sized. Field detail:
 `docs/notes/sonarr-series-fields.md`. Floor after the change: 647 tests, tsc and build clean.
+
+**As built (2026-12-09, thresholds).** The trigger pair is per media type: `approval.capGb` /
+`approval.percentOfFree` are the film pair, `approval.tvCapGb` / `approval.tvPercent` the series
+pair, and `decideAsk` reads the pair that matches the ask. A series value that was never written
+inherits the film value, so a database from before the split keeps the policy it actually had rather
+than reverting to 20 GB / 10%. The card on Integrations → Storage carries both pairs in one form, and
+the action repeats all four numbers back. No migration: settings are keys. Floor after the change:
+651 tests, tsc and build clean.
 
 Everything is blocked on nothing but time; the numbers above are the design.
 
