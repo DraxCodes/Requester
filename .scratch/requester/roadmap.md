@@ -166,19 +166,52 @@ arr for `/diskspace`, matches the configured root folder longest-first so a libr
 reads the mount it lives on, and the Integrations page prints "38.2 GB free of 466 GB" per app. The
 app still never probes a host.
 
+
+**As built (2026-12-01).** The estimator, the ask-time warning and the admin's floor shipped in
+four commits, verified together and not yet pushed:
+
+- **The estimator** (`ffdd682`): a film costs its chosen profile's megabytes per minute × runtime.
+  The rates come from `/qualitydefinition`, not from the profile — a stock profile's own `maxSize`
+  is null, which is why the first read returned nothing at all. A title whose runtime browse has
+  not cached falls back to the median runtime of the household's films, and every unknown answers
+  null instead of a guess.
+- **The refusal copy** (`07bbcfe`): one sentence — what it would cost, what it leaves, which disk,
+  and the floor it crosses — plus `approxSize`/`exactSize` in `lib/request-copy.ts`. The server
+  reads the bytes; the client only formats them.
+- **The gate** (`2b7813d`): `createRequest` refuses before anything reaches arr. The first POST
+  returns the warning and writes no row; `confirm: true` or an explicit `qualityProfileId` is the
+  only way past, and a chosen profile is measured like any other — a smaller file is a decision
+  about which copy, not permission to fill the disk. The client renders both ways on, the lesser
+  profiles with their sizes, and "Not now", and moves focus to the sentence.
+- **The floor** (`b4ff065`): `storage.floorGb` as an app setting (default 20, `0` turns it off) in
+  Integrations → Storage. The action repeats the number back, because "Saved." after an edited
+  field is the confirmation that hides a typo.
+
+Floor at that HEAD: `tsc --noEmit` clean, **603/603** tests across 54 files, `next build` clean,
+and both containers rebuilt from it (images 18:19–18:20). Series are still not estimated:
+`readAskWarning` returns null for television on purpose.
+
 Still to do, in the order the rest of the phase assumes:
 
-1. **Size estimator.** Films: the quality profile's own `maxSize` (MB per minute) × runtime, clamped
-   by the profile's cap. Series: bytes-per-minute from the most recent downloaded episodes of
-   comparable runtime, × the episode count. Both pure functions with tests before they touch a screen.
-2. **Warn at ask time.** `createRequest` returns a warning (estimate, free space, and the lesser
-   profiles with their own estimates) instead of adding, and needs `confirm: true` or an explicit
-   `qualityProfileId` to proceed.
-3. **Approval gate.** `pending`/`declined` in the row, an admin queue on `/requests`, and the absolute
-   cap (default 20 GB) as the trigger that ignores auto-approve.
-4. **Auto-approve configuration.** Per media type, on the admin screen beside the thresholds.
+1. **Series estimator.** Bytes per minute from the most recent downloaded episodes of comparable
+   runtime, × the episode count; falls back to a per-hour figure per quality when nothing comparable
+   exists. Pure functions with tests first. Until it lands, a television ask is never size-judged.
+2. **Per-type thresholds.** A ceiling and a percentage per media type beside the global trigger.
+   Deliberately not shipped with the gate: a TV threshold has nothing to measure until the series
+   estimator exists.
+3. **Provision quality profiles into arr.** App-owned presets, created only on an explicit admin
+   action and never overwriting an existing profile. Without it the "ask in 720p" offer points only
+   at profiles the operator already built by hand.
 
-Everything except the estimator is blocked on nothing but time; the numbers above are the design.
+**As built (2026-12-09).** The approval gate and the auto-approve switches shipped in two commits:
+`943ac15` (the row's two new words and four columns, the policy module, the route's approve/decline
+intents, and the floor-then-gate order) and `d4bc34d` (the admin's queue on `/requests`, the asker's
+two new chip words, the overview stat, and the settings card). Migration `0009` makes
+`EXPECTED_MIGRATION_COUNT` 10. Every decision in the plan was taken as recommended and the council
+was waived by the user; the plan, its decisions and the two deviations are in
+[`lane-12-approval-gate.md`](lane-12-approval-gate.md).
+
+Everything is blocked on nothing but time; the numbers above are the design.
 
 **Decisions taken (2026-11-30), so they are not re-litigated:**
 

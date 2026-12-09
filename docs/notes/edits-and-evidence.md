@@ -60,3 +60,15 @@ A storage test built its stub from the app's own `{ freeBytes, totalBytes }` typ
 `{ freeSpace, totalSpace }`. The parser correctly ignored everything, the function returned null,
 and the test looked like a logic bug. When a test stubs an HTTP body, copy the shape from a real
 response (or from the parser's field names), never from the domain type it is parsed into.
+
+## 5. A line-ending "repair" rewrites a whole file
+
+Written against 2026-12-09, same checkout. The tree is mixed: files written by tooling are LF, older
+files were committed with CRLF, and `core.autocrlf=true` means Git normalizes what it stores.
+Restoring CRLF on a file before pushing it back — the obvious "be faithful" move — turned a
+65-line change into a 573-line diff, because the stored blob was LF and every line then differed.
+
+**Do instead:** write back what the tree already has (LF here), let Git normalize on commit, and
+read `git diff --stat` before staging. A change that touches every line of a file it did not mean
+to rewrite is a line-ending accident, not a refactor. The advice above still holds for *matching*
+text (use the patch tool or `\r?\n`); it is not a licence to rewrite endings on the way back.
