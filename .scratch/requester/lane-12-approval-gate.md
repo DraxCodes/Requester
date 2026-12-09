@@ -178,4 +178,6 @@ ask waits, approve-under-floor takes a second tap, declined rows are re-askable,
    existing contract and test hold; `createRequest` reads `readAskFacts` directly.
 5. **Evidence not produced.** `npm run capture` and the `perception` score were not run for this
    slice: the queue is a new visual surface at 375/900 in both themes and the harness has no
-   assertion for it yet. That is the next thing to do before calling the surface delivered.
+   assertion for it yet. `tests/request-page.test.ts` does render the real page and proves an admin
+   sees the block, a member does not, and the row wears its waiting word — behaviour, not pixels.
+   The capture assertion is the next thing to do before calling the surface delivered.
