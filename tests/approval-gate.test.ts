@@ -343,3 +343,19 @@ describe("a series with a price", () => {
     expect(getDb().select().from(request).all()[0]!.estimatedBytes).toBeNull();
   });
 });
+
+describe("a series limit set apart from the film limit", () => {
+  it("judges the ask against the series ceiling", async () => {
+    // Films wait over 20 GB; series over 500 GB. A 300 GB season run should
+    // pass, which it cannot do if the two pairs are read as one.
+    saveApprovalSettings({ capGb: 20, percentOfFree: 0, tvCapGb: 500, autoMovie: true, autoTv: true });
+    saveIntegration({ type: "sonarr", label: "Sonarr", baseUrl: "http://sonarr.test:8989", secret: "sonarr-key-1234567890abcd" });
+    getDb().update(integration).set({ qualityProfileId: 7, rootFolder: "/storage/Tv" }).run();
+
+    const { fetchImpl, writes } = radarr({ freeGb: 900, series: [SHOW_ON_DISK], draft: SIZED_DRAFT });
+    const state = await createRequest({ mediaType: "tv", tmdbId: 280619, tvdbId: 280619 }, null, { fetchImpl });
+
+    expect(state.status).toBe("requested");
+    expect(writes).toHaveLength(1);
+  });
+});

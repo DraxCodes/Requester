@@ -19,20 +19,27 @@ import { readSetting, writeSetting } from "@/server/settings/store";
  */
 
 export type ApprovalSettings = {
-  /** An ask above this many gigabytes always waits. 0 turns the trigger off. */
+  /** A film above this many gigabytes always waits. 0 turns the trigger off. */
   capGb: number;
-  /** An ask that would take more than this share of free space always waits. 0 turns it off. */
+  /** A film that would take more than this share of free space always waits. 0 turns it off. */
   percentOfFree: number;
+  /** The same ceiling for series. */
+  tvCapGb: number;
+  /** The same share for series. */
+  tvPercentOfFree: number;
   /** Films under neither trigger go straight to arr when this is on. */
   autoMovie: boolean;
-  /** Series asks go straight to arr when this is on. Off by default: nothing can size them yet. */
+  /** Series asks go straight to arr when this is on. */
   autoTv: boolean;
 };
 
 export type ApprovalPolicy = {
-  /** The absolute trigger in bytes, or null when it is switched off. */
+  /** The film ceiling in bytes, or null when it is switched off. */
   capBytes: number | null;
   percentOfFree: number;
+  /** The series ceiling in bytes, or null when it is switched off. */
+  tvCapBytes: number | null;
+  tvPercentOfFree: number;
   autoMovie: boolean;
   autoTv: boolean;
 };
@@ -47,6 +54,8 @@ const GB = 1024 ** 3;
 const KEYS = {
   capGb: "approval.capGb",
   percent: "approval.percentOfFree",
+  tvCapGb: "approval.tvCapGb",
+  tvPercent: "approval.tvPercent",
   movie: "approval.autoMovie",
   tv: "approval.autoTv",
 } as const;
@@ -71,9 +80,17 @@ function readBoolean(key: string, fallback: boolean): boolean {
 }
 
 export function readApprovalSettings(): ApprovalSettings {
+  // A series pair that was never written inherits the film pair, so a database
+  // from before this split keeps the policy it actually had rather than
+  // silently reverting to 20 GB / 10%.
+  const capGb = Math.round(readNumber(KEYS.capGb, DEFAULT_APPROVAL_CAP_GB, 0, 1_000_000));
+  const percentOfFree = Math.round(readNumber(KEYS.percent, DEFAULT_APPROVAL_PERCENT, 0, 100));
+
   return {
-    capGb: Math.round(readNumber(KEYS.capGb, DEFAULT_APPROVAL_CAP_GB, 0, 1_000_000)),
-    percentOfFree: Math.round(readNumber(KEYS.percent, DEFAULT_APPROVAL_PERCENT, 0, 100)),
+    capGb,
+    percentOfFree,
+    tvCapGb: Math.round(readNumber(KEYS.tvCapGb, capGb, 0, 1_000_000)),
+    tvPercentOfFree: Math.round(readNumber(KEYS.tvPercent, percentOfFree, 0, 100)),
     autoMovie: readBoolean(KEYS.movie, DEFAULT_APPROVAL_AUTO_MOVIE),
     autoTv: readBoolean(KEYS.tv, DEFAULT_APPROVAL_AUTO_TV),
   };
@@ -85,14 +102,31 @@ export function readApprovalPolicy(): ApprovalPolicy {
   return {
     capBytes: settings.capGb > 0 ? settings.capGb * GB : null,
     percentOfFree: settings.percentOfFree,
+    tvCapBytes: settings.tvCapGb > 0 ? settings.tvCapGb * GB : null,
+    tvPercentOfFree: settings.tvPercentOfFree,
     autoMovie: settings.autoMovie,
     autoTv: settings.autoTv,
   };
 }
 
-export function saveApprovalSettings(next: ApprovalSettings): void {
+/**
+ * Both pairs are always written. The series pair defaults to the film pair when
+ * a caller only names one, which is what the tests and the pre-split settings
+ * mean by "a single policy".
+ */
+export function saveApprovalSettings(
+  next: Omit<ApprovalSettings, "tvCapGb" | "tvPercentOfFree"> & {
+    tvCapGb?: number;
+    tvPercentOfFree?: number;
+  },
+): void {
+  const tvCapGb = next.tvCapGb ?? next.capGb;
+  const tvPercentOfFree = next.tvPercentOfFree ?? next.percentOfFree;
+
   writeSetting(KEYS.capGb, String(Math.round(next.capGb)));
   writeSetting(KEYS.percent, String(Math.round(next.percentOfFree)));
+  writeSetting(KEYS.tvCapGb, String(Math.round(tvCapGb)));
+  writeSetting(KEYS.tvPercent, String(Math.round(tvPercentOfFree)));
   writeSetting(KEYS.movie, next.autoMovie ? "on" : "off");
   writeSetting(KEYS.tv, next.autoTv ? "on" : "off");
 }
@@ -131,16 +165,19 @@ export function decideAsk({
   freeBytes: number | null;
   policy: ApprovalPolicy;
 }): ApprovalDecision {
+  const capBytes = mediaType === "movie" ? policy.capBytes : policy.tvCapBytes;
+  const percentOfFree = mediaType === "movie" ? policy.percentOfFree : policy.tvPercentOfFree;
+
   if (estimateBytes !== null && Number.isFinite(estimateBytes) && estimateBytes > 0) {
-    if (policy.capBytes !== null && estimateBytes > policy.capBytes) {
+    if (capBytes !== null && estimateBytes > capBytes) {
       return { pending: true, reason: "cap" };
     }
     if (
-      policy.percentOfFree > 0 &&
+      percentOfFree > 0 &&
       freeBytes !== null &&
       Number.isFinite(freeBytes) &&
       freeBytes > 0 &&
-      estimateBytes > (freeBytes * policy.percentOfFree) / 100
+      estimateBytes > (freeBytes * percentOfFree) / 100
     ) {
       return { pending: true, reason: "share" };
     }

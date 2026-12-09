@@ -371,44 +371,52 @@ export async function saveStorageFloor(_previous: SettingsState, formData: FormD
 /**
  * What may reach arr without a person.
  *
- * Two numbers and two switches, saved as app settings — a policy, not a
- * migration. Both numbers repeat back in the sentence, for the same reason the
- * floor does: a confirmation that cannot disagree with the field hides a typo.
- * Zero is a real answer for either trigger and removes it.
+ * Two numbers per media type and two switches, saved as app settings — a policy,
+ * not a migration. Every number repeats back in the sentence, for the same
+ * reason the floor does: a confirmation that cannot disagree with the field
+ * hides a typo. Zero is a real answer for any of them and removes that trigger.
  */
 export async function saveApproval(_previous: SettingsState, formData: FormData): Promise<SettingsState> {
   if (!(await isAdmin())) return { kind: "save", ok: false, message: NOT_ADMIN_MESSAGE };
 
-  const capRaw = text(formData.get("capGb")).trim();
-  const percentRaw = text(formData.get("percentOfFree")).trim();
-  const capGb = capRaw === "" ? Number.NaN : Number(capRaw);
-  const percentOfFree = percentRaw === "" ? Number.NaN : Number(percentRaw);
+  const number = (field: string, max: number): number | null => {
+    const raw = text(formData.get(field)).trim();
+    const value = raw === "" ? Number.NaN : Number(raw);
+    return Number.isFinite(value) && value >= 0 && value <= max ? value : null;
+  };
 
-  if (!Number.isFinite(capGb) || capGb < 0 || capGb > 1_000_000) {
-    return { kind: "save", ok: false, message: "Give a number of gigabytes, or 0 to turn that limit off." };
+  const capGb = number("capGb", 1_000_000);
+  const percentOfFree = number("percentOfFree", 100);
+  const tvCapGb = number("tvCapGb", 1_000_000);
+  const tvPercentOfFree = number("tvPercentOfFree", 100);
+
+  if (capGb === null || tvCapGb === null) {
+    return { kind: "save", ok: false, message: "Give each size limit in gigabytes, or 0 to turn that limit off." };
   }
-  if (!Number.isFinite(percentOfFree) || percentOfFree < 0 || percentOfFree > 100) {
-    return { kind: "save", ok: false, message: "Give a percentage between 0 and 100, or 0 to turn that limit off." };
+  if (percentOfFree === null || tvPercentOfFree === null) {
+    return { kind: "save", ok: false, message: "Give each percentage between 0 and 100, or 0 to turn that limit off." };
   }
 
   const autoMovie = formData.get("autoMovie") === "on";
   const autoTv = formData.get("autoTv") === "on";
-  saveApprovalSettings({ capGb, percentOfFree, autoMovie, autoTv });
+  saveApprovalSettings({ capGb, percentOfFree, tvCapGb, tvPercentOfFree, autoMovie, autoTv });
 
   // Both surfaces read the policy: the ask path decides with it, and the queue
   // is written by it. Either can change from this one save.
   revalidatePath("/settings/integrations");
   revalidatePath("/requests");
 
-  const gb = Math.round(capGb);
-  const percent = Math.round(percentOfFree);
-  const limits = [gb > 0 ? `over ${gb} GB` : null, percent > 0 ? `over ${percent}% of the free space` : null].filter(
-    (part): part is string => part !== null,
-  );
+  const limits = (gb: number, percent: number): string | null => {
+    const parts = [gb > 0 ? `over ${Math.round(gb)} GB` : null, percent > 0 ? `over ${Math.round(percent)}% of free space` : null].filter(
+      (part): part is string => part !== null,
+    );
+    return parts.length > 0 ? parts.join(" or ") : null;
+  };
 
-  const head = limits.length > 0 ? `Asks ${limits.join(" or ")} wait for you.` : "Every ask waits for you.";
-  const films = autoMovie ? "Films under that go straight through" : "Films wait too";
-  const series = autoTv ? "series go straight through." : "series wait too.";
+  const filmLimits = limits(capGb, percentOfFree);
+  const tvLimits = limits(tvCapGb, tvPercentOfFree);
+  const films = filmLimits ? `Films wait ${filmLimits}` : "Every film waits";
+  const series = tvLimits ? `series wait ${tvLimits}` : "every series waits";
 
-  return { kind: "save", ok: true, message: `${head} ${films}; ${series}` };
+  return { kind: "save", ok: true, message: `${films}; ${series}.` };
 }
