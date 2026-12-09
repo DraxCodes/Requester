@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { posterUrl } from "@/lib/poster";
-import { askedLabel, failureSentence, integrationFor, untitledLabel } from "@/lib/request-copy";
+import { askedLabel, decisionLine, failureSentence, integrationFor, untitledLabel } from "@/lib/request-copy";
 import { LiveRefresh } from "@/components/request/live-refresh";
 import { RequestViews } from "@/components/request/request-views";
 import { RequestControl } from "@/components/request/request-control";
+import { ApprovalActions } from "@/components/request/approval-actions";
 import {
   VIEW_EMPTY,
   matchesView,
@@ -13,7 +14,8 @@ import {
   VIEW_LABEL,
 } from "@/lib/request-filter";
 import { getSessionUser } from "@/server/auth/session";
-import { listChoices, storedDefaults } from "@/server/arr";
+import { listChoices, readDiskspace, storedDefaults } from "@/server/arr";
+import type { MediaType } from "@/server/metadata";
 import { listRequests, reconcileInFlight, toView, type RequestListItem } from "@/server/requests";
 import { listIntegrations } from "@/server/settings";
 import { INTEGRATION_TYPES, integrationLabel, type IntegrationType } from "@/lib/integration";
@@ -135,6 +137,24 @@ export default async function RequestsPage({
 
   const items = listRequests();
 
+  // The queue is the one place this page reads a disk. It is admin-only, it
+  // happens only when something is actually waiting, and it reads each app at
+  // most once per render — the number a decision is about is today's, not the
+  // one recorded when the ask was made.
+  const pending = items.filter((item) => item.status === "pending");
+  const queueSpace = new Map<MediaType, { freeBytes: number; path: string } | null>();
+  if (isAdmin && pending.length > 0) {
+    for (const mediaType of ["movie", "tv"] as const) {
+      if (!pending.some((item) => item.mediaType === mediaType)) continue;
+      const type = integrationFor(mediaType);
+      const disk = await readDiskspace({
+        mediaType,
+        rootFolder: storedDefaults(type)?.rootFolder ?? null,
+      });
+      queueSpace.set(mediaType, disk ? { freeBytes: disk.freeBytes, path: disk.path } : null);
+    }
+  }
+
   const view = parseView(rawView);
   const sort = parseSort(rawSort);
   // The row prints a first name and the session carries a full one: compare the
@@ -220,6 +240,49 @@ export default async function RequestsPage({
             Change
           </Link>
         </p>
+      ) : null}
+
+      {isAdmin && pending.length > 0 ? (
+        <section
+          id="queue"
+          aria-labelledby="queue-heading"
+          data-approval-queue
+          className="mt-8 rounded-[var(--radius)] border border-border bg-surface p-4"
+        >
+          <h2 id="queue-heading" className="text-lg font-semibold tracking-tight text-foreground">
+            Waiting for you
+          </h2>
+          <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
+            {pending.length === 1
+              ? "One ask is bigger than this household agreed to spend. Approving sends it to arr; declining keeps the row."
+              : `${pending.length} asks are bigger than this household agreed to spend. Approving sends each one to arr; declining keeps its row.`}
+          </p>
+          <ul role="list" className="mt-3 divide-y divide-border">
+            {pending.map((item) => {
+              const name = item.title ?? untitledLabel(item.mediaType);
+              const disk = queueSpace.get(item.mediaType) ?? null;
+              return (
+                <li key={item.id} className="py-3 first:pt-0 last:pb-0">
+                  <Link
+                    href={`/browse/${item.mediaType}/${item.tmdbId}`}
+                    className="rounded text-[0.95rem] font-medium leading-snug text-foreground underline-offset-4 hover:underline"
+                  >
+                    {name}
+                  </Link>
+                  <p className="mt-1 text-xs text-muted">{metaFor(item)}</p>
+                  <p className="mt-1 text-sm tabular-nums text-foreground" data-estimate>
+                    {decisionLine({
+                      estimateBytes: item.estimatedBytes,
+                      freeBytes: disk?.freeBytes ?? null,
+                      path: disk?.path ?? null,
+                    })}
+                  </p>
+                  <ApprovalActions mediaType={item.mediaType} tmdbId={item.tmdbId} />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       ) : null}
 
       {items.length > 0 ? <RequestViews view={view} sort={sort} counts={counts} /> : null}

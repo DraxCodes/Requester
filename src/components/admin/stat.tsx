@@ -13,7 +13,7 @@ export function Stat({
   tone = "normal",
   size = "default",
 }: {
-  marker: "week" | "ready" | "failed" | "films" | "series" | "episodes" | "plays";
+  marker: "week" | "ready" | "failed" | "pending" | "films" | "series" | "episodes" | "plays";
   label: string;
   value: number;
   href?: string;

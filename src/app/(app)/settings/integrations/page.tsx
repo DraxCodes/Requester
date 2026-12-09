@@ -18,10 +18,12 @@ import { diskspaceLine } from "@/server/arr";
 import { readCapacity, type Capacity } from "@/server/capacity";
 import { approximate } from "@/server/capacity/estimate";
 import { readStorageFloorGb } from "@/server/capacity/floor";
+import { readApprovalSettings } from "@/server/capacity/approval";
 import { storedDefaults } from "@/server/arr";
 import { notifySummary } from "@/server/notify";
 import { NotifyForm } from "./notify-form";
 import { StorageFloorForm } from "./storage-floor-form";
+import { ApprovalForm } from "./approval-form";
 import { SettingsForm, type ArrCheckValue, type IntegrationFormValue } from "../settings-form";
 
 export const dynamic = "force-dynamic";
@@ -156,6 +158,7 @@ export default async function IntegrationsPage() {
             </ul>
           )}
           <StorageFloorForm floorGb={readStorageFloorGb()} />
+          <ApprovalForm settings={readApprovalSettings()} />
         </section>
 
         <NotifyForm configured={notify.configured} masked={notify.masked} source={notify.source} />

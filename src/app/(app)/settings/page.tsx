@@ -97,8 +97,14 @@ export default async function SettingsPage() {
             What people have asked for, and where it stands.
           </p>
 
-          <div className="mt-4 grid grid-cols-3 gap-2 rounded-[var(--radius)] border border-border bg-surface p-4">
+          <div className="mt-4 grid grid-cols-2 gap-2 rounded-[var(--radius)] border border-border bg-surface p-4 sm:grid-cols-4">
             <Stat marker="week" label="Asked this week" value={overview.thisWeek} />
+            <Stat
+              marker="pending"
+              label="Needs your decision"
+              value={overview.statuses.pending}
+              href={overview.statuses.pending > 0 ? "/requests#queue" : undefined}
+            />
             <Stat marker="ready" label="Ready to watch" value={overview.statuses.ready} />
             <Stat
               marker="failed"

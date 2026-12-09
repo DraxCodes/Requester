@@ -32,6 +32,7 @@ import {
 import { loadEnv as readEnvForNotify } from "@/server/env";
 import { clearNotifyTarget, notifyReady, saveNotifyTarget } from "@/server/notify";
 import { saveStorageFloorGb } from "@/server/capacity/floor";
+import { saveApprovalSettings } from "@/server/capacity/approval";
 import { resolveUpdate } from "@/server/update";
 
 /**
@@ -365,4 +366,49 @@ export async function saveStorageFloor(_previous: SettingsState, formData: FormD
     ok: true,
     message: gb === 0 ? "The storage warning is off." : `Requests will keep ${gb} GB free.`,
   };
+}
+
+/**
+ * What may reach arr without a person.
+ *
+ * Two numbers and two switches, saved as app settings — a policy, not a
+ * migration. Both numbers repeat back in the sentence, for the same reason the
+ * floor does: a confirmation that cannot disagree with the field hides a typo.
+ * Zero is a real answer for either trigger and removes it.
+ */
+export async function saveApproval(_previous: SettingsState, formData: FormData): Promise<SettingsState> {
+  if (!(await isAdmin())) return { kind: "save", ok: false, message: NOT_ADMIN_MESSAGE };
+
+  const capRaw = text(formData.get("capGb")).trim();
+  const percentRaw = text(formData.get("percentOfFree")).trim();
+  const capGb = capRaw === "" ? Number.NaN : Number(capRaw);
+  const percentOfFree = percentRaw === "" ? Number.NaN : Number(percentRaw);
+
+  if (!Number.isFinite(capGb) || capGb < 0 || capGb > 1_000_000) {
+    return { kind: "save", ok: false, message: "Give a number of gigabytes, or 0 to turn that limit off." };
+  }
+  if (!Number.isFinite(percentOfFree) || percentOfFree < 0 || percentOfFree > 100) {
+    return { kind: "save", ok: false, message: "Give a percentage between 0 and 100, or 0 to turn that limit off." };
+  }
+
+  const autoMovie = formData.get("autoMovie") === "on";
+  const autoTv = formData.get("autoTv") === "on";
+  saveApprovalSettings({ capGb, percentOfFree, autoMovie, autoTv });
+
+  // Both surfaces read the policy: the ask path decides with it, and the queue
+  // is written by it. Either can change from this one save.
+  revalidatePath("/settings/integrations");
+  revalidatePath("/requests");
+
+  const gb = Math.round(capGb);
+  const percent = Math.round(percentOfFree);
+  const limits = [gb > 0 ? `over ${gb} GB` : null, percent > 0 ? `over ${percent}% of the free space` : null].filter(
+    (part): part is string => part !== null,
+  );
+
+  const head = limits.length > 0 ? `Asks ${limits.join(" or ")} wait for you.` : "Every ask waits for you.";
+  const films = autoMovie ? "Films under that go straight through" : "Films wait too";
+  const series = autoTv ? "series go straight through." : "series wait too.";
+
+  return { kind: "save", ok: true, message: `${head} ${films}; ${series}` };
 }
