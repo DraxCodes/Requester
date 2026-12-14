@@ -266,6 +266,18 @@ Everything is blocked on nothing but time; the numbers above are the design.
 user appears in the admin queue and can be resolved; requesting a collection posts the estimated
 total before the ask is accepted.
 
+**As built so far (2026-12-14, the rail).** The shelf's "Just added" rail shipped in `7f62280`:
+the newest twelve titles the household owns, read from the vault's own `library_item.added_at`
+(Plex's timestamp, not arr's grab history and not a filesystem probe), drawing from the metadata
+cache and filling at most six missing posters in `after()`. It leads the page, takes the type
+filter and the search with it, and leaves the page when it is empty — the same rule the TMDB
+rails follow. 675/675 tests across 61 files. The lane's decisions, including the three not taken,
+are in [`lane-13-after-the-ask.md`](lane-13-after-the-ask.md); the calendar is next in the same
+lane.
+
+Still to do in this phase: the calendar page (`/calendar`, links from `/requests`, no header
+item — the header was measured at 375), issue reporting, and collections request-all.
+
 ---
 
 ## Phase 6 — Identity
