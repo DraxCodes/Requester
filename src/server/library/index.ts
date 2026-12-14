@@ -44,6 +44,12 @@ export {
   recentlyAdded,
   seriesNotInSonarr,
 } from "./store";
+export {
+  RECENT_RAIL_LIMIT,
+  hydrateRecentAdditions,
+  recentAdditionsForShelf,
+} from "./recent";
+export type { RecentShelf } from "./recent";
 export type {
   GenreCount,
   LibraryCounts,

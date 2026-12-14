@@ -663,6 +663,8 @@ export type RecentAddition = {
   mediaType: "movie" | "tv";
   tmdbId: number;
   title: string;
+  /** The server's year when it reported one; the card's meta line wants it. */
+  year: number | null;
   addedAt: Date;
 };
 
@@ -671,17 +673,28 @@ export type RecentAddition = {
  *
  * The query is limited before the in-memory dedupe; a title on two servers is
  * two rows, so the limit is generous enough to still fill a short list.
+ *
+ * `mediaType` narrows the read itself rather than a slice after it: a caller
+ * that asked for twelve series should not receive twelve films and an apology.
  */
-export function recentlyAdded(limit: number): RecentAddition[] {
+export function recentlyAdded(
+  limit: number,
+  { mediaType }: { mediaType?: "movie" | "tv" } = {},
+): RecentAddition[] {
   const rows = getDb()
     .select({
       mediaType: libraryItem.mediaType,
       tmdbId: libraryItem.tmdbId,
       title: libraryItem.title,
+      year: libraryItem.year,
       addedAt: libraryItem.addedAt,
     })
     .from(libraryItem)
-    .where(isNotNull(libraryItem.addedAt))
+    .where(
+      mediaType
+        ? and(isNotNull(libraryItem.addedAt), eq(libraryItem.mediaType, mediaType))
+        : isNotNull(libraryItem.addedAt),
+    )
     .orderBy(desc(libraryItem.addedAt))
     .limit(Math.max(limit * 3, limit))
     .all();
@@ -697,6 +710,7 @@ export function recentlyAdded(limit: number): RecentAddition[] {
       mediaType: row.mediaType,
       tmdbId: row.tmdbId,
       title: row.title,
+      year: row.year,
       addedAt: row.addedAt,
     });
     if (out.length === limit) break;

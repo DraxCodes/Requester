@@ -1,6 +1,5 @@
 import type { ArrPresenceMap, AvailabilityMap } from "@/lib/library";
-import type { BrowseSection } from "@/server/metadata";
-import { PosterRail } from "./poster-rail";
+import { PosterRail, type RailSection } from "./poster-rail";
 
 /**
  * The rails block, as both `/` and `/browse` draw it.
@@ -10,13 +9,17 @@ import { PosterRail } from "./poster-rail";
  * eager-loading rule belongs to the block, not to a page: the first rail is the
  * one that is above the fold. `availability` is computed once by the page and
  * shared by every rail.
+ *
+ * The list is `RailSection[]` rather than `BrowseSection[]` so the shelf can
+ * put its own "Just added" row at the top: that row comes from a media server,
+ * not from TMDB, and only the shape is shared.
  */
 export function PosterRails({
   sections,
   availability,
   arrPresence,
 }: {
-  sections: BrowseSection[];
+  sections: RailSection[];
   availability?: AvailabilityMap;
   arrPresence?: ArrPresenceMap;
 }) {

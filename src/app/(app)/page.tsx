@@ -1,11 +1,16 @@
 import Link from "next/link";
 import { after } from "next/server";
 import { TypeFilter } from "@/components/browse/type-filter";
+import type { RailSection } from "@/components/poster/poster-rail";
 import { PosterRails } from "@/components/poster/poster-rails";
 import { filterHref, parseBrowseFilter, subtitleFor, withRefresh, type BrowseFilter } from "@/lib/browse-filter";
 import { getSessionUser } from "@/server/auth/session";
 import { arrPresenceForTitles, ensureArrPresenceFresh } from "@/server/arr";
-import { availabilityForTitles } from "@/server/library";
+import {
+  availabilityForTitles,
+  hydrateRecentAdditions,
+  recentAdditionsForShelf,
+} from "@/server/library";
 import { getBrowseSections, sectionsOutlook } from "@/server/metadata";
 import { ShelfSearch } from "./shelf-search";
 
@@ -47,23 +52,55 @@ export default async function ShelfPage({
         .filter((section) => section.titles.length > 0)
     : sections;
 
-  const matches = shown.reduce((total, section) => total + section.titles.length, 0);
+  // The shelf's own row, read from the media server rather than TMDB. It takes
+  // the same two questions as the lists below it: the type filter narrows the
+  // read and a search narrows what is drawn — a rail that ignored the query
+  // would keep showing titles under "Nothing matches".
+  const recent = recentAdditionsForShelf({ mediaType: mediaTypeFor(filter) });
+  const recentTitles = needle
+    ? recent.titles.filter((title) => title.title.toLowerCase().includes(needle))
+    : recent.titles;
+  // Three ways for the rail to be absent, and none of them is a failure state:
+  // no server saved, a filter or search that leaves nothing, or a server that
+  // has never reported an added date. The shelf's rule for every rail is the
+  // same — an empty list leaves the page rather than standing there apologising.
+  const recentRail: RailSection | null =
+    recentTitles.length > 0
+      ? {
+          id: "recent",
+          label: "Just added",
+          titles: recentTitles,
+          state: "fresh",
+        }
+      : null;
+
+  // "Just added" leads: what arrived for us is why the page gets opened, and
+  // what is trending is what you read when nothing arrived.
+  const rails: RailSection[] = recentRail ? [recentRail, ...shown] : shown;
+  const matches = rails.reduce((total, section) => total + section.titles.length, 0);
   const hasRails = matches > 0;
   // One batch read for every card the page is about to draw. A card never asks
   // the library for itself.
-  const drawn = shown.flatMap((section) => section.titles);
+  const drawn = rails.flatMap((section) => section.titles);
   const availability = availabilityForTitles(drawn);
   // The second batch: what Radarr/Sonarr already track. The index is refreshed
   // after the response, never before it, so a cold index costs a page view's
   // worth of tags rather than a five-second wait.
   const arrPresence = arrPresenceForTitles(drawn);
-  after(() => ensureArrPresenceFresh());
+  // Both follow-up reads happen after the response: the posters a first visit
+  // could not draw (six at most) and the arr index. Neither may delay the page
+  // it was born from.
+  after(async () => {
+    await hydrateRecentAdditions(recent.missing);
+    await ensureArrPresenceFresh();
+  });
   const outlook = sectionsOutlook(sections);
   // Two different questions, so two names: the subtitle describes lists that
   // actually have titles, while the filter is offered whenever a cut other than
   // All could answer — including a page whose current cut failed, where the chips
   // are the way back to one that might not have.
-  const hasLists = sections.some((section) => section.titles.length > 0);
+  const hasLists =
+    sections.some((section) => section.titles.length > 0) || recentTitles.length > 0;
   const filterOffered = sections.some((section) => section.state !== "unconfigured");
   const retryable = sections.some(
     (section) => section.state === "error" || section.state === "stale",
@@ -132,7 +169,7 @@ export default async function ShelfPage({
       {filterOffered ? <TypeFilter path="/" filter={filter} q={query} /> : null}
 
       {hasRails ? (
-        <PosterRails sections={shown} availability={availability} arrPresence={arrPresence} />
+        <PosterRails sections={rails} availability={availability} arrPresence={arrPresence} />
       ) : null}
 
       {hasRails && retryable ? (
@@ -156,6 +193,17 @@ export default async function ShelfPage({
       ) : null}
     </main>
   );
+}
+
+/**
+ * The shelf's filter, as the media library spells it. The two vocabularies are
+ * deliberately separate: the filter is a page cut ("films"), the library speaks
+ * TMDB's `media_type` ("movie").
+ */
+function mediaTypeFor(filter: BrowseFilter): "movie" | "tv" | undefined {
+  if (filter === "films") return "movie";
+  if (filter === "series") return "tv";
+  return undefined;
 }
 
 function emptyLine(

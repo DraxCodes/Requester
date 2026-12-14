@@ -4,6 +4,15 @@ import { ScrollRail } from "@/components/ui/scroll-rail";
 import { PosterCard } from "./poster-card";
 
 /**
+ * A rail's shape: a browse section, a title rail, or the shelf's own "Just
+ * added" row. All three are a heading and one line of posters, which is why
+ * one component draws them.
+ */
+export type RailSection = Pick<BrowseSection, "label" | "titles" | "state"> & {
+  id: string;
+};
+
+/**
  * One discovery rail: a heading and a horizontal list of posters.
  *
  * A rail, not a wall, because the complaint was length: three walls of twelve
@@ -24,8 +33,7 @@ export function PosterRail({
   availability,
   arrPresence,
 }: {
-  /** A browse section or a title rail: both are a heading and one row. */
-  section: Pick<BrowseSection, "label" | "titles" | "state"> & { id: string };
+  section: RailSection;
   priority?: boolean;
   availability?: AvailabilityMap;
   arrPresence?: ArrPresenceMap;
