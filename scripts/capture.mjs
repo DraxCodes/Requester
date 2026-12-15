@@ -582,7 +582,8 @@ const stub = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   tmdbRequests.push(url.pathname);
 
-  if (url.pathname === "/3/search/multi") {
+    const searchKind = url.pathname.match(/^\/3\/search\/(multi|movie|tv)$/)?.[1] ?? null;
+  if (searchKind) {
     const query = (url.searchParams.get("query") ?? "").trim().toLowerCase();
     // One query is answered with a failure so the error panel is photographed
     // and asserted, not just designed.
@@ -620,9 +621,20 @@ const stub = createServer((request, response) => {
           }
         : query === "zzzzz"
           ? { page: 1, total_pages: 0, total_results: 0, results: [] }
-          : SEARCH_STUB;
+                    : SEARCH_STUB;
+    // The catalogue fallback asks each typed catalogue by name when the mixed
+    // search finds nothing; only the kind's own half of the fixture answers, so
+    // a zero-result page is honest on all three paths.
+    const kindBody =
+      searchKind === "multi"
+        ? body
+        : {
+            ...body,
+            total_results: (body.results ?? []).filter((item) => item.media_type === searchKind).length,
+            results: (body.results ?? []).filter((item) => item.media_type === searchKind),
+          };
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify(body));
+    response.end(JSON.stringify(kindBody));
     return;
   }
 
@@ -992,7 +1004,8 @@ try {
       return {
         id: rail.getAttribute("data-rail"),
         label: rail.closest("section")?.querySelector("h2")?.textContent?.trim() ?? "",
-        posters: posters.length,
+                posters: posters.length,
+        cards: cards.length,
         decoded: posters.filter((image) => image.complete && image.naturalWidth > 0).length,
         eager: posters.filter((image) => image.getAttribute("loading") === "eager").length,
         lazy: posters.filter((image) => image.getAttribute("loading") === "lazy").length,
@@ -1125,22 +1138,24 @@ try {
   // after the title-page detour.
   await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
 
-  check(
-    "the home page shows the three rails, named",
-    wall.rails.map((rail) => rail.id).join("|") === "popular|cinemas|airing" &&
+    check(
+    "the home page leads with Just added, then the three named rails",
+    wall.rails.map((rail) => rail.id).join("|") === "recent|popular|cinemas|airing" &&
       wall.rails.map((rail) => rail.label).join("|") ===
-        "Popular this week|Films in cinemas soon|Airing this week",
+        "Just added|Popular this week|Films in cinemas soon|Airing this week",
     wall.rails.map((rail) => `${rail.id}:${rail.label}`).join(" / "),
   );
   check(
     "every rail renders its titles",
-    wall.rails.length === 3 &&
-      wall.rails.map((rail) => rail.posters).join("/") === "19/12/12",
-    wall.rails.map((rail) => `${rail.posters}`).join(" / "),
+    wall.rails.length === 4 &&
+      wall.rails.map((rail) => rail.cards).join("/") === "3/19/12/12" &&
+      wall.rails.map((rail) => rail.posters).join("/") === "2/19/12/12",
+    wall.rails.map((rail) => `${rail.posters} posters of ${rail.cards}`).join(" / "),
   );
   check(
-    "every poster sits in a 2:3 box",
-    wall.ratios.length === wall.posters && wall.ratios.every((ratio) => Math.abs(ratio - 2 / 3) < 0.01),
+    "every poster box is 2:3, the uncached show's placeholder included",
+    wall.ratios.length === wall.rails.reduce((total, rail) => total + rail.cards, 0) &&
+      wall.ratios.every((ratio) => Math.abs(ratio - 2 / 3) < 0.01),
     `${wall.ratios.length} boxes`,
   );
   check(
@@ -1158,9 +1173,11 @@ try {
     (wall.rails[0]?.fullyVisible ?? 0) >= 2 && (wall.rails[0]?.partlyVisible ?? 0) >= 3,
     `${wall.rails[0]?.fullyVisible} whole, ${wall.rails[0]?.partlyVisible} in view`,
   );
-  check(
-    "posters below the first rail load lazily",
-    wall.eager === 4 && wall.lazy >= wall.posters - 4,
+    check(
+    "only the first rail's first four posters load eagerly",
+    wall.eager === Math.min(4, wall.rails[0]?.posters ?? 0) &&
+      wall.rails.slice(1).every((rail) => rail.eager === 0) &&
+      wall.lazy === wall.posters - wall.eager,
     `${wall.eager} eager / ${wall.lazy} lazy`,
   );
   check("posters load through the app's proxy", wall.rails[0]?.decoded >= 2, `${wall.sources.join(", ")}`);
@@ -1203,7 +1220,7 @@ try {
   const captions375 = await captionRows();
   check(
     "poster captions share one baseline in each rail at 375",
-    Boolean(captions375) && captions375.rails === 3 && captions375.cards >= 36 && captions375.worst <= 0.5,
+    Boolean(captions375) && captions375.rails === 4 && captions375.cards >= 36 && captions375.worst <= 0.5,
     captions375 ? `${captions375.rails} rails, ${captions375.cards} cards, worst ${captions375.worst}px` : "no cards",
   );
 
@@ -1212,7 +1229,7 @@ try {
   const captions900 = await captionRows();
   check(
     "poster captions share one baseline in each rail at 900",
-    Boolean(captions900) && captions900.rails === 3 && captions900.worst <= 0.5,
+    Boolean(captions900) && captions900.rails === 4 && captions900.worst <= 0.5,
     captions900 ? `${captions900.rails} rails, ${captions900.cards} cards, worst ${captions900.worst}px` : "no cards",
   );
   await page.setViewportSize({ width: 375, height: 812 });
@@ -1698,7 +1715,8 @@ try {
   const homeSeries = await railState("/?type=series");
   check(
     "home honours the filter on its own URL",
-    homeSeries.rails.map((rail) => rail.label).join("|") === "Popular series this week|Airing this week" &&
+        homeSeries.rails.map((rail) => rail.label).join("|") ===
+      "Just added|Popular series this week|Airing this week" &&
       homeSeries.chips.find((chip) => chip.current === "true")?.href === "/?type=series",
     homeSeries.rails.map((rail) => rail.label).join(" / "),
   );
@@ -2234,7 +2252,7 @@ try {
     const current = nav?.querySelector('[aria-current="page"]');
     return {
       h1: document.querySelector("main h1")?.textContent?.trim() ?? "",
-      stats: { week: stat("week"), ready: stat("ready"), failed: stat("failed") },
+            stats: { week: stat("week"), pending: stat("pending"), ready: stat("ready"), failed: stat("failed") },
       chartEmpty: Boolean(document.querySelector("[data-chart-empty]")),
       chartText: document.querySelector("[data-chart-empty]")?.textContent ?? "",
       ruleText: document.querySelector("[data-status-rule]")?.textContent ?? "",
@@ -2246,14 +2264,15 @@ try {
       connected: document.body.innerText.includes("Connected"),
     };
   });
-  check(
-    "the overview leads with three zero numbers when nothing has been asked",
+    check(
+    "the overview leads with four zero numbers when nothing has been asked",
     emptyOverview.h1 === "Administration" &&
       emptyOverview.stats.week === "0" &&
+      emptyOverview.stats.pending === "0" &&
       emptyOverview.stats.ready === "0" &&
       emptyOverview.stats.failed === "0" &&
       emptyOverview.attention === 0,
-    `${emptyOverview.h1}: week ${emptyOverview.stats.week}, ready ${emptyOverview.stats.ready}, failed ${emptyOverview.stats.failed}`,
+    `${emptyOverview.h1}: week ${emptyOverview.stats.week}, pending ${emptyOverview.stats.pending}, ready ${emptyOverview.stats.ready}, failed ${emptyOverview.stats.failed}`,
   );
   check(
     "the empty overview draws its designed empty chart, not an axis of nothing",
@@ -2844,7 +2863,7 @@ try {
     return {
       heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
       forms,
-      empty: document.body.innerText.includes("Find a film or a series you want"),
+      empty: document.body.innerText.includes("Find a film or a series, and ask for it from its page"),
     };
   });
   check(
@@ -2920,7 +2939,7 @@ try {
   const paired = await page.evaluate(() => ({
     text: document.body.innerText,
     forms: document.querySelectorAll("main form").length,
-    empty: document.body.innerText.includes("Find a film or a series you want"),
+    empty: document.body.innerText.includes("Find a film or a series, and ask for it from its page"),
   }));
   check(
     "the chosen pair is saved, shown once, and the form is gone",
@@ -3301,12 +3320,18 @@ try {
     rows: [
       { id: "r-series", mediaType: "tv", tmdbId: 84773, arrId: 3001, status: "requested", createdAt: new Date(Date.now() - 60_000) },
       { id: "r-requested", mediaType: "movie", tmdbId: 568124, arrId: 7001, status: "requested", createdAt: new Date(Date.now() - 5 * 60_000) },
-      { id: "r-downloading", mediaType: "movie", tmdbId: 438631, arrId: 7002, status: "requested", createdAt: new Date(Date.now() - 2 * hours) },
+            { id: "r-downloading", mediaType: "movie", tmdbId: 438631, arrId: 7002, status: "requested", createdAt: new Date(Date.now() - 2 * hours) },
+      // The ask over the household's limit: held for an admin, no arr id.
+      { id: "r-pending", mediaType: "movie", tmdbId: 587807, arrId: null, status: "pending", estimatedBytes: Math.round(12.3 * 1024 ** 3), qualityProfileId: 7, createdAt: new Date(Date.now() - 4 * hours) },
       { id: "r-ready", mediaType: "movie", tmdbId: 527774, arrId: 7003, status: "requested", createdAt: new Date(Date.now() - 26 * hours) },
       { id: "r-failed", mediaType: "movie", tmdbId: 791373, arrId: null, status: "failed", lastError: "unreachable", checkedAt: new Date(), createdAt: new Date(Date.now() - 96 * hours) },
     ],
   });
-  check("a row per request state, plus a series, was seeded", seededRequests.rows === 5, `${seededRequests.rows} rows`);
+    check(
+    "a row per request state, a waiting ask, and a series, was seeded",
+    seededRequests.rows === 6,
+    `${seededRequests.rows} rows`,
+  );
 
   radarrStub.configure({
     movies: {
@@ -3332,7 +3357,8 @@ try {
 
   const states = [
     { key: "requested", mediaType: "movie", tmdbId: 568124, expect: "On its way" },
-    { key: "downloading", mediaType: "movie", tmdbId: 438631, expect: "Downloading" },
+        { key: "downloading", mediaType: "movie", tmdbId: 438631, expect: "Downloading" },
+    { key: "pending", mediaType: "movie", tmdbId: 587807, expect: "Waiting for approval" },
     { key: "ready", mediaType: "movie", tmdbId: 527774, expect: "Ready to watch" },
     { key: "try-again", mediaType: "movie", tmdbId: 791373, expect: "Try again" },
     { key: "series-ready", mediaType: "tv", tmdbId: 84773, expect: "Ready to watch" },
@@ -3360,6 +3386,16 @@ try {
           chip.text.includes("Couldn’t reach Radarr") &&
           chip.sentences.filter((sentence) => sentence.includes("Radarr")).length === 1,
         chip?.text.replace(/\n/g, " / "),
+      );
+    }
+        if (state.key === "pending") {
+      check(
+        "a waiting chip says an admin has to say yes, and is not a control",
+        chip !== null &&
+          chip.tag === "p" &&
+          chip.role === "status" &&
+          chip.text.includes("An admin has to say yes."),
+        `${chip?.tag}:${chip?.label} — ${chip?.text.replace(/\n/g, " / ")}`,
       );
     }
     if (state.key === "downloading") {
@@ -3393,7 +3429,7 @@ try {
     const chart = document.querySelector("[data-chart]");
     const rule = document.querySelector("[data-status-rule]");
     return {
-      stats: { week: stat("week"), ready: stat("ready"), failed: stat("failed") },
+            stats: { week: stat("week"), pending: stat("pending"), ready: stat("ready"), failed: stat("failed") },
       weeks: chart?.getAttribute("data-weeks") ?? null,
       total: chart?.getAttribute("data-total") ?? null,
       bars: document.querySelectorAll("[data-week]").length,
@@ -3407,30 +3443,32 @@ try {
       connected: document.body.innerText.includes("Connected"),
     };
   });
-  check(
-    "the overview counts the week, ready and failed rows it can prove",
-    populatedOverview.stats.week === "5" &&
+    check(
+    "the overview counts the week, the waiting ask, ready and failed rows it can prove",
+    populatedOverview.stats.week === "6" &&
+      populatedOverview.stats.pending === "1" &&
       populatedOverview.stats.ready === "2" &&
       populatedOverview.stats.failed === "1" &&
       populatedOverview.attention === 1 &&
       populatedOverview.recent === 5,
-    `week ${populatedOverview.stats.week}, ready ${populatedOverview.stats.ready}, failed ${populatedOverview.stats.failed}, attention ${populatedOverview.attention}, recent ${populatedOverview.recent}`,
+    `week ${populatedOverview.stats.week}, pending ${populatedOverview.stats.pending}, ready ${populatedOverview.stats.ready}, failed ${populatedOverview.stats.failed}, attention ${populatedOverview.attention}, recent ${populatedOverview.recent}`,
   );
-  check(
-    "the chart draws eight weeks and names its five rows",
+    check(
+    "the chart draws eight weeks and names its six rows",
     populatedOverview.weeks === "8" &&
-      populatedOverview.total === "5" &&
+      populatedOverview.total === "6" &&
       populatedOverview.bars === 8 &&
-      populatedOverview.caption.includes("5 requests over 8 weeks") &&
-      populatedOverview.caption.includes("4 films") &&
+      populatedOverview.caption.includes("6 requests over 8 weeks") &&
+      populatedOverview.caption.includes("5 films") &&
       populatedOverview.caption.includes("1 series"),
     `${populatedOverview.weeks} weeks, ${populatedOverview.total} total: ${populatedOverview.caption}`,
   );
-  check(
-    "the status rule is the legend for the same four counts",
-    populatedOverview.ruleTotal === "5" &&
+    check(
+    "the status rule is the legend for the same counts, the waiting one included",
+    populatedOverview.ruleTotal === "6" &&
       populatedOverview.legend.includes("On its way") &&
       populatedOverview.legend.includes("Downloading") &&
+      populatedOverview.legend.includes("Waiting on you") &&
       populatedOverview.legend.includes("Ready") &&
       populatedOverview.legend.includes("Failed"),
     populatedOverview.legend,
@@ -3468,39 +3506,74 @@ try {
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
-  const list = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll("main ul[role='list'] > li")].map((row) => ({
+    const list = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll("main [data-request-list] > li")].map((row) => ({
       title: row.querySelector("a")?.textContent?.trim() ?? "",
       meta: row.querySelector("p")?.textContent?.trim() ?? "",
       word: row.querySelector("[data-request-control] button, [data-request-control] [role='status']")?.innerText?.trim() ?? "",
-      button: Boolean(row.querySelector("[data-request-control] button")),
+      buttons: [...row.querySelectorAll("[data-request-control] button")].map((button) => button.textContent?.trim() ?? ""),
       poster: Boolean(row.querySelector("img")),
       posterWidth: row.querySelector("img")?.getBoundingClientRect().width ?? 0,
       top: row.getBoundingClientRect().top,
     }));
+    const block = document.querySelector("[data-approval-queue]");
+    const queueRow = block?.querySelector("ul[role='list'] > li") ?? null;
+    const listBox = document.querySelector("main [data-request-list]");
     const text = document.body.innerText;
-    const listBox = document.querySelector("main ul[role='list']");
     return {
       rows,
       pair: text.includes("Saving to") ? text.split("Saving to")[1]?.split("\n")[0]?.trim() ?? "" : "",
       sentence: text.split("Couldn’t reach Radarr").length - 1,
       columns: getComputedStyle(listBox).gridTemplateColumns,
       display: getComputedStyle(listBox).display,
+      queue: block
+        ? {
+            heading: block.querySelector("h2")?.textContent?.trim() ?? "",
+            rows: block.querySelectorAll("ul[role='list'] > li").length,
+            title: queueRow?.querySelector("a")?.textContent?.trim() ?? "",
+            href: queueRow?.querySelector("a")?.getAttribute("href") ?? "",
+            meta: queueRow?.querySelectorAll("p")[0]?.textContent?.trim() ?? "",
+            estimate: queueRow?.querySelector("[data-estimate]")?.textContent?.trim() ?? "",
+            buttons: [...(queueRow?.querySelectorAll("[data-approval-actions] button") ?? [])].map((button) => button.textContent?.trim() ?? ""),
+            aboveList: Boolean(block.compareDocumentPosition(listBox) & Node.DOCUMENT_POSITION_FOLLOWING),
+          }
+        : null,
     };
   });
-  check(
+    check(
     "the list shows every request with its word, newest first",
-    list.rows.length === 5 &&
+    list.rows.length === 6 &&
       list.rows[0]?.title === "The Lord of the Rings: The Rings of Power" &&
       list.rows.map((row) => row.word).join("|") ===
-        "Ready to watch|On its way|Downloading|Ready to watch|Try again",
+        "Ready to watch|On its way|Downloading|Waiting for approval|Ready to watch|Try again",
     list.rows.map((row) => `${row.title}:${row.word}`).join(" / "),
   );
   check(
-    "each row leads with its title, and only the failed one offers a retry",
+    "each row leads with its title, only the failed one offers a retry, only a moving row offers Cancel",
     list.rows.every((row) => row.title.length > 0) &&
-      list.rows.filter((row) => row.button).length === 1,
-    `${list.rows.filter((row) => row.button).length} buttons`,
+      list.rows.filter((row) => row.buttons.includes("Try again")).length === 1 &&
+      list.rows.filter((row) => row.buttons.includes("Cancel request")).length === 2,
+    list.rows.map((row) => `${row.title}:${row.buttons.join("+") || "—"}`).join(" / "),
+  );
+  check(
+    "the admin's queue names the waiting ask with its size and today's free space",
+    list.queue !== null &&
+      list.queue.heading === "Waiting for you" &&
+      list.queue.rows === 1 &&
+      list.queue.title === "Tom & Jerry" &&
+      list.queue.href === "/browse/movie/587807" &&
+      list.queue.meta === "Film · 2021 · asked by Alexandra · 4 hours ago" &&
+      list.queue.estimate === "≈ 12.3 GB · 500 GB free on /storage/Movies",
+    list.queue
+      ? `${list.queue.heading}: ${list.queue.title} — ${list.queue.meta} — ${list.queue.estimate}`
+      : "no queue block",
+  );
+  check(
+    "the queue sits above the cuts and offers Approve and Decline",
+    list.queue !== null &&
+      list.queue.aboveList === true &&
+      list.queue.buttons.join("|") === "Approve|Decline",
+    list.queue ? `${list.queue.buttons.join(" / ")}, above the list ${list.queue.aboveList}` : "no queue block",
   );
   check(
     "the pair is visible once, and the failure is told in one shared sentence",
@@ -3517,7 +3590,20 @@ try {
     `display ${list.display}, columns ${list.columns}, widest poster ${Math.max(...list.rows.map((row) => row.posterWidth))}px`,
   );
 
+    await shotBlock(page, "[data-approval-queue]", "requests-queue-375-dark.png");
+
   const requestShots = await captureMatrix(page, "requests", "on the request list", "/requests");
+
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.waitForTimeout(150);
+  await shotBlock(page, "[data-approval-queue]", "requests-queue-900-light.png");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "dark";
+  });
 
   // The list's tab order, recorded before the failed row is repaired: the retry
   // button is one of the stops this pass is supposed to prove a ring on.
@@ -3529,18 +3615,18 @@ try {
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
-  await page.click("main ul[role='list'] li:last-child [data-request-control] button");
+    await page.click("main [data-request-list] > li:last-child [data-request-control] button");
   const retried = await page
     .waitForFunction(
       () =>
-        document.querySelector("main ul[role='list'] li:last-child [data-request-control] [role='status']")
+        document.querySelector("main [data-request-list] > li:last-child [data-request-control] [role='status']")
           ?.innerText?.trim() === "On its way",
       { timeout: 20_000 },
     )
     .then(() => true)
     .catch(() => false);
   const retryText = await page.evaluate(
-    () => document.querySelector("main ul[role='list'] li:last-child")?.innerText?.trim() ?? "",
+    () => document.querySelector("main [data-request-list] > li:last-child")?.innerText?.trim() ?? "",
   );
   check(
     "a failed row repairs in place from the list",
@@ -3804,9 +3890,9 @@ try {
     `${seasonOne.rows.length} rows, first “${seasonOne.rows[0]?.name}” ${seasonOne.rows[0]?.meta}`,
   );
   check(
-    "the season page carries the season synopsis and no request chip",
+    "the season page carries the season synopsis and its own season-scoped ask",
     (seasonOne.overview ?? "").startsWith("A carpenter in Roman-occupied Galilee") &&
-      seasonOne.chip === 0,
+      seasonOne.chip === 1,
     `overview ${seasonOne.overview ? "present" : "missing"}, chip ${seasonOne.chip}`,
   );
   check(
@@ -4612,7 +4698,7 @@ try {
       "## Screenshots",
       "",
       ...emptyShots.map((name) => `- \`${name}\` (empty state)`),
-      ...wallShots.map((name) => `- \`${name}\` (home, three rails)`),
+      ...wallShots.map((name) => `- \`${name}\` (home, Just added then three rails)`),
       ...browseShots.map((name) => `- \`${name}\` (browse, three rails)`),
       ...genreShots.map((name) => `- \`${name}\` (a genre page, both kinds)`),
       ...genreUpcomingShots.map((name) => `- \`${name}\` (a genre page, coming soon)`),
@@ -4664,7 +4750,7 @@ try {
       ...vaultShots.map((name) => `- \`${name}\` (the media vault: counts, genres, on air, popular, Plex-only series, recently added)`),
       ...invitationShots.map((name) => `- \`${name}\` (invitations, empty)`),
       ...setupShots.map((name) => `- \`${name}\` (first run)`),
-      "- `settings-overview-populated-375-dark.png`, `settings-overview-populated-900-light.png` (the overview with five requests: three numbers, the status rule, eight weeks, the attention row)",
+      "- `settings-overview-populated-375-dark.png`, `settings-overview-populated-900-light.png` (the overview with six requests: four numbers, the status rule, eight weeks, the attention row)",
       "- `settings-test-375-dark.png` (a plain-language connection result)",
       "- `settings-saved-375-dark.png`, `settings-saved-900-light.png` (a saved key, masked)",
       "- `settings-stamp-failed-375-dark.png` (a stored-row test that failed: the stamp takes the danger tone)",
@@ -4683,6 +4769,7 @@ try {
       ...requestsSetupShots.map((name) => `- \`${name}\` (the admin's one setup step)`),
       ...unsetShots.map((name) => `- \`${name}\` (a title page before the pair is chosen)`),
       ...requestsEmptyShots.map((name) => `- \`${name}\` (nothing asked for yet)`),
+            "- `requests-queue-375-dark.png`, `requests-queue-900-light.png` (the admin's approval queue, close up)",
       "- `requests-retry-375-dark.png` (a failed row repaired from the list)",
       "- `account-menu-375-dark.png`, `account-menu-900-light.png` (the account menu open)",
       "",

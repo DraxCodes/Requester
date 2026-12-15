@@ -789,9 +789,9 @@ export function seedRequests({ dbPath = DB_PATH, rows, requestedBy = null } = {}
   sqlite.pragma("busy_timeout = 5000");
 
   const insert = sqlite.prepare(
-    `insert into "request"
-       (id, media_type, tmdb_id, arr_id, status, status_checked_at, status_stale, last_error, requested_by, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into "request"
+       (id, media_type, tmdb_id, arr_id, status, status_checked_at, status_stale, last_error, requested_by, created_at, updated_at, estimated_bytes, quality_profile_id)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      on conflict (media_type, tmdb_id) do update set
        arr_id = excluded.arr_id,
        status = excluded.status,
@@ -800,7 +800,9 @@ export function seedRequests({ dbPath = DB_PATH, rows, requestedBy = null } = {}
        last_error = excluded.last_error,
        requested_by = excluded.requested_by,
        created_at = excluded.created_at,
-       updated_at = excluded.updated_at`,
+       updated_at = excluded.updated_at,
+       estimated_bytes = excluded.estimated_bytes,
+       quality_profile_id = excluded.quality_profile_id`,
   );
 
   const seconds = (date) => (date ? Math.floor(date.getTime() / 1000) : null);
@@ -818,8 +820,10 @@ export function seedRequests({ dbPath = DB_PATH, rows, requestedBy = null } = {}
         row.stale ? 1 : 0,
         row.lastError ?? null,
         row.requestedBy ?? requestedBy,
+                seconds(createdAt),
         seconds(createdAt),
-        seconds(createdAt),
+        row.estimatedBytes ?? null,
+        row.qualityProfileId ?? null,
       );
     }
   })();

@@ -306,7 +306,7 @@ export default async function RequestsPage({
             </Link>
           </div>
         ) : (
-          <ul role="list" className="mt-2 divide-y divide-border">
+          <ul role="list" data-request-list="" className="mt-2 divide-y divide-border">
             {visible.map((item) => (
               <RequestRow key={item.id} item={item} isAdmin={isAdmin} />
             ))}

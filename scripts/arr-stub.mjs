@@ -21,11 +21,11 @@ const RADARR_PROFILES = [
   { id: 4, name: "Ultra-HD" },
 ];
 const RADARR_FOLDERS = [
-  { path: "/storage/Movies", freeSpace: 500 * 1024 ** 3 },
-  { path: "/storage/Movies4K", freeSpace: 120 * 1024 ** 3 },
+  { path: "/storage/Movies", freeSpace: 500 * 1024 ** 3, totalSpace: 1024 * 1024 ** 3 },
+  { path: "/storage/Movies4K", freeSpace: 120 * 1024 ** 3, totalSpace: 500 * 1024 ** 3 },
 ];
 const SONARR_PROFILES = [{ id: 4, name: "HD-1080p" }];
-const SONARR_FOLDERS = [{ path: "/storage/TvShows", freeSpace: 800 * 1024 ** 3 }];
+const SONARR_FOLDERS = [{ path: "/storage/TvShows", freeSpace: 800 * 1024 ** 3, totalSpace: 2048 * 1024 ** 3 }];
 
 const DAY_MS = 86_400_000;
 
@@ -179,8 +179,22 @@ export async function startArrStub({
       json(response, 200, profiles);
       return;
     }
-    if (request.method === "GET" && path === "/api/v3/rootfolder") {
+        if (request.method === "GET" && path === "/api/v3/rootfolder") {
       json(response, 200, folders);
+      return;
+    }
+    // The capacity probe and the queue's decision line read this: the folders
+    // arr reports, with the shape `/diskspace` really uses.
+    if (request.method === "GET" && path === "/api/v3/diskspace") {
+      json(
+        response,
+        200,
+        folders.map((folder) => ({
+          path: folder.path,
+          freeSpace: folder.freeSpace,
+          totalSpace: folder.totalSpace ?? folder.freeSpace * 2,
+        })),
+      );
       return;
     }
     // Sonarr v4 dropped language profiles; a 404 is "this instance has none".

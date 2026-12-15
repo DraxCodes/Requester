@@ -49,10 +49,11 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 - The wall shows at least 12 posters, every box is 2:3 within 0.01, and CLS stays under
   0.01 while the images load. (Historically; the surface is now three rails — see the rail
   claims below.)
-- The shelf and browse each show three named rails with exactly `19 / 12 / 12` titles, and
-  the Films and Series cuts show `15 / 12` and `12 / 12` with every card's link matching the
-  cut (`/browse/movie/…` or `/browse/tv/…`). The filter is proven on the data, not the
-  heading.
+- The shelf shows four rails — `Just added` (the Plex library's own `addedAt`, newest first:
+  three cards, two posters and one uncached placeholder) then the three TMDB rails — and
+  browse shows the three named rails with exactly `19 / 12 / 12` titles. The Films and Series
+  cuts show `15 / 12` and `12 / 12` with every card's link matching the cut (`/browse/movie/…`
+  or `/browse/tv/…`). The filter is proven on the data, not the heading.
 - Every rail is wider than its scrollport while the page itself does not overflow, and the
   third card is partly visible, so the row reads as a rail rather than a crop.
 - A rail is focusable as a region, and ArrowRight scrolls it without entering all 43 cards.
@@ -82,9 +83,15 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   plaintext appears nowhere in the page.
 - `/settings/integrations` states the encryption promise exactly once, and all three cards name
   the empty key state the same way ("Current key not set").
-- The overview is photographed empty (three zero numbers, the designed empty chart, no attention
-  row) and populated (eight weeks, the caption's counts, the status rule, the failed row). Neither
-  state contains the word "Connected": the health strip is a past-tense verdict from a stamp.
+- The overview is photographed empty (four zero numbers, the designed empty chart, no attention
+  row) and populated (eight weeks, the caption's counts, the status rule with `Waiting on you`, the
+  failed row). Neither state contains the word "Connected": the health strip is a past-tense
+  verdict from a stamp.
+- `/requests` as the admin shows the seeded waiting ask (`Tom & Jerry`, `asked by Alexandra · 4
+  hours ago`, `≈ 12.3 GB · 500 GB free on /storage/Movies`) in the `Waiting for you` queue above
+  the cuts, with `Approve` and `Decline`, while its list row wears `Waiting for approval` and its
+  title page's chip adds "An admin has to say yes." The overview's `Needs your decision` stat
+  counts the same row (`1`) and the status rule totals six.
 - A stored Radarr test that fails turns the overview's verdict to `Needs attention — Radarr's last
   check failed` in the danger tone, not a live status; restoring the address puts the stamp back.
 - Every keyboard stop on `/`, `/browse`, the overview, integrations, accounts page 2 and
@@ -108,6 +115,18 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 
 ## Traps inside the harness
 
+- **A `ul[role="list"]` on `/requests` is not the request list.** The filter chips, the sort
+  links and the approval queue each render their own `ul[role="list"]`, so a row selector of
+  `main ul[role="list"] > li` reads the chips as requests and a retry click lands on a sort.
+  The rows carry `data-request-list`; select that. The queue's row count is scoped inside
+  `[data-approval-queue]`.
+- **The TMDB stub answers search by kind, not only `/search/multi`.** The catalogue search
+  falls back to `/search/movie` and `/search/tv` when the mixed search finds nothing; a stub
+  that 404s those turns a zero-result assertion into the error panel. The stub filters
+  `SEARCH_STUB`'s `results` by `media_type` for the two typed paths.
+- **The arr stub answers `/api/v3/diskspace` so the queue can print free space.** Without it the
+  decision line honestly said `Free space unknown`; the stub maps its folders to
+  `{ path, freeSpace, totalSpace }` and `readDiskspace` matches the configured root folder.
 - The deliberate `/setup` 404 is filtered out of `consoleErrors`; without that filter the
   run fails on its own passing assertion.
 - The header's Sign-out button is also `type=submit` and sits first in the DOM, so a search
@@ -263,7 +282,9 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 
 `docs/evidence/`: `setup-{375,900}-{dark,light}.png` (the install screen),
 `setup-done-375-dark.png` (the one-time card), `empty-{375,900}-{dark,light}.png`,
-`shelf-{375,900}-{dark,light}.png` (home, three rails),
+`shelf-{375,900}-{dark,light}.png` (home, Just added then three rails),
+`title-pending-{375,900}-{dark,light}.png` (the asker's waiting chip),
+`requests-queue-{375-dark,900-light}.png` (the admin's approval queue close up),
 `shelf-films-375-dark.png`, `shelf-films-900-light.png` (home under the Films cut),
 `browse-{375,900}-{dark,light}.png` (all three rails),
 `browse-films-{375,900}-{dark,light}.png` and `browse-series-{375,900}-{dark,light}.png`
@@ -292,8 +313,8 @@ card), `title-season-single-375-dark.png` (a one-season series), `season-{375,90
 `search-{375,900}-{dark,light}.png` (results), `search-none-375-dark.png`
 (zero matches, catalogue search),
 `settings-{375,900}-{dark,light}.png` (the administration overview, empty),
-`settings-overview-populated-{375-dark,900-light}.png` (the overview with five requests:
-three numbers, the status rule, eight weeks, the attention row),
+`settings-overview-populated-{375-dark,900-light}.png` (the overview with six requests:
+four numbers, the status rule with the waiting ask, eight weeks, the attention row),
 `settings-integrations-{375,900}-{dark,light}.png` (the keys form),
 `settings-invitations-{375,900}-{dark,light}.png` (the empty invitation seam),
 `settings-test-375-dark.png` (the connection
