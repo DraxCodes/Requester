@@ -186,8 +186,14 @@ ask waits, approve-under-floor takes a second tap, declined rows are re-askable,
    media types. The switch still decides anything that cannot be sized — which is the honest half of
    D7 kept.
 
-5. **Evidence not produced.** `npm run capture` and the `perception` score were not run for this
-   slice: the queue is a new visual surface at 375/900 in both themes and the harness has no
-   assertion for it yet. `tests/request-page.test.ts` does render the real page and proves an admin
-   sees the block, a member does not, and the row wears its waiting word — behaviour, not pixels.
-   The capture assertion is the next thing to do before calling the surface delivered.
+5. **Evidence produced (2026-12-15).** `npm run capture` now seeds a waiting row (`r-pending`,
+   Tom & Jerry, 12.3 GB, four hours old) and asserts the admin's queue at 375: heading `Waiting
+   for you`, the title link, `asked by Alexandra · 4 hours ago`, `≈ 12.3 GB · 500 GB free on
+   /storage/Movies`, `Approve` and `Decline`, above the cuts; the list row and the title chip
+   wear `Waiting for approval` (the chip adds "An admin has to say yes."); the overview's
+   `Needs your decision` stat is 1 and the status rule totals six including `Waiting on you`.
+   `requests-queue-{375-dark,900-light}.png` is the block close up and the four `requests-*`
+   shots carry it; `title-pending-*` is the asker's chip. The harness change is `5a595dd`; the
+   regenerated evidence set ships in the `chore(evidence)` commit with this note.
+   `tests/request-page.test.ts` still proves a member does not see the block. The perception
+   gate is opt-in and was not run for this close-out.

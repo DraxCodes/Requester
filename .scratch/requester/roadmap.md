@@ -191,10 +191,12 @@ Floor at that HEAD: `tsc --noEmit` clean, **603/603** tests across 54 files, `ne
 and both containers rebuilt from it (images 18:19–18:20). Series are still not estimated:
 `readAskWarning` returns null for television on purpose.
 
-Still to do, in the order the rest of the phase assumes:
-
-1. **The queue's capture assertion** — the one piece of evidence the approval gate still lacks, and
-   the only thing left in this phase.
+**Phase 4 closed (2026-12-15).** The last item — the queue's capture assertion — is in `5a595dd`
+(`test(capture): seed a waiting ask and prove the queue`): the verify seed carries a pending row
+(`Tom & Jerry`, 12.3 GB, four hours old), the arr stub answers `/api/v3/diskspace` so the
+decision line prints the disk, and the run asserts the admin's `Waiting for you` queue, its list
+row, the asker's `Waiting for approval` chip and the overview's waiting count. The regenerated
+evidence set is committed with this note. Nothing in this phase is still to do.
 
 **As built (2026-12-09).** The approval gate and the auto-approve switches shipped in two commits:
 `943ac15` (the row's two new words and four columns, the policy module, the route's approve/decline
