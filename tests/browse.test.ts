@@ -914,6 +914,20 @@ describe("seasonal rows", () => {
     ]);
   });
 
+  it("lets a valid season own the page when a URL carries a genre too", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", seasonalFetch());
+
+    const sections = await getBrowseSections({ season: "christmas", genre: "sci-fi", now: christmas });
+
+    expect(sections.map((section) => section.id)).toEqual([
+      "season-films-popular",
+      "season-series-popular",
+      "season-films-top-rated",
+      "season-series-top-rated",
+    ]);
+  });
+
   it("builds a seasonal discover spec and rejects a malformed row", () => {
     const spec = rowSpecFor("season:christmas:movie:popular" as RowId);
     expect(spec.path).toBe("/discover/movie");

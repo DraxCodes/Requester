@@ -61,11 +61,14 @@ export default async function BrowsePage({
   const requesting = query.length > 0;
   const page = Number.parseInt(rawPage ?? "1", 10) || 1;
   const filter = parseBrowseFilter(type);
-  const genre = parseBrowseGenre(rawGenre);
-  const sort = parseGenreSort(rawSort);
   const season = parseBrowseSeason(rawSeason);
-  const definition = genreBySlug(genre);
   const seasonDef = seasonBySlug(season);
+  // A valid season owns the page when a URL carries both: the seasonal chip
+  // stays current, `filterHref` already spells season-only links, and the
+  // heading, subtitle and rails all read the same choice.
+  const genre = seasonDef ? null : parseBrowseGenre(rawGenre);
+  const sort = parseGenreSort(rawSort);
+  const definition = genreBySlug(genre);
   // One clock for the page and the seam: the chip group and the rails must
   // agree which collections are in season on this request.
   const now = new Date();

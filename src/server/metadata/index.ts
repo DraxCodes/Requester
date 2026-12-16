@@ -241,19 +241,6 @@ export async function getBrowseSections({
   force?: boolean;
 } = {}): Promise<BrowseSection[]> {
   const definition = genreBySlug(genre);
-  if (definition) {
-    // `genreRailSpecs` is the same answer the page's subtitle and missing-kind
-    // panel use, so the sentence and the rows cannot disagree about which kinds
-    // and cuts this genre draws.
-    const specs: SectionSpec[] = genreRailSpecs(definition, filter, sort).map(({ mediaType, cut }) => ({
-      id: `genre-${mediaType === "movie" ? "films" : "series"}-${cut}` as BrowseSection["id"],
-      rowId: genreRowId(mediaType, genreKindFor(definition, mediaType)!.id, cut),
-      label: genreRailLabel(definition, mediaType, cut),
-      optional: cut !== "popular" && cut !== "upcoming",
-    }));
-    return resolveSections(specs, force, { dropOptional: true });
-  }
-
   const seasonDef = seasonBySlug(season);
   if (seasonDef) {
     // Off-season is a closed window, not an error: no upstream call and no
@@ -265,6 +252,19 @@ export async function getBrowseSections({
       rowId: seasonRowId(seasonDef.slug, mediaType, cut),
       label: seasonRailLabel(seasonDef, mediaType, cut),
       optional: cut === "top-rated",
+    }));
+    return resolveSections(specs, force, { dropOptional: true });
+  }
+
+  if (definition) {
+    // `genreRailSpecs` is the same answer the page's subtitle and missing-kind
+    // panel use, so the sentence and the rows cannot disagree about which kinds
+    // and cuts this genre draws.
+    const specs: SectionSpec[] = genreRailSpecs(definition, filter, sort).map(({ mediaType, cut }) => ({
+      id: `genre-${mediaType === "movie" ? "films" : "series"}-${cut}` as BrowseSection["id"],
+      rowId: genreRowId(mediaType, genreKindFor(definition, mediaType)!.id, cut),
+      label: genreRailLabel(definition, mediaType, cut),
+      optional: cut !== "popular" && cut !== "upcoming",
     }));
     return resolveSections(specs, force, { dropOptional: true });
   }
