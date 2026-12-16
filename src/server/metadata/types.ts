@@ -5,6 +5,7 @@
  * reuses titles, and a movie and a series can share an id.
  */
 import type { GenreRowId } from "@/lib/genres";
+import type { SeasonRowId } from "@/lib/seasons";
 
 export type MediaType = "movie" | "tv";
 
@@ -187,7 +188,7 @@ export type SimilarRowId = `similar:${MediaType}:${number}`;
  */
 export type PersonRowId = `person:${number}:${"cast" | "crew"}`;
 
-export type RowId = FixedRowId | GenreRowId | SimilarRowId | PersonRowId;
+export type RowId = FixedRowId | GenreRowId | SeasonRowId | SimilarRowId | PersonRowId;
 
 /**
  * A rail on the page, not a cache row.
@@ -196,8 +197,29 @@ export type RowId = FixedRowId | GenreRowId | SimilarRowId | PersonRowId;
  * filter: `trending-week` for all, `trending-movie-week` for films. Keying a
  * section by its cache row would remount and relabel the rail when the filter
  * changes, which is exactly what should feel like the same rail narrowing.
+ *
+ * Genre rails are keyed by kind and cut (`genre-films-popular`), so siblings
+ * stay distinct React keys and `data-rail-section` names the rail's role.
  */
-export type SectionId = "popular" | "cinemas" | "airing" | "genre-films" | "genre-series";
+export type SectionId =
+  | "popular"
+  | "cinemas"
+  | "airing"
+  | "genre-films"
+  | "genre-series"
+  | "genre-films-popular"
+  | "genre-films-top-rated"
+  | "genre-films-hidden-gems"
+  | "genre-films-upcoming"
+  | "genre-series-popular"
+  | "genre-series-top-rated"
+  | "genre-series-hidden-gems"
+  | "genre-series-upcoming"
+  | "season-preview"
+  | "season-films-popular"
+  | "season-films-top-rated"
+  | "season-series-popular"
+  | "season-series-top-rated";
 
 export type BrowseSection = {
   id: SectionId;

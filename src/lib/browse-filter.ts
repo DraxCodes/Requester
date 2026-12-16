@@ -11,6 +11,7 @@
  */
 
 import { genreBySlug, type GenreSort } from "./genres";
+import { seasonBySlug } from "./seasons";
 
 export type BrowseFilter = "all" | "films" | "series";
 
@@ -59,6 +60,17 @@ export function parseGenreSort(raw: string | undefined | null): GenreSort {
 }
 
 /**
+ * The seasonal collection slug, as the URL spells it.
+ *
+ * The same rule as an unknown genre: an absent or unknown slug is no season,
+ * never a 404 or a guess.
+ */
+export function parseBrowseSeason(raw: string | undefined | null): string | null {
+  const value = (raw ?? "").trim();
+  return seasonBySlug(value) ? value : null;
+}
+
+/**
  * The link that selects a filter.
  *
  * `all` is the canonical page and carries no parameter, so `/browse` is the one
@@ -75,17 +87,20 @@ export function filterHref({
   q,
   genre,
   sort,
+  season,
 }: {
   path: string;
   filter: BrowseFilter;
   q?: string;
   genre?: string | null;
   sort?: GenreSort;
+  season?: string | null;
 }): string {
   const params = new URLSearchParams();
   if (filter !== "all") params.set("type", filter);
-  if (genre) params.set("genre", genre);
-  if (genre && sort === "upcoming") params.set("sort", "upcoming");
+  if (season) params.set("season", season);
+  else if (genre) params.set("genre", genre);
+  if (genre && !season && sort === "upcoming") params.set("sort", "upcoming");
   const query = (q ?? "").trim();
   if (query) params.set("q", query);
   const search = params.toString();
@@ -95,6 +110,11 @@ export function filterHref({
 /** A title chip's destination: the genre page, both kinds, popular. */
 export function genreHref(slug: string): string {
   return filterHref({ path: "/browse", filter: "all", genre: slug });
+}
+
+/** A seasonal chip's destination: that season's collection, both kinds. */
+export function seasonHref(slug: string): string {
+  return filterHref({ path: "/browse", filter: "all", season: slug });
 }
 
 /**

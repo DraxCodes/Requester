@@ -20,14 +20,17 @@ evidence, and the seam names it as `verify.capture`. Shared constants live in
    the banner format breaks the run, not the app.
 6. **Drives the first run** in headless Chromium and asserts, then writes the evidence.
 7. **Seeds the rails** into the same disposable database after the empty-state shots, using
-   `seedRows()` from `scripts/seed.mjs`. It writes **nine** rows — the three on `/browse` plus
-   `trending-movie-week` and `trending-tv-week`, the kind-filtered editions, plus the four
-   `genre:` rows the genre evidence photographs — and returns the row count, which the run
-   asserts is 9 so a drifted row id cannot pass as a short page. The
+   `seedRows()` from `scripts/seed.mjs`. It writes **seventeen** rows — the three on `/browse` plus
+   `trending-movie-week` and `trending-tv-week`, the kind-filtered editions, plus the eight
+   `genre:` rows (popular, upcoming, top rated and hidden gems for each kind) and the four
+   `season:christmas:*` rows the genre and seasonal evidence photographs — and returns the row
+   count, which the run asserts is 17 so a drifted row id cannot pass as a short page. The
    fixtures are real TMDB poster paths, so the images still come through the app's proxy over
    the network; only the list and titles are fixed. No TMDB API key is needed for a capture.
    Later, saving the fake key clears every row snapshot, so the run re-seeds straight after it;
-   `clearRow()` drops one row to produce the partial-rail state.
+   `clearRow()` drops one row to produce the partial-rail state. The seasonal assertions branch
+   on whether the run's UTC date falls inside the Christmas window: in season they assert the
+   four seasonal rails and the preview, off season the closed-window panel.
 
 ## The assertions are the point
 
@@ -51,8 +54,10 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   claims below.)
 - The shelf shows four rails — `Just added` (the Plex library's own `addedAt`, newest first:
   three cards, two posters and one uncached placeholder) then the three TMDB rails — and
-  browse shows the three named rails with exactly `19 / 12 / 12` titles. The Films and Series
-  cuts show `15 / 12` and `12 / 12` with every card's link matching the cut (`/browse/movie/…`
+  browse shows the three named rails with exactly `19 / 12 / 12` titles, plus a fourth
+  in-season `Christmas picks` rail (6 titles) when Christmas is open on the run's date. The Films and Series
+  cuts show `15 / 12` and `12 / 12` (plus the `Christmas films` / `Christmas series` preview
+  when open) with every card's link matching the cut (`/browse/movie/…`
   or `/browse/tv/…`). The filter is proven on the data, not the heading.
 - Every rail is wider than its scrollport while the page itself does not overflow, and the
   third card is partly visible, so the row reads as a rail rather than a crop.
@@ -65,10 +70,17 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
   worked; exactly one page-level retry is offered.
 - `?type=banana` renders All with a 200; a search on `/browse` owns the page and hides both
   rails and chips.
-- A genre page draws two rails named in TMDB's own vocabulary (`Popular sci-fi films`,
-  `Popular sci-fi & fantasy series`), the sort switch renames them for **Upcoming**, an
-  unknown genre falls back to the default three, and a film-only genre under Series shows the
-  films-only panel instead of an empty rail.
+- A genre page draws the universal cuts as sibling rails — both kinds get
+  `Popular`, `Top rated` and `Hidden gem` rails (`Popular sci-fi films`,
+  `Popular sci-fi & fantasy series`, …), one kind gets `Coming soon` too — with no sort
+  chip row and no title repeated across sibling rails. The `?sort=upcoming` deep link
+  keeps its narrow two-rail meaning, an unknown genre falls back to the default three,
+  and a film-only genre under Series shows the films-only panel instead of an empty rail.
+- A seasonal collection (`?season=christmas`) draws `Popular` and `Top rated` rails per
+  kind while its UTC window is open, marks its chip current and hides the genre menu; a
+  closed window draws no rails, calls TMDB nothing and offers `Browse everything`. The
+  default browse page shows one in-season preview rail (`Christmas picks` in December)
+  and the seasonal chip group lists only active collections.
 - Poster captions share one baseline inside every rail at 375 and at 900: cards are grouped
   by their poster's top edge and each group's meta rows must land within 0.5px.
 - Only the first rail's first four posters are eager and the rest lazy, and every loaded
@@ -286,14 +298,16 @@ A screenshot with no assertion beside it is a picture. The run fails non-zero on
 `title-pending-{375,900}-{dark,light}.png` (the asker's waiting chip),
 `requests-queue-{375-dark,900-light}.png` (the admin's approval queue close up),
 `shelf-films-375-dark.png`, `shelf-films-900-light.png` (home under the Films cut),
-`browse-{375,900}-{dark,light}.png` (all three rails),
+`browse-{375,900}-{dark,light}.png` (the fixed rails plus the in-season preview when open),
 `browse-films-{375,900}-{dark,light}.png` and `browse-series-{375,900}-{dark,light}.png`
 (both cuts, both widths and themes), `browse-rail-focus-{375-dark,900-light}.png` (a rail
 focused and scrolled), `browse-rail-arrows-900-light.png` (a poster rail's edge arrows,
 mid-scroll), `browse-partial-{375-dark,900-light}.png` (one rail failed beside
 the ones that worked), `browse-genre-sci-fi-{375,900}-{dark,light}.png` (a genre page with
-both kind rails), `browse-genre-sci-fi-upcoming-{375,900}-{dark,light}.png` (the same page
-ordered by coming soon), `browse-genre-sci-fi-films-{375,900}-{dark,light}.png` (the genre
+its universal cuts), `browse-genre-sci-fi-upcoming-{375,900}-{dark,light}.png` (the same page
+coming soon), `browse-genre-sci-fi-films-{375,900}-{dark,light}.png` (the genre
+narrowed to films), `browse-season-christmas-{375,900}-{dark,light}.png` (a seasonal
+collection), `browse-season-christmas-films-{375,900}-{dark,light}.png` (the collection
 narrowed to films), `title-genres-{375,900}-{dark,light}.png` (a title page's clickable
 genre chips), `poster-genre-375-{dark,light}.png` (the card meta line close up), `title-{375,900}-{dark,light}.png`
 (a title page), `title-cast-{375-dark,900-light}.png`,

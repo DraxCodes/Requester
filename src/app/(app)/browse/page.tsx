@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { after } from "next/server";
 import { GenreFilter } from "@/components/browse/genre-filter";
+import { SeasonFilter } from "@/components/browse/season-filter";
 import { TypeFilter } from "@/components/browse/type-filter";
 import { PosterRails } from "@/components/poster/poster-rails";
 import { Button } from "@/components/ui/button";
@@ -9,11 +10,19 @@ import {
   filterHref,
   parseBrowseFilter,
   parseBrowseGenre,
+  parseBrowseSeason,
   parseGenreSort,
   subtitleFor,
   withRefresh,
 } from "@/lib/browse-filter";
 import { genreBySlug, genreMissingKindCopy, genreSubtitle } from "@/lib/genres";
+import {
+  activeSeasons,
+  isSeasonActive,
+  seasonBySlug,
+  seasonOffSeasonNote,
+  seasonReturnStart,
+} from "@/lib/seasons";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { getSessionUser } from "@/server/auth/session";
 import { arrPresenceForTitles, ensureArrPresenceFresh } from "@/server/arr";
@@ -36,21 +45,45 @@ export const metadata = { title: "Browse — Requester" };
 export default async function BrowsePage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; refresh?: string; type?: string; genre?: string; sort?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    page?: string;
+    refresh?: string;
+    type?: string;
+    genre?: string;
+    sort?: string;
+    season?: string;
+  }>;
 }) {
-  const { q, page: rawPage, refresh, type, genre: rawGenre, sort: rawSort } = await searchParams;
+  const { q, page: rawPage, refresh, type, genre: rawGenre, sort: rawSort, season: rawSeason } =
+    await searchParams;
   const query = (q ?? "").trim();
   const requesting = query.length > 0;
   const page = Number.parseInt(rawPage ?? "1", 10) || 1;
   const filter = parseBrowseFilter(type);
   const genre = parseBrowseGenre(rawGenre);
   const sort = parseGenreSort(rawSort);
+  const season = parseBrowseSeason(rawSeason);
   const definition = genreBySlug(genre);
+  const seasonDef = seasonBySlug(season);
+  // One clock for the page and the seam: the chip group and the rails must
+  // agree which collections are in season on this request.
+  const now = new Date();
+  const inSeason = activeSeasons(now);
+  const seasonActive = seasonDef !== null && isSeasonActive(seasonDef, now);
 
   const search = requesting ? await searchTitles({ query, page }) : null;
   const sections = search
     ? []
-    : await getBrowseSections({ filter, genre, sort, force: refresh === "1" });
+    : await getBrowseSections({
+        filter,
+        genre,
+        sort,
+        season,
+        withSeasonPreview: definition === null && seasonDef === null,
+        now,
+        force: refresh === "1",
+      });
   // One batch for whichever surface is about to draw: search results or rails.
   const drawn = search ? search.titles : sections.flatMap((section) => section.titles);
   const availability = availabilityForTitles(drawn);
@@ -74,6 +107,7 @@ export default async function BrowsePage({
   // "couldn't reach TMDB" voice.
   const genreMissing = !search && definition ? genreMissingKindCopy(definition, filter) : null;
   const noGenreRows = genreMissing !== null && sections.length === 0;
+  const seasonOffSeason = !search && seasonDef !== null && !seasonActive;
 
   // A one-kind genre under the wrong kind filter has no rail to describe; the
   // panel below explains why, so the subtitle is omitted rather than rendered as
@@ -82,9 +116,25 @@ export default async function BrowsePage({
     ? null
     : unconfigured
       ? "TMDB fills these lists."
-      : definition
-        ? genreSubtitle(definition, filter, sort)
-        : subtitleFor(filter);
+      : seasonDef
+        ? seasonActive
+          ? filter === "films"
+            ? `${seasonDef.label} films.`
+            : filter === "series"
+              ? `${seasonDef.label} series.`
+              : seasonDef.tagline
+          : seasonOffSeasonNote(seasonDef)
+        : definition
+          ? genreSubtitle(definition, filter, sort)
+          : subtitleFor(filter);
+
+  // A genre or seasonal page draws more than one rail; the paired desktop
+  // layout puts the lead full width and the siblings in two columns. A two-rail
+  // deep link (?sort=upcoming) keeps the simpler single column.
+  const paired = !search && (definition !== null || seasonDef !== null) && sections.length >= 3;
+  const refreshHref = withRefresh(
+    filterHref({ path: "/browse", filter, genre, sort, season }),
+  );
 
   // A search is a different state, not a section of this one, so it owns the
   // page's heading. Leaving "Find something to watch" and the rails' subtitle on
@@ -103,7 +153,7 @@ export default async function BrowsePage({
             id={search ? "results-heading" : undefined}
             className="text-balance text-[1.875rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.5rem] sm:leading-[1.1]"
           >
-            {search ? `Results for “${search.query}”` : definition ? definition.label : "Find something to watch"}
+            {search ? `Results for “${search.query}”` : definition ? definition.label : seasonDef ? seasonDef.label : "Find something to watch"}
           </h1>
 
           {/* The rails are the other half of browse, and a result set is a detour
@@ -187,7 +237,7 @@ export default async function BrowsePage({
           three rails that reach the same dead endpoint are one cause, and three
           identical sentences read as three failures. A genre with no counterpart
           in this kind has its own panel below and must not borrow this voice. */}
-      {!search && !unconfigured && !hasRails && !noGenreRows ? (
+      {!search && !unconfigured && !seasonOffSeason && !hasRails && !noGenreRows ? (
         <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
           <p className="text-sm text-foreground">
             {fresh ? "The lists are empty." : "The lists couldn’t reach TMDB."}
@@ -205,7 +255,7 @@ export default async function BrowsePage({
                 search field above is the action this panel leaves you. */}
             {fresh ? null : (
               <Link
-                href={withRefresh(filterHref({ path: "/browse", filter, genre, sort }))}
+                href={refreshHref}
                 className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
               >
                 Try again
@@ -220,9 +270,34 @@ export default async function BrowsePage({
           the page cannot be filtered at all (a search owns it, or no key). */}
       {!search && !unconfigured ? (
         <>
-          <TypeFilter path="/browse" filter={filter} genre={genre} sort={sort} />
-          <GenreFilter filter={filter} genre={definition} sort={sort} />
+          <TypeFilter path="/browse" filter={filter} genre={genre} sort={sort} season={season} />
+          <SeasonFilter filter={filter} seasons={inSeason} current={season} />
+          <GenreFilter
+            filter={filter}
+            genre={definition}
+            sort={sort}
+            season={season}
+            showMenu={seasonDef === null}
+          />
         </>
+      ) : null}
+
+      {seasonOffSeason && seasonDef ? (
+        <div className="mt-8 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
+          <p className="text-sm text-foreground">This collection is out of season.</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {seasonDef.label} runs from {seasonReturnStart(seasonDef)}. It stays here for a link
+            to come back to, and fills in when the calendar says it is time.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              href="/browse"
+              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+            >
+              Browse everything
+            </Link>
+          </div>
+        </div>
       ) : null}
 
       {noGenreRows && genreMissing ? (
@@ -252,14 +327,19 @@ export default async function BrowsePage({
       ) : null}
 
       {!search && hasRails ? (
-        <PosterRails sections={sections} availability={availability} arrPresence={arrPresence} />
+        <PosterRails
+          sections={sections}
+          availability={availability}
+          arrPresence={arrPresence}
+          paired={paired}
+        />
       ) : null}
 
       {!search && hasRails && retryable ? (
         <p className="mt-10 text-sm text-muted">
           Some lists may be out of date.{" "}
           <Link
-            href={withRefresh(filterHref({ path: "/browse", filter, genre, sort }))}
+            href={refreshHref}
             className="font-medium text-foreground underline underline-offset-4"
           >
             Try again

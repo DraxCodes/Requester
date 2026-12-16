@@ -1,5 +1,6 @@
 import { formatSeasonName, todayIso } from "@/lib/format";
-import type { GenreSort } from "@/lib/genres";
+import type { GenreCut } from "@/lib/genres";
+import { seasonBySlug, seasonRowId, type SeasonCut, type SeasonMedia } from "@/lib/seasons";
 import type {
   CastMember,
   Episode,
@@ -296,7 +297,7 @@ export const ROW_SPECS: readonly RowSpec[] = [
 ];
 
 /** The one shape a genre row id can have; anything else is a bug, not a page. */
-const GENRE_ROW_PATTERN = /^genre:(movie|tv):(\d+):(popular|upcoming)$/;
+const GENRE_ROW_PATTERN = /^genre:(movie|tv):(\d+):(popular|upcoming|top-rated|hidden-gems)$/;
 
 /**
  * A genre row's `/discover` request.
@@ -306,7 +307,9 @@ const GENRE_ROW_PATTERN = /^genre:(movie|tv):(\d+):(popular|upcoming)$/;
  * has no date filter at all. `region` is the app's en-GB choice; the rows print
  * no dates, so nothing depends on TMDB interpreting it as a UK release window.
  *
- * `today` is the UTC day, so a test can pin it without a clock.
+ * `top-rated` orders by rating with a vote floor so a handful of votes cannot
+ * top the rail; `hidden-gems` narrows to well-rated titles with modest vote
+ * counts. `today` is the UTC day, so a test can pin it without a clock.
  */
 function genreRowSpec(id: RowId, today: string): RowSpec | null {
   const match = GENRE_ROW_PATTERN.exec(id);
@@ -316,18 +319,62 @@ function genreRowSpec(id: RowId, today: string): RowSpec | null {
   // The pattern admits digits only; `Number("0")` is the one value it cannot
   // promise is a real genre id.
   const genreId = Number(match[2]);
-  const sort = match[3] as GenreSort;
+  const cut = match[3] as GenreCut;
   if (genreId <= 0) return null;
 
   const params: Record<string, string> = {
     with_genres: String(genreId),
-    sort_by: "popularity.desc",
+    sort_by: cut === "top-rated" || cut === "hidden-gems" ? "vote_average.desc" : "popularity.desc",
     include_adult: "false",
   };
   if (mediaType === "movie") params.region = REGION;
-  if (sort === "upcoming") {
+  if (cut === "upcoming") {
     params[mediaType === "movie" ? "primary_release_date.gte" : "first_air_date.gte"] = today;
   }
+  if (cut === "top-rated") params["vote_count.gte"] = "100";
+  if (cut === "hidden-gems") {
+    params["vote_count.gte"] = "50";
+    params["vote_count.lte"] = "500";
+    params["vote_average.gte"] = "6.5";
+  }
+
+  return {
+    id,
+    path: `/discover/${mediaType}`,
+    mediaType,
+    params,
+    limit: BROWSE_LIMIT,
+  };
+}
+
+/**
+ * A seasonal row's `/discover` request.
+ *
+ * The slug is allowlisted by the catalogue lookup before any parameter is
+ * built, and the keyword id comes from the code-owned season table rather than
+ * the row id, so a hand-edited URL cannot inject a parameter. Seasonal rows use
+ * the catalogue's verified keyword plus a vote floor; popular orders by
+ * popularity and top-rated by rating.
+ */
+const SEASON_ROW_PATTERN = /^season:(christmas|halloween|valentines|summer):(movie|tv):(popular|top-rated)$/;
+
+function seasonRowSpec(id: RowId): RowSpec | null {
+  const match = SEASON_ROW_PATTERN.exec(id);
+  if (!match) return null;
+
+  const season = seasonBySlug(match[1]);
+  if (!season) return null;
+  const mediaType = match[2] as SeasonMedia;
+  const cut = match[3] as SeasonCut;
+
+  const params: Record<string, string> = {
+    with_keywords: String(season.keywordId),
+    sort_by: cut === "top-rated" ? "vote_average.desc" : "popularity.desc",
+    include_adult: "false",
+    "vote_count.gte": cut === "top-rated" ? "100" : "50",
+    "vote_average.gte": cut === "top-rated" ? "6.5" : "5",
+  };
+  if (mediaType === "movie") params.region = REGION;
 
   return {
     id,
@@ -406,6 +453,9 @@ export function rowSpecFor(id: RowId, today: string = todayIso()): RowSpec {
 
   const genre = genreRowSpec(id, today);
   if (genre) return genre;
+
+  const season = seasonRowSpec(id);
+  if (season) return season;
 
   const similar = similarRowSpec(id);
   if (similar) return similar;

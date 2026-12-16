@@ -25,6 +25,7 @@ export function TypeFilter({
   q,
   genre,
   sort,
+  season,
 }: {
   /** The page's own path, so the same component links `/` and `/browse` correctly. */
   path: string;
@@ -35,6 +36,8 @@ export function TypeFilter({
   genre?: string | null;
   /** And its ordering. */
   sort?: GenreSort;
+  /** A seasonal page keeps its season when the kind changes. */
+  season?: string | null;
 }) {
   return (
     <nav aria-label="Filter by type" className="mt-6 sm:mt-8">
@@ -44,7 +47,7 @@ export function TypeFilter({
           return (
             <li key={value}>
               <Link
-                href={filterHref({ path, filter: value, q, genre, sort })}
+                href={filterHref({ path, filter: value, q, genre, sort, season })}
                 aria-current={active ? "true" : undefined}
                 className={chipClass(active)}
               >

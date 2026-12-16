@@ -35,8 +35,10 @@ do the downloading.
 ### Find something worth watching
 
 The shelf is built from TMDB: **popular this week**, **films in cinemas soon** and **airing this
-week**, with an All / Films / Series filter and search over the whole catalogue. Open a title for its
-cast, trailer, seasons and episodes.
+week**, with an All / Films / Series filter and search over the whole catalogue. Browse also has
+genre pages — popular, top rated, coming soon and hidden gems for films and series — and
+**seasonal collections** (Christmas, Halloween, Valentine’s, Summer) that open around their
+season. Open a title for its cast, trailer, seasons and episodes.
 
 Every title page ends with three discovery rails: **more like this**, **more with the lead actor**
 and **more from the director** — or, for a series, its creator. Each rail is its own cached list, so

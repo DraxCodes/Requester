@@ -419,12 +419,36 @@ describe("browse sections", () => {
 describe("genre rows", () => {
   function discoverFetch(fail: string[] = []) {
     return vi.fn(async (input: URL) => {
-      const path = new URL(input.toString()).pathname;
+      const url = new URL(input.toString());
+      const path = url.pathname;
       for (const prefix of fail) {
         if (path.includes(prefix)) throw new TypeError("fetch failed");
       }
-      if (path.includes("/discover/movie")) return jsonResponse(listBody);
-      if (path.includes("/discover/tv")) return jsonResponse(tvListBody);
+      // Each cut asks a different question and answers different titles, so the
+      // sibling rails cannot accidentally lean on one another's fixture.
+      const cut =
+        url.searchParams.get("vote_count.lte") === "500"
+          ? "gems"
+          : url.searchParams.get("sort_by") === "vote_average.desc"
+            ? "top"
+            : "popular";
+      const offset = (url.searchParams.get("with_genres") ?? "878") === "10765" ? 100 : 0;
+      if (path.includes("/discover/movie")) {
+        return jsonResponse({
+          results: [{ ...listBody.results[0], id: (offset || 1) + (cut === "top" ? 10 : cut === "gems" ? 20 : 0), title: `${cut} film` }],
+        });
+      }
+      if (path.includes("/discover/tv")) {
+        return jsonResponse({
+          results: [
+            {
+              ...tvListBody.results[0],
+              id: 200 + (cut === "top" ? 10 : cut === "gems" ? 20 : 0),
+              name: `${cut} series`,
+            },
+          ],
+        });
+      }
       return jsonResponse({}, 404);
     });
   }
@@ -501,30 +525,67 @@ describe("genre rows", () => {
     expect(mergeTitlePayload(base, {}, identity).genreIds).toEqual([878]);
   });
 
-  it("resolves a paired genre into two labelled rails", async () => {
+  it("resolves a paired genre into the six sibling rails", async () => {
     saveTmdbCredential(V3_KEY);
     const fetchMock = discoverFetch();
     vi.stubGlobal("fetch", fetchMock);
 
     const sections = await getBrowseSections({ genre: "sci-fi" });
 
-    expect(sections.map((section) => section.id)).toEqual(["genre-films", "genre-series"]);
+    expect(sections.map((section) => section.id)).toEqual([
+      "genre-films-popular",
+      "genre-series-popular",
+      "genre-films-top-rated",
+      "genre-series-top-rated",
+      "genre-films-hidden-gems",
+      "genre-series-hidden-gems",
+    ]);
     expect(sections.map((section) => section.label)).toEqual([
       "Popular sci-fi films",
       "Popular sci-fi & fantasy series",
+      "Top rated sci-fi films",
+      "Top rated sci-fi & fantasy series",
+      "Hidden gem sci-fi films",
+      "Hidden gem sci-fi & fantasy series",
     ]);
     expect(sections.every((section) => section.state === "fresh")).toBe(true);
 
     const urls = fetchMock.mock.calls.map(([input]) => new URL(input.toString()));
+    expect(urls).toHaveLength(6);
     const movie = urls.find((url) => url.pathname.endsWith("/discover/movie"));
     const tv = urls.find((url) => url.pathname.endsWith("/discover/tv"));
     expect(movie?.searchParams.get("with_genres")).toBe("878");
-    expect(movie?.searchParams.get("sort_by")).toBe("popularity.desc");
     expect(movie?.searchParams.get("include_adult")).toBe("false");
     expect(movie?.searchParams.get("region")).toBe("GB");
-    expect(movie?.searchParams.get("primary_release_date.gte")).toBeNull();
-    expect(tv?.searchParams.get("with_genres")).toBe("10765");
+
+    const moviePopular = urls.find(
+      (url) => url.pathname.endsWith("/discover/movie") && url.searchParams.get("sort_by") === "popularity.desc",
+    );
+    const movieTop = urls.find(
+      (url) => url.pathname.endsWith("/discover/movie") && url.searchParams.get("sort_by") === "vote_average.desc",
+    );
+    expect(moviePopular?.searchParams.get("primary_release_date.gte")).toBeNull();
     expect(tv?.searchParams.get("first_air_date.gte")).toBeNull();
+    // top-rated carries a vote floor; hidden gems narrows to a vote band.
+    expect(
+      urls
+        .filter(
+          (url) =>
+            url.pathname.endsWith("/discover/movie") &&
+            url.searchParams.get("vote_count.gte") === "100",
+        )
+        .length,
+    ).toBe(1);
+    expect(
+      urls.some(
+        (url) =>
+          url.pathname.endsWith("/discover/tv") &&
+          url.searchParams.get("vote_count.gte") === "50" &&
+          url.searchParams.get("vote_count.lte") === "500" &&
+          url.searchParams.get("vote_average.gte") === "6.5",
+      ),
+    ).toBe(true);
+    expect(movieTop).toBeDefined();
   });
 
   it("asks for coming soon with the right date field per kind", async () => {
@@ -552,30 +613,40 @@ describe("genre rows", () => {
     vi.stubGlobal("fetch", discoverFetch());
 
     const films = await getBrowseSections({ genre: "sci-fi", filter: "films" });
-    expect(films.map((section) => section.id)).toEqual(["genre-films"]);
+    expect(films.map((section) => section.id)).toEqual([
+      "genre-films-popular",
+      "genre-films-top-rated",
+      "genre-films-hidden-gems",
+      "genre-films-upcoming",
+    ]);
 
     const series = await getBrowseSections({ genre: "sci-fi", filter: "series" });
-    expect(series.map((section) => section.id)).toEqual(["genre-series"]);
+    expect(series.map((section) => section.id)).toEqual([
+      "genre-series-popular",
+      "genre-series-top-rated",
+      "genre-series-hidden-gems",
+      "genre-series-upcoming",
+    ]);
 
     // Horror is a film genre; Series must not invent an empty TV rail.
     const horrorSeries = await getBrowseSections({ genre: "horror", filter: "series" });
     expect(horrorSeries).toEqual([]);
   });
 
-  it("caches each (genre, kind, sort) row separately", async () => {
+  it("caches each (genre, kind, cut) row separately", async () => {
     saveTmdbCredential(V3_KEY);
     const fetchMock = discoverFetch();
     vi.stubGlobal("fetch", fetchMock);
 
     await getBrowseSections({ genre: "sci-fi" });
-    expect(fetchMock.mock.calls.length).toBe(2);
+    expect(fetchMock.mock.calls.length).toBe(6);
 
     await getBrowseSections({ genre: "sci-fi" });
-    expect(fetchMock.mock.calls.length).toBe(2);
+    expect(fetchMock.mock.calls.length).toBe(6);
 
-    // A different sort is a different row, not a reuse of the popular one.
+    // A different cut is a different row, not a reuse of the popular one.
     await getBrowseSections({ genre: "sci-fi", sort: "upcoming" });
-    expect(fetchMock.mock.calls.length).toBe(4);
+    expect(fetchMock.mock.calls.length).toBe(8);
   });
 
   it("keeps a saved genre rail when discover fails", async () => {
@@ -598,6 +669,48 @@ describe("genre rows", () => {
     expect(sections[0]?.state).toBe("stale");
     expect(sections[0]?.titles.map((title) => title.title)).toEqual(["Saved Sci-Fi"]);
     expect(sections[1]?.state).toBe("fresh");
+  });
+
+  it("drops an optional cut whose answer is empty without failing the page", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn(async (input: URL) => {
+      const url = new URL(input.toString());
+      // Only the popular cut answers; top rated and hidden gems are empty.
+      if (url.searchParams.get("sort_by") === "popularity.desc") {
+        return jsonResponse(url.pathname.endsWith("/discover/movie") ? listBody : tvListBody);
+      }
+      return jsonResponse({ results: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ genre: "sci-fi" });
+
+    expect(sections.map((section) => section.id)).toEqual([
+      "genre-films-popular",
+      "genre-series-popular",
+    ]);
+    expect(sections.every((section) => section.state === "fresh")).toBe(true);
+  });
+
+  it("removes titles repeated across sibling genre rails", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn(async (input: URL) => {
+      const url = new URL(input.toString());
+      // Three distinct films per cut, but Dune is returned by every cut.
+      const results = [
+        { ...listBody.results[0], id: 438631, title: "Dune" },
+        { ...listBody.results[0], id: 1001 + (url.searchParams.get("sort_by") === "popularity.desc" ? 0 : 10), title: `Other ${url.searchParams.get("sort_by")}` },
+        { ...listBody.results[0], id: 2001 + (url.searchParams.get("vote_count.gte") === "100" ? 0 : 20), title: `Third ${url.searchParams.get("sort_by")}` },
+      ];
+      if (url.pathname.includes("/discover/movie")) return jsonResponse({ results });
+      return jsonResponse({ results: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ genre: "sci-fi", filter: "films" });
+    const ids = sections.flatMap((section) => section.titles.map((title) => title.tmdbId));
+    expect(ids.filter((id) => id === 438631)).toHaveLength(1);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("falls back to the fixed rails for an unknown genre", async () => {
@@ -623,6 +736,197 @@ describe("genre rows", () => {
     });
 
     expect(() => rowSpecFor("genre:movie:x:popular" as RowId)).toThrow(/Unknown metadata row/);
+  });
+});
+
+/**
+ * Seasonal rows are ordinary `shelf` snapshots behind an allowlisted row id.
+ * The window is the only calendar logic, so these tests pin it with an injected
+ * clock: active Christmas draws four rails, off-season draws none and makes no
+ * upstream call, and the default browse page gets one preview only in season.
+ */
+describe("seasonal rows", () => {
+  function seasonalFetch(fail: string[] = []) {
+    let nth = 0;
+    return vi.fn(async (input: URL) => {
+      const url = new URL(input.toString());
+      const path = url.pathname;
+      for (const prefix of fail) {
+        if (path.includes(prefix)) throw new TypeError("fetch failed");
+      }
+      if (path.includes("/discover/movie")) {
+        nth += 1;
+        return jsonResponse({
+          results: [{ ...listBody.results[0], id: 7000 + nth, title: `Seasonal film ${nth}` }],
+        });
+      }
+      if (path.includes("/discover/tv")) {
+        nth += 1;
+        return jsonResponse({
+          results: [
+            { ...tvListBody.results[0], id: 8000 + nth, name: `Seasonal series ${nth}` },
+          ],
+        });
+      }
+      if (path.includes("/trending/all/week")) return jsonResponse(listBody);
+      if (path.includes("/movie/upcoming")) return jsonResponse(listBody);
+      if (path.includes("/tv/on_the_air")) return jsonResponse(tvListBody);
+      return jsonResponse({}, 404);
+    });
+  }
+
+  const christmas = new Date("2026-12-16T12:00:00Z");
+  const summer = new Date("2026-07-04T12:00:00Z");
+  const offSeason = new Date("2026-03-20T12:00:00Z");
+
+  it("draws four rails for an active season and uses its keyword and vote floor", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = seasonalFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ season: "christmas", now: christmas });
+
+    expect(sections.map((section) => section.id)).toEqual([
+      "season-films-popular",
+      "season-series-popular",
+      "season-films-top-rated",
+      "season-series-top-rated",
+    ]);
+    expect(sections.map((section) => section.label)).toEqual([
+      "Popular Christmas films",
+      "Popular Christmas series",
+      "Top rated Christmas films",
+      "Top rated Christmas series",
+    ]);
+    expect(sections.every((section) => section.state === "fresh")).toBe(true);
+
+    const urls = fetchMock.mock.calls.map(([input]) => new URL(input.toString()));
+    expect(urls).toHaveLength(4);
+    for (const url of urls) {
+      expect(url.searchParams.get("with_keywords")).toBe("207317");
+      expect(url.searchParams.get("include_adult")).toBe("false");
+    }
+    expect(
+      urls.some(
+        (url) =>
+          url.pathname.endsWith("/discover/movie") &&
+          url.searchParams.get("sort_by") === "vote_average.desc" &&
+          url.searchParams.get("vote_count.gte") === "100",
+      ),
+    ).toBe(true);
+    expect(
+      urls.some(
+        (url) =>
+          url.pathname.endsWith("/discover/tv") &&
+          url.searchParams.get("sort_by") === "popularity.desc" &&
+          url.searchParams.get("vote_count.gte") === "50",
+      ),
+    ).toBe(true);
+  });
+
+  it("narrows to the kind filter's two seasonal rails", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", seasonalFetch());
+
+    const films = await getBrowseSections({ season: "christmas", filter: "films", now: christmas });
+    expect(films.map((section) => section.id)).toEqual(["season-films-popular", "season-films-top-rated"]);
+    expect(films.every((section) => section.titles.every((title) => title.mediaType === "movie"))).toBe(true);
+  });
+
+  it("makes no upstream call and draws no rail for an off-season slug", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = seasonalFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ season: "christmas", now: offSeason });
+
+    expect(sections).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("never leaks a cached seasonal row off-season", async () => {
+    saveTmdbCredential(V3_KEY);
+    writeRowSnapshot(
+      "season:christmas:movie:popular" as RowId,
+      [{ ...cardPayload, title: "Cached Christmas" }],
+      new Date(),
+    );
+
+    const sections = await getBrowseSections({ season: "christmas", now: offSeason });
+    expect(sections).toEqual([]);
+  });
+
+  it("adds one seasonal preview rail to the default page only while in season", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = seasonalFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const inSeason = await getBrowseSections({ withSeasonPreview: true, now: christmas });
+    expect(inSeason.map((section) => section.id)).toEqual(["popular", "cinemas", "airing", "season-preview"]);
+    expect(inSeason.at(-1)?.label).toBe("Christmas picks");
+
+    await getBrowseSections({ withSeasonPreview: true, now: offSeason });
+    // The default rows are cached from the first call, so no third seasonal
+    // call appears; the off-season render only asked for the fixed rows (warm).
+    const paths = fetchMock.mock.calls.map(([url]) => new URL(url.toString()).pathname);
+    expect(paths.filter((path) => path.includes("/discover/"))).toHaveLength(1);
+  });
+
+  it("gives the preview the kind filter's noun and media type", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = seasonalFetch();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const series = await getBrowseSections({
+      filter: "series",
+      withSeasonPreview: true,
+      now: summer,
+    });
+    expect(series.at(-1)?.label).toBe("Summer series");
+    const discover = fetchMock.mock.calls
+      .map(([url]) => new URL(url.toString()))
+      .find((url) => url.pathname.includes("/discover/tv"));
+    expect(discover?.searchParams.get("with_keywords")).toBe("13088");
+  });
+
+  it("drops the preview when its row answers empty", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn(async (input: URL) => {
+      const url = new URL(input.toString());
+      if (url.pathname.includes("/discover/")) return jsonResponse({ results: [] });
+      if (url.pathname.includes("/trending/all/week")) return jsonResponse(listBody);
+      if (url.pathname.includes("/movie/upcoming")) return jsonResponse(listBody);
+      if (url.pathname.includes("/tv/on_the_air")) return jsonResponse(tvListBody);
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({ withSeasonPreview: true, now: christmas });
+    expect(sections.map((section) => section.id)).toEqual(["popular", "cinemas", "airing"]);
+  });
+
+  it("falls back to the default page for an unknown season", async () => {
+    const sections = await getBrowseSections({ season: "banana" });
+    expect(sections.map((section) => section.label)).toEqual([
+      "Popular this week",
+      "Films in cinemas soon",
+      "Airing this week",
+    ]);
+  });
+
+  it("builds a seasonal discover spec and rejects a malformed row", () => {
+    const spec = rowSpecFor("season:christmas:movie:popular" as RowId);
+    expect(spec.path).toBe("/discover/movie");
+    expect(spec.params).toMatchObject({
+      with_keywords: "207317",
+      sort_by: "popularity.desc",
+      include_adult: "false",
+      region: "GB",
+    });
+    expect(spec.params["vote_count.gte"]).toBe("50");
+
+    expect(() => rowSpecFor("season:christmas:movie:popularity" as RowId)).toThrow(/Unknown metadata row/);
+    expect(() => rowSpecFor("season:banana:movie:popular" as RowId)).toThrow(/Unknown metadata row/);
   });
 });
 

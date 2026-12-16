@@ -9,6 +9,7 @@ import {
   genreKindsFor,
   genreMissingKindCopy,
   genreRailLabel,
+  genreRailSpecs,
   genreRowId,
   genreSubtitle,
   titleGenres,
@@ -114,21 +115,53 @@ describe("the genre catalogue", () => {
     const sciFi = genreBySlug("sci-fi")!;
     expect(genreRailLabel(sciFi, "movie", "popular")).toBe("Popular sci-fi films");
     expect(genreRailLabel(sciFi, "tv", "popular")).toBe("Popular sci-fi & fantasy series");
+    expect(genreRailLabel(sciFi, "movie", "top-rated")).toBe("Top rated sci-fi films");
+    expect(genreRailLabel(sciFi, "tv", "hidden-gems")).toBe("Hidden gem sci-fi & fantasy series");
     expect(genreRailLabel(sciFi, "tv", "upcoming")).toBe("Sci-fi & fantasy series coming soon");
   });
 
   it("describes only the rails the filter will draw", () => {
     const sciFi = genreBySlug("sci-fi")!;
     expect(genreSubtitle(sciFi, "all", "popular")).toBe(
-      "Popular sci-fi films and sci-fi & fantasy series.",
+      "Popular, top rated and hidden gems in sci-fi films and sci-fi & fantasy series.",
     );
-    expect(genreSubtitle(sciFi, "films", "popular")).toBe("Popular sci-fi films.");
+    expect(genreSubtitle(sciFi, "films", "popular")).toBe(
+      "Popular, top rated, coming soon and hidden gems in sci-fi films.",
+    );
     expect(genreSubtitle(sciFi, "series", "upcoming")).toBe("Sci-fi & fantasy series coming soon.");
 
     // A one-kind genre names only the rail it has, and says nothing at all when
     // the chosen kind has none.
-    expect(genreSubtitle(genreBySlug("horror")!, "all", "popular")).toBe("Popular horror films.");
+    expect(genreSubtitle(genreBySlug("horror")!, "all", "popular")).toBe(
+      "Popular, top rated, coming soon and hidden gems in horror films.",
+    );
     expect(genreSubtitle(genreBySlug("horror")!, "series", "popular")).toBe("");
+  });
+
+  it("draws the sibling cuts under the cold-render cap", () => {
+    const sciFi = genreBySlug("sci-fi")!;
+    // Both kinds, default view: six rails — three cuts x two kinds.
+    expect(genreRailSpecs(sciFi, "all", "popular").map((rail) => `${rail.mediaType}:${rail.cut}`)).toEqual([
+      "movie:popular",
+      "tv:popular",
+      "movie:top-rated",
+      "tv:top-rated",
+      "movie:hidden-gems",
+      "tv:hidden-gems",
+    ]);
+    // One kind gets all four cuts.
+    expect(genreRailSpecs(sciFi, "films", "popular").map((rail) => rail.cut)).toEqual([
+      "popular",
+      "top-rated",
+      "hidden-gems",
+      "upcoming",
+    ]);
+    // The old ?sort=upcoming deep link stays narrow: one rail per kind.
+    expect(genreRailSpecs(sciFi, "all", "upcoming").map((rail) => `${rail.mediaType}:${rail.cut}`)).toEqual([
+      "movie:upcoming",
+      "tv:upcoming",
+    ]);
+    expect(genreRailSpecs(genreBySlug("horror")!, "series", "popular")).toEqual([]);
   });
 
   it("says a genre is one kind rather than drawing an empty rail", () => {
@@ -144,6 +177,8 @@ describe("the genre catalogue", () => {
   it("builds the row id the cache and the spec share", () => {
     expect(genreRowId("movie", 878, "popular")).toBe("genre:movie:878:popular");
     expect(genreRowId("tv", 10765, "upcoming")).toBe("genre:tv:10765:upcoming");
+    expect(genreRowId("movie", 878, "top-rated")).toBe("genre:movie:878:top-rated");
+    expect(genreRowId("movie", 878, "hidden-gems")).toBe("genre:movie:878:hidden-gems");
     expect(genreKindForTitle("tv", 10765)?.label).toBe("Sci-Fi & Fantasy");
   });
 });

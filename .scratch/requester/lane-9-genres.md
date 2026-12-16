@@ -540,3 +540,97 @@ shape) and `:3001` (dev, the instance the user works in).
 `docs/evidence/capture.md` is the artefact; the genre images are the five sets named in ยง13.
 The 375 dark genre page and the 900 light cut are the two to read first: the menu, the sort
 switch, both labelled rails, and the card meta line are all visible in them.
+## 15. Addendum - universal cuts and seasonal collections (2026-12-16)
+
+**Supersedes** D4, the URL table in ง5, ง6.1 copy and ง10 where they describe the original
+two-rail / `Popular|Upcoming` sort-switch page. The catalogue in ง4, the chip rules in ง6.2
+and the card rules in ง6.3 are unchanged.
+
+### 15.1 Council and decisions
+
+A council was held with three seats (Shape `1214#high`, Experience `gemini-4-neon#high`, Risk
+`gemini-4-hydrogen#high`). The user settled the shape before implementation:
+
+- **Paired desktop rails:** the lead rail spans the width, the sibling rails sit in two
+  columns from 768px up; single column below.
+- **Universal cuts only, first:** `Popular / Top rated / Coming soon / Hidden gems`, no
+  keyword sub-topic rails.
+- **Seasons:** Christmas, Halloween, Valentine's, Summer, each a separate active URL
+  `?season=<slug>`; the default `/browse` gains one in-season preview rail.
+- No hillclimb run; implement from the council thesis and capture evidence.
+
+### 15.2 Contract as built
+
+- `GenreCut = "popular" | "top-rated" | "upcoming" | "hidden-gems"`.
+  - Both-kind genre default: 3 cuts x 2 kinds = 6 rails (`popular`, `top-rated`,
+    `hidden-gems`).
+  - One-kind genre (or `type=films` / `type=series`): all 4 cuts, including `upcoming`.
+  - `?sort=upcoming` stays a narrow deep link: one `coming soon` rail per kind.
+  - Row ids remain `genre:<movie|tv>:<tmdbGenreId>:<cut>`.
+- **Discover parameters:**
+  - popular: `sort_by=popularity.desc`.
+  - top rated: `sort_by=vote_average.desc`, `vote_count.gte=100` (+ `vote_average.gte=6.5` on seasons).
+  - hidden gems: `sort_by=vote_average.desc`, `vote_count.gte=50`, `vote_count.lte=500`,
+    `vote_average.gte=6.5`.
+  - upcoming: `sort_by=popularity.desc`, date `gte=<today UTC>`.
+  - Films send `region=GB`; all send `include_adult=false`.
+- **Sibling dedupe and optional drops:** `resolveSections` removes any title already drawn by
+  an earlier rail of the same page (`mediaType:tmdbId`, draw order), and `dropOptional` drops
+  empty optional rails, and thin (<3) optional rails when any rail on the page is full.
+  `getRow` gained `allowEmpty`; `upcoming` stays required.
+- **Season registry (`src/lib/seasons.ts`):** code-owned, UTC inclusive windows:
+  Christmas 15 Nov - 5 Jan (wraps the year), Halloween 1-31 Oct, Valentine's 1-15 Feb,
+  Summer 1 Jun - 31 Aug. An injectable `now` keeps the seam testable.
+  - Row ids: `season:<slug>:<movie|tv>:<popular|top-rated>`; SectionIds
+    `season-films-<cut>` / `season-series-<cut>`.
+  - Seasonal discover: `with_keywords=<id>` (Halloween 3335, Christmas 207317, Valentine's
+    160404, Summer 13088), popular `popularity.desc` + votes >=50 + avg >=5; top rated
+    `vote_average.desc` + votes >=100 + avg >=6.5; `region=GB`, `include_adult=false`.
+  - A seasonal page draws 4 rails (popular/top-rated x films/series); narrows to 2 with
+    `type=films` or `type=series`; hides the genre menu; marks its seasonal chip current.
+  - Off season: `getBrowseSections` returns `[]` with no TMDB call; the page shows the
+    out-of-season panel (window dates + **Browse everything**) and only active seasonal chips
+    render anywhere.
+  - Default `/browse` preview: `withSeasonPreview` picks the first active season and
+    `filter === "series" ? "tv" : "movie"`, SectionId `season-preview`, label
+    `Christmas picks` / `Christmas films` / `Christmas series`; dropped when empty or errored.
+- **Subtitle copy:**
+  - both kinds: `Popular, top rated and hidden gems in sci-fi films and sci-fi & fantasy series.`
+  - one kind: `Popular, top rated, coming soon and hidden gems in sci-fi films.`
+  - seasonal both kinds: season tagline (`Films and series for the festive season.`), one
+    kind: `<Season> films.` / `<Season> series.`
+- **Rail labels:** `Popular sci-fi films`, `Top rated sci-fi & fantasy series`,
+  `Hidden gem sci-fi films`, `Sci-fi films coming soon`; seasonal `Popular Christmas films`,
+  `Top rated Christmas series` (proper-noun case kept).
+- The `Popular|Upcoming` chip row (`GenreSortFilter`, `nav[aria-label="Sort genre lists"]`)
+  is removed. `TypeFilter` gains `season`; `GenreFilter` gains `season` and `showMenu`;
+  new `SeasonFilter` (`nav[aria-label="Seasonal collections"]`).
+- `filterHref` order is `type`, then `season` (preferred over `genre`/`sort`), then
+  `sort=upcoming`, then `q`.
+
+### 15.3 Capture and fixtures
+
+- `seedRows` now writes **17 rows**: the original 9 plus 4 new genre rows
+  (`genre:movie:878:top-rated`, `genre:tv:10765:top-rated`,
+  `genre:movie:878:hidden-gems`, `genre:tv:10765:hidden-gems`) and 4 Christmas rows
+  (`season:christmas:{movie,tv}:{popular,top-rated}`). Fixtures use verified TMDB poster
+  paths and are disjoint across sibling cuts so dedupe cannot shorten a rail.
+- The capture branches on the run's UTC date for the seasonal assertions: in season it
+  asserts the four seasonal rails (6/3/3/3 cards), the film-narrowed two rails and the
+  default `Christmas picks` preview; off season it asserts the closed-window panel.
+  It always checks the active seasonal chip set, that a closed slug makes no TMDB request,
+  and that `More genres` reaches a non-featured genre from a genre page.
+- New evidence: `browse-season-christmas-{375,900}-{dark,light}.png`,
+  `browse-season-christmas-films-{375,900}-{dark,light}.png`; updated
+  `browse-genre-sci-fi-*` (6 rails, paired at 900) and `browse-genre-sci-fi-films-*`
+  (4 rails). `docs/evidence/capture.md` is regenerated by the run.
+
+### 15.4 Checks
+
+- `npm test`: 62 files / 697 tests passed.
+- `npm run typecheck`: clean.
+- `npm run build`: green; every route compiled.
+- `node .opencode/tools/base.mjs doctor .`: No errors.
+- `node .opencode/tools/base.mjs check .`: Clean, 61 files.
+- `CAPTURE_PORT=3110 node scripts/capture.mjs --no-build`: **429/429 assertions passed**
+  (captured 2026-12-16, Christmas active).

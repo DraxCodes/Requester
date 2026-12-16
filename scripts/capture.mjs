@@ -81,7 +81,33 @@ async function waitForHealth(timeoutMs = 30_000) {
   return false;
 }
 
-/** The four declared combinations of one screen, produced from one recorded command. */
+/**
+ * Which seasonal windows are open today, by the same UTC inclusive calendar the
+ * app uses. Mirrored only so the run knows which evidence state to expect on
+ * today's date; the page itself is still rendered against its own clock.
+ */
+const SEASON_WINDOWS = {
+  christmas: [{ month: 11, day: 15 }, { month: 1, day: 5 }],
+  halloween: [{ month: 10, day: 1 }, { month: 10, day: 31 }],
+  valentines: [{ month: 2, day: 1 }, { month: 2, day: 15 }],
+  summer: [{ month: 6, day: 1 }, { month: 8, day: 31 }],
+};
+const SEASON_ORDER = ["christmas", "halloween", "valentines", "summer"];
+function seasonActiveToday(slug) {
+  const now = new Date();
+  const day = (now.getUTCMonth() + 1) * 100 + now.getUTCDate();
+  const [start, end] = SEASON_WINDOWS[slug];
+  const startDay = start.month * 100 + start.day;
+  const endDay = end.month * 100 + end.day;
+  return startDay <= endDay ? day >= startDay && day <= endDay : day >= startDay || day <= endDay;
+}
+function activeSeasonSlugsToday() {
+  return SEASON_ORDER.filter((slug) => seasonActiveToday(slug));
+}
+
+/**
+ * The four declared combinations of one screen, produced from one recorded command.
+ */
 async function captureMatrix(page, prefix, label, path = "/") {
   const names = [];
   for (const theme of THEMES) {
@@ -916,7 +942,7 @@ try {
   const seededRows = seedRows({ dbPath: DB_PATH });
   check(
     "the verify rows were seeded",
-    seededRows.rows === 9,
+    seededRows.rows === 17,
     `${seededRows.rows} rows, ${seededRows.titles} titles`,
   );
   check(
@@ -1317,6 +1343,14 @@ try {
         href: link.getAttribute("href"),
         current: link.getAttribute("aria-current"),
       }));
+      const seasonChips = [
+        ...document.querySelectorAll('nav[aria-label="Seasonal collections"] a'),
+      ].map((link) => ({
+        label: link.textContent?.trim() ?? "",
+        href: link.getAttribute("href"),
+        current: link.getAttribute("aria-current"),
+      }));
+      const genreNav = document.querySelectorAll('nav[aria-label="Filter by genre"]').length;
       const sortChips = [
         ...document.querySelectorAll('nav[aria-label="Sort genre lists"] a'),
       ].map((link) => ({
@@ -1330,9 +1364,13 @@ try {
       const form = document.querySelector('form[role="search"]');
       return {
         heading: document.querySelector("h1")?.textContent?.trim() ?? "",
+        subtitle:
+          form?.previousElementSibling?.querySelector("p")?.textContent?.trim() ?? "",
         rails,
         chips,
         genreChips,
+        genreNav,
+        seasonChips,
         sortChips,
         metas,
         ratios: rails.flatMap((rail) => rail.ratios).filter((ratio) => ratio !== null),
@@ -1345,19 +1383,25 @@ try {
     });
   }
 
+  const christmasActive = seasonActiveToday("christmas");
+  const activeToday = activeSeasonSlugsToday();
+  const seasonLabels = { christmas: "Christmas", halloween: "Halloween", valentines: "Valentine’s", summer: "Summer" };
   const browse = await railState("/browse");
+  const previewSuffix = christmasActive ? "|Christmas picks" : "";
+  const fixedThree = "Popular this week|Films in cinemas soon|Airing this week";
 
   check(
-    "browse shows the three named rails",
-    browse.rails.map((rail) => rail.label).join("|") ===
-      "Popular this week|Films in cinemas soon|Airing this week",
+    "browse shows the three named rails plus an in-season preview when one is open",
+    browse.rails.map((rail) => rail.label).join("|") === `${fixedThree}${previewSuffix}`,
     browse.rails.map((rail) => rail.label).join(" / "),
   );
   check(
     "every browse rail renders its titles",
-    browse.rails.length === 3 &&
-      browse.rails.map((rail) => rail.cards).join("/") === "19/12/12",
-    browse.rails.map((rail) => `${rail.cards}`).join(" / "),
+    browse.rails.length === (christmasActive ? 4 : 3) &&
+      browse.rails.slice(0, 3).map((rail) => rail.cards).join("/") === "19/12/12" &&
+      browse.rails.slice(3).map((rail) => rail.cards).join("/") === (christmasActive ? "6" : "") &&
+      browse.rails.every((rail) => rail.cards > 0),
+    browse.rails.map((rail) => `${rail.label}:${rail.cards}`).join(" / "),
   );
   check(
     "every browse poster sits in a 2:3 box",
@@ -1366,7 +1410,8 @@ try {
   );
   check(
     "browse cards link to their title pages",
-    browse.rails.reduce((total, rail) => total + rail.hrefs.length, 0) === 43 &&
+    browse.rails.reduce((total, rail) => total + rail.hrefs.length, 0) ===
+      (christmasActive ? 49 : 43) &&
       browse.rails.every((rail) => rail.hrefs.every((href) => /^\/browse\/(movie|tv)\/\d+$/.test(href))),
     `${browse.rails.reduce((total, rail) => total + rail.hrefs.length, 0)} links`,
   );
@@ -1393,25 +1438,44 @@ try {
     browse.chips.map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`).join(" / "),
   );
   check(
+    "browse offers only the seasonal collections whose window is open",
+    browse.seasonChips.length === activeToday.length &&
+      activeToday.every(
+        (slug, index) =>
+          browse.seasonChips[index]?.label === seasonLabels[slug] &&
+          browse.seasonChips[index]?.href === `/browse?season=${slug}` &&
+          browse.seasonChips[index]?.current === null,
+      ),
+    `${browse.seasonChips.map((chip) => `${chip.label}→${chip.href}`).join(" / ") || "(none)"}; active today ${
+      activeToday.join(", ") || "(none)"
+    }`,
+  );
+  check(
     "browse search is a plain GET form",
     browse.formMethod === "get" && browse.formAction === "/browse",
     `${browse.formMethod} ${browse.formAction}`,
   );
 
-  // Lane 9, genres. The four rows are seeded, so an empty rail here means the
-  // row id in `genres.ts` and `seed.mjs` have drifted apart — the same trap the
-  // fixed rows already guard.
+  // Lane 9, genres, expanded to the universal cuts. The eight rows are seeded,
+  // so an empty rail here means the row id in `genres.ts` and `seed.mjs` have
+  // drifted apart — the same trap the fixed rows already guard.
   const genrePopular = await railState("/browse?genre=sci-fi");
   check(
-    "a genre page names the genre and draws its two rails",
+    "a genre page draws the universal cuts for both kinds",
     genrePopular.heading === "Sci-Fi" &&
       genrePopular.rails.map((rail) => rail.label).join("|") ===
-        "Popular sci-fi films|Popular sci-fi & fantasy series",
-    `${genrePopular.heading}: ${genrePopular.rails.map((rail) => rail.label).join(" / ")}`,
+        "Popular sci-fi films|Popular sci-fi & fantasy series|Top rated sci-fi films|Top rated sci-fi & fantasy series|Hidden gem sci-fi films|Hidden gem sci-fi & fantasy series" &&
+      genrePopular.subtitle ===
+        "Popular, top rated and hidden gems in sci-fi films and sci-fi & fantasy series.",
+    `${genrePopular.heading}: ${genrePopular.rails.map((rail) => rail.label).join(" / ")} — “${genrePopular.subtitle}”`,
   );
   check(
-    "the genre rails render their seeded titles",
-    genrePopular.rails.map((rail) => rail.cards).join("/") === "3/1",
+    "the genre rails render their seeded titles without repeating one",
+    genrePopular.rails.map((rail) => rail.cards).join("/") === "3/1/3/3/3/3" &&
+      (() => {
+        const hrefs = genrePopular.rails.flatMap((rail) => rail.hrefs);
+        return new Set(hrefs).size === hrefs.length;
+      })(),
     genrePopular.rails.map((rail) => `${rail.cards}`).join(" / "),
   );
   check(
@@ -1424,12 +1488,9 @@ try {
       .join(" / "),
   );
   check(
-    "a genre page offers Popular and Upcoming, with Popular current",
-    genrePopular.sortChips.map((chip) => chip.label).join("|") === "Popular|Upcoming" &&
-      genrePopular.sortChips.find((chip) => chip.label === "Popular")?.current === "true",
-    genrePopular.sortChips
-      .map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`)
-      .join(" / "),
+    "the genre page has no sort chip row; the cuts are sibling rails",
+    genrePopular.sortChips.length === 0,
+    genrePopular.sortChips.map((chip) => chip.label).join(" / ") || "(no sort chips)",
   );
   check(
     "a genre card says its genre on the meta line",
@@ -1455,10 +1516,10 @@ try {
 
   const genreUpcoming = await railState("/browse?genre=sci-fi&sort=upcoming");
   check(
-    "Upcoming renames both genre rails and is marked current",
+    "the upcoming deep link keeps its narrow two-rail meaning",
     genreUpcoming.rails.map((rail) => rail.label).join("|") ===
       "Sci-fi films coming soon|Sci-fi & fantasy series coming soon" &&
-      genreUpcoming.sortChips.find((chip) => chip.label === "Upcoming")?.current === "true",
+      genreUpcoming.sortChips.length === 0,
     genreUpcoming.rails.map((rail) => rail.label).join(" / "),
   );
   check(
@@ -1469,9 +1530,13 @@ try {
 
   const genreFilms = await railState("/browse?genre=sci-fi&type=films");
   check(
-    "the type filter narrows a genre without losing it",
-    genreFilms.rails.length === 1 &&
-      genreFilms.rails[0]?.label === "Popular sci-fi films" &&
+    "the type filter narrows a genre to its one-kind four cuts",
+    genreFilms.rails.length === 4 &&
+      genreFilms.rails.map((rail) => rail.label).join("|") ===
+        "Popular sci-fi films|Top rated sci-fi films|Hidden gem sci-fi films|Sci-fi films coming soon" &&
+      genreFilms.rails.map((rail) => rail.cards).join("/") === "3/3/3/2" &&
+      genreFilms.subtitle ===
+        "Popular, top rated, coming soon and hidden gems in sci-fi films." &&
       genreFilms.chips.find((chip) => chip.label === "Films")?.current === "true" &&
       genreFilms.genreChips.find((chip) => chip.label === "Sci-Fi")?.current === "true",
     `${genreFilms.rails.map((rail) => rail.label).join(" / ")}; ${genreFilms.chips
@@ -1482,10 +1547,19 @@ try {
   const genreUnknown = await railState("/browse?genre=banana");
   check(
     "an unknown genre falls back to the default page",
-    genreUnknown.heading === "Find something to watch" && genreUnknown.rails.length === 3,
+    genreUnknown.heading === "Find something to watch" &&
+      genreUnknown.rails.length === (christmasActive ? 4 : 3),
     `${genreUnknown.heading}; ${genreUnknown.rails.length} rails`,
   );
 
+  // Seasonal collections: the four rails while the window is open, and a
+  // closed-season panel that points back to the lists when it is not. The run's
+  // own date picks which state is asserted here; the unit tests pin both.
+  //
+  // The genre menu's disclosure is read from a genre page, not from the closed
+  // seasonal URL: a seasonal page steps the genre menu aside on purpose, and an
+  // unseeded genre with no credential yet would render the unconfigured panel.
+  await page.goto(`${BASE_URL}/browse?genre=sci-fi`, { waitUntil: "networkidle" });
   const moreGenres = await page.evaluate(() =>
     [...document.querySelectorAll('nav[aria-label="Filter by genre"] details a')].map((link) => ({
       label: link.textContent?.trim() ?? "",
@@ -1496,6 +1570,89 @@ try {
     "More genres reaches a non-featured genre",
     moreGenres.some((genre) => genre.label === "History" && genre.href === "/browse?genre=history"),
     moreGenres.map((genre) => `${genre.label}→${genre.href}`).join(" / "),
+  );
+
+  const seasonal = await railState("/browse?season=christmas");
+  if (christmasActive) {
+    check(
+      "an in-season collection draws its four rails under the season heading",
+      seasonal.heading === "Christmas" &&
+        seasonal.subtitle === "Films and series for the festive season." &&
+        seasonal.rails.map((rail) => rail.label).join("|") ===
+          "Popular Christmas films|Popular Christmas series|Top rated Christmas films|Top rated Christmas series" &&
+        seasonal.rails.map((rail) => rail.cards).join("/") === "6/3/3/3",
+      `${seasonal.heading}: ${seasonal.rails.map((rail) => `${rail.label}:${rail.cards}`).join(" / ")} — “${seasonal.subtitle}”`,
+    );
+  } else {
+    const offSeason = await page.evaluate(() => ({
+      text: document.querySelector("main")?.innerText ?? "",
+      rails: document.querySelectorAll("main [data-rail]").length,
+      back: [...document.querySelectorAll("main a")].find(
+        (link) => link.textContent?.trim() === "Browse everything",
+      )?.getAttribute("href"),
+    }));
+    check(
+      "an off-season collection says so and offers the way back",
+      seasonal.heading === "Christmas" &&
+        seasonal.rails.length === 0 &&
+        seasonal.subtitle === "Out of season. Christmas returns on 15 November." &&
+        offSeason.text.includes("This collection is out of season.") &&
+        offSeason.rails === 0 &&
+        offSeason.back === "/browse",
+      `${seasonal.heading}; ${offSeason.rails} rails; back ${offSeason.back}; “${seasonal.subtitle}”`,
+    );
+  }
+  check(
+    "a seasonal page marks the current season and steps the genre menu aside",
+    (christmasActive
+      ? seasonal.seasonChips.filter((chip) => chip.current === "true").length === 1 &&
+        seasonal.seasonChips.find((chip) => chip.current === "true")?.label === "Christmas"
+      : seasonal.seasonChips.every((chip) => chip.current !== "true")) &&
+      seasonal.genreNav === 0 &&
+      seasonal.genreChips.length === 0,
+    `chips ${seasonal.seasonChips.map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`).join(" / ") || "(none)"}; genre nav ${seasonal.genreNav}`,
+  );
+
+  const seasonalFilms = await railState("/browse?season=christmas&type=films");
+  check(
+    "the kind filter narrows a collection to its film rails",
+    seasonalFilms.heading === "Christmas" &&
+      seasonalFilms.chips.find((chip) => chip.label === "Films")?.current === "true" &&
+      (christmasActive
+        ? seasonalFilms.rails.map((rail) => rail.label).join("|") ===
+            "Popular Christmas films|Top rated Christmas films" &&
+          seasonalFilms.rails.map((rail) => rail.cards).join("/") === "6/3" &&
+          seasonalFilms.subtitle === "Christmas films." &&
+          seasonalFilms.rails.every((rail) => rail.hrefs.every((href) => href.startsWith("/browse/movie/")))
+        : seasonalFilms.rails.length === 0 &&
+          seasonalFilms.subtitle === "Out of season. Christmas returns on 15 November."),
+    `${seasonalFilms.rails.map((rail) => `${rail.label}:${rail.cards}`).join(" / ") || "(off season)"}; “${seasonalFilms.subtitle}”`,
+  );
+
+  // A collection whose window is closed today, whichever one that is, is a live
+  // URL with no upstream call: the page explains the window instead of a 404.
+  const closedSlug = ["halloween", "valentines", "summer"].find((slug) => !seasonActiveToday(slug));
+  const discoverBeforeClosed = tmdbRequests.length;
+  await page.goto(`${BASE_URL}/browse?season=${closedSlug}`, { waitUntil: "networkidle" });
+  const closedSeason = await page.evaluate(() => ({
+    text: document.querySelector("main")?.innerText ?? "",
+    rails: document.querySelectorAll("main [data-rail]").length,
+    heading: document.querySelector("h1")?.textContent?.trim() ?? "",
+    back: [...document.querySelectorAll("main a")].find(
+      (link) => link.textContent?.trim() === "Browse everything",
+    )?.getAttribute("href"),
+  }));
+  const discoverAfterClosed = tmdbRequests.length;
+  check(
+    "an out-of-season collection is a live URL that explains the window and calls TMDB nothing",
+    closedSeason.rails === 0 &&
+      closedSeason.text.includes("This collection is out of season.") &&
+      closedSeason.text.includes("runs from") &&
+      closedSeason.back === "/browse" &&
+      discoverAfterClosed === discoverBeforeClosed,
+    `season ${closedSlug}: ${closedSeason.heading}, ${closedSeason.rails} rails, ${
+      discoverAfterClosed - discoverBeforeClosed
+    } discover call(s)`,
   );
 
   await page.goto(`${BASE_URL}/browse?genre=horror&type=series`, { waitUntil: "networkidle" });
@@ -1548,6 +1705,18 @@ try {
     "browse-genre-sci-fi-films",
     "on the genre page narrowed to films",
     "/browse?genre=sci-fi&type=films",
+  );
+  const seasonalShots = await captureMatrix(
+    page,
+    "browse-season-christmas",
+    "on a seasonal collection",
+    "/browse?season=christmas",
+  );
+  const seasonalFilmsShots = await captureMatrix(
+    page,
+    "browse-season-christmas-films",
+    "on a seasonal collection narrowed to films",
+    "/browse?season=christmas&type=films",
   );
   const titleGenreShots = await captureMatrix(
     page,
@@ -1627,12 +1796,15 @@ try {
   // keep the claim, so every card's link is checked against the filter.
   await page.setViewportSize({ width: 375, height: 812 });
   const films = await railState("/browse?type=films");
+  const previewFilmsSuffix = christmasActive ? "|Christmas films" : "";
+  const previewFilmsCards = christmasActive ? "/6" : "";
   check(
     "the films filter drops the series rail and re-sources the popular one",
-    films.rails.map((rail) => rail.label).join("|") === "Popular films this week|Films in cinemas soon" &&
-      films.rails.map((rail) => rail.cards).join("/") === "15/12" &&
+    films.rails.map((rail) => rail.label).join("|") ===
+      `Popular films this week|Films in cinemas soon${previewFilmsSuffix}` &&
+      films.rails.map((rail) => rail.cards).join("/") === `15/12${previewFilmsCards}` &&
       films.rails.every((rail) => rail.hrefs.every((href) => href.startsWith("/browse/movie/"))),
-    `${films.rails.length} rails, ${films.rails.map((rail) => `${rail.hrefs.length} links`).join(" / ")}`,
+    `${films.rails.length} rails, ${films.rails.map((rail) => `${rail.label}:${rail.hrefs.length} links`).join(" / ")}`,
   );
   check(
     "the films chip is the current one, and its link is the current URL",
@@ -1644,12 +1816,15 @@ try {
 
   await page.setViewportSize({ width: 375, height: 812 });
   const series = await railState("/browse?type=series");
+  const previewSeriesSuffix = christmasActive ? "|Christmas series" : "";
+  const previewSeriesCards = christmasActive ? "/3" : "";
   check(
     "the series filter drops the cinema rail and re-sources the popular one",
-    series.rails.map((rail) => rail.label).join("|") === "Popular series this week|Airing this week" &&
-      series.rails.map((rail) => rail.cards).join("/") === "12/12" &&
+    series.rails.map((rail) => rail.label).join("|") ===
+      `Popular series this week|Airing this week${previewSeriesSuffix}` &&
+      series.rails.map((rail) => rail.cards).join("/") === `12/12${previewSeriesCards}` &&
       series.rails.every((rail) => rail.hrefs.every((href) => href.startsWith("/browse/tv/"))),
-    `${series.rails.length} rails, ${series.rails.map((rail) => `${rail.hrefs.length} links`).join(" / ")}`,
+    `${series.rails.length} rails, ${series.rails.map((rail) => `${rail.label}:${rail.hrefs.length} links`).join(" / ")}`,
   );
   const seriesShots = await captureMatrix(page, "browse-series", "on the series filter", "/browse?type=series");
 
@@ -1663,7 +1838,8 @@ try {
   check(
     "an edited ?type= renders All instead of 404ing",
     unknownResponse?.status() === 200 &&
-      unknown.rails.join("|") === "popular|cinemas|airing" &&
+      unknown.rails.join("|") ===
+        (christmasActive ? "popular|cinemas|airing|season-preview" : "popular|cinemas|airing") &&
       unknown.current.join("") === "All",
     `status ${unknownResponse?.status()}, ${unknown.rails.join(" / ")}, current ${unknown.current.join(" ")}`,
   );
@@ -4210,10 +4386,11 @@ try {
   );
   check(
     "one failed rail keeps its heading and says why, beside the rails that worked",
-    partial.length === 3 &&
+    partial.length === (christmasActive ? 4 : 3) &&
       (partial[0]?.cards ?? 0) >= 12 &&
       partial[2]?.cards === 0 &&
-      partial[2]?.note.includes("didn’t answer"),
+      partial[2]?.note.includes("didn’t answer") &&
+      partial.slice(3).every((section) => section.cards > 0),
     `${partial.map((section) => `${section.label}:${section.cards}`).join(" / ")} — “${partial[2]?.note}”`,
   );
   await page.evaluate(() => {
@@ -4699,10 +4876,12 @@ try {
       "",
       ...emptyShots.map((name) => `- \`${name}\` (empty state)`),
       ...wallShots.map((name) => `- \`${name}\` (home, Just added then three rails)`),
-      ...browseShots.map((name) => `- \`${name}\` (browse, three rails)`),
-      ...genreShots.map((name) => `- \`${name}\` (a genre page, both kinds)`),
+      ...browseShots.map((name) => `- \`${name}\` (browse, three rails plus the in-season preview when one is open)`),
+      ...genreShots.map((name) => `- \`${name}\` (a genre page, all universal cuts for both kinds)`),
       ...genreUpcomingShots.map((name) => `- \`${name}\` (a genre page, coming soon)`),
       ...genreFilmsShots.map((name) => `- \`${name}\` (a genre page narrowed to films)`),
+      ...seasonalShots.map((name) => `- \`${name}\` (a seasonal collection, both kinds)`),
+      ...seasonalFilmsShots.map((name) => `- \`${name}\` (a seasonal collection narrowed to films)`),
       ...titleGenreShots.map((name) => `- \`${name}\` (a title's genre chips)`),
       "- `poster-genre-375-dark.png`, `poster-genre-375-light.png` (the card meta line with its genre)",
       ...filmsShots.map((name) => `- \`${name}\` (browse, the films filter)`),

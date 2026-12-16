@@ -353,14 +353,60 @@ export const SERIES_ON_AIR_FIXTURES = [
 ].map((title) => ({ ...title, mediaType: "tv", overview: "", backdropPath: null, voteAverage: null }));
 
 /**
- * The four genre rows the capture photographs.
+ * The extra genre cuts and Christmas rows the expanded browse evidence
+ * photographs.
  *
- * They reference the same fixture objects as the shelf rows, so a title's
- * payload keeps the rich detail fields the title-page evidence needs. The row
- * ids are the literals `src/lib/genres.ts` builds (`genre:<kind>:<id>:<sort>`);
- * a drift shows up as an empty rail in the capture.
+ * The top-rated and hidden-gems fixtures share no title with the popular rail
+ * on purpose: sibling rails dedupe in draw order, so a shared title would
+ * silently shorten the later rail. The posters are real TMDB paths checked once;
+ * the ids repeat the row ids `src/lib/genres.ts` and `src/lib/seasons.ts` build,
+ * so a drift shows up as a missing rail in the capture.
  */
-const ALL_FIXTURES = [...SHELF_FIXTURES, ...FILMS_UPCOMING_FIXTURES, ...SERIES_ON_AIR_FIXTURES];
+export const GENRE_CUT_FIXTURES = [
+  { tmdbId: 1124, mediaType: "movie", title: "The Prestige", year: 2006, posterPath: "/Ag2B2KHKQPukjH7WutmgnnSNurZ.jpg", genres: ["Science Fiction", "Drama"], genreIds: [878, 18] },
+  { tmdbId: 9693, mediaType: "movie", title: "Children of Men", year: 2006, posterPath: "/k9IAS4TehZFcKi4HVByxZNPfqex.jpg", genres: ["Science Fiction", "Thriller"], genreIds: [878, 53] },
+  { tmdbId: 17431, mediaType: "movie", title: "Moon", year: 2009, posterPath: "/35IU0Mq0zFsN1mYwDGts5mKc77n.jpg", genres: ["Science Fiction", "Drama"], genreIds: [878, 18] },
+  { tmdbId: 300668, mediaType: "movie", title: "Annihilation", year: 2018, posterPath: "/4YRplSk6BhH6PRuE9gfyw9byUJ6.jpg", genres: ["Science Fiction", "Horror"], genreIds: [878, 27] },
+  { tmdbId: 49047, mediaType: "movie", title: "Gravity", year: 2013, posterPath: "/kZ2nZw8D681aphje8NJi8EfbL1U.jpg", genres: ["Science Fiction", "Thriller"], genreIds: [878, 53] },
+  { tmdbId: 264660, mediaType: "movie", title: "Ex Machina", year: 2015, posterPath: "/dmJW8IAKHKxFNiUnoDR7JfsK7Rp.jpg", genres: ["Science Fiction", "Thriller"], genreIds: [878, 53] },
+  { tmdbId: 95396, mediaType: "tv", title: "Severance", year: 2022, posterPath: "/pPHpeI2X1qEd1CS1SeyrdhZ4qnT.jpg", genres: ["Sci-Fi & Fantasy", "Drama"], genreIds: [10765, 18] },
+  { tmdbId: 70523, mediaType: "tv", title: "Dark", year: 2017, posterPath: "/wiiyc3m6HKaQhFBYeuM7ySCNQsG.jpg", genres: ["Sci-Fi & Fantasy", "Mystery"], genreIds: [10765, 9648] },
+  { tmdbId: 42009, mediaType: "tv", title: "Black Mirror", year: 2011, posterPath: "/seN6rRfN0I6n8iDXjlSMk1QjNcq.jpg", genres: ["Sci-Fi & Fantasy", "Drama"], genreIds: [10765, 18] },
+  { tmdbId: 63639, mediaType: "tv", title: "The Expanse", year: 2015, posterPath: "/8djpxDeWpINnGhjpFXQjnBe6zbx.jpg", genres: ["Sci-Fi & Fantasy", "Drama"], genreIds: [10765, 18] },
+  { tmdbId: 57243, mediaType: "tv", title: "Doctor Who", year: 2005, posterPath: "/lHfmc6d8pOVFrD0eOKPiDbjeucG.jpg", genres: ["Sci-Fi & Fantasy", "Action & Adventure"], genreIds: [10765, 10759] },
+  { tmdbId: 81349, mediaType: "tv", title: "Devs", year: 2020, posterPath: "/uv63iNWOh69bSJYJQZjiX6n8B3m.jpg", genres: ["Sci-Fi & Fantasy", "Drama"], genreIds: [10765, 18] },
+].map((title) => ({ ...title, overview: "", backdropPath: null, voteAverage: null }));
+
+export const SEASONAL_FIXTURES = [
+  { tmdbId: 771, mediaType: "movie", title: "Home Alone", year: 1990, posterPath: "/onTSipZ8R3bliBdKfPtsDuHTdlL.jpg" },
+  { tmdbId: 10719, mediaType: "movie", title: "Elf", year: 2003, posterPath: "/oOleziEempUPu96jkGs0Pj6tKxj.jpg" },
+  { tmdbId: 5255, mediaType: "movie", title: "The Polar Express", year: 2004, posterPath: "/eOoCzH0MqeGr2taUZO4SwG416PF.jpg" },
+  { tmdbId: 508965, mediaType: "movie", title: "Klaus", year: 2019, posterPath: "/q125RHUDgR4gjwh1QkfYuJLYkL.jpg" },
+  { tmdbId: 508, mediaType: "movie", title: "Love Actually", year: 2003, posterPath: "/7QPeVsr9rcFU9Gl90yg0gTOTpVv.jpg" },
+  { tmdbId: 360920, mediaType: "movie", title: "The Grinch", year: 2018, posterPath: "/Al7DMUp8bqUN4JwXVNxfJYyv5cH.jpg" },
+  { tmdbId: 562, mediaType: "movie", title: "Die Hard", year: 1988, posterPath: "/7Bjd8kfmDSOzpmhySpEhkUyK2oH.jpg" },
+  { tmdbId: 1581, mediaType: "movie", title: "The Holiday", year: 2006, posterPath: "/h1ITOpvJN3Tw4Sy60w2QTfYMvdd.jpg" },
+  { tmdbId: 11395, mediaType: "movie", title: "The Santa Clause", year: 1994, posterPath: "/hvV2rI60qOYELT7tHHLpxtafnBZ.jpg" },
+  { tmdbId: 155631, mediaType: "tv", title: "The Santa Clauses", year: 2022, posterPath: "/fWTQBoKfGdn6n2UaD7TQp9WxeHO.jpg" },
+  { tmdbId: 95612, mediaType: "tv", title: "Home for Christmas", year: 2019, posterPath: "/y6a5DxPZnwnt8IvDr4qnCSPh66h.jpg" },
+  { tmdbId: 111625, mediaType: "tv", title: "Dash & Lily", year: 2020, posterPath: "/eqBW1sqUxtOf1arBUAWNPJP5msD.jpg" },
+  { tmdbId: 321777, mediaType: "tv", title: "A Christmas Carol", year: 2019, posterPath: "/jVt8wyiVxmqozjTcNIIK64REp2H.jpg" },
+  { tmdbId: 114649, mediaType: "tv", title: "How to Ruin Christmas", year: 2020, posterPath: "/shXZvITyeSbiH55UaUyp3ZMCBNp.jpg" },
+  { tmdbId: 94587, mediaType: "tv", title: "Merry Happy Whatever", year: 2019, posterPath: "/u13IRqOMXLZ4G7xrwosgUV8KJAj.jpg" },
+].map((title) => ({ ...title, overview: "", backdropPath: null, voteAverage: null }));
+
+/**
+ * The eight genre rows the capture photographs: two cuts per kind on top of the
+ * original popular/upcoming pair. The extra cuts are optional in the seam, so
+ * each needs at least three titles to survive the thin-rail drop.
+ */
+const ALL_FIXTURES = [
+  ...SHELF_FIXTURES,
+  ...FILMS_UPCOMING_FIXTURES,
+  ...SERIES_ON_AIR_FIXTURES,
+  ...GENRE_CUT_FIXTURES,
+  ...SEASONAL_FIXTURES,
+];
 const fixture = (tmdbId) => ALL_FIXTURES.find((title) => title.tmdbId === tmdbId);
 
 export const SCI_FI_POPULAR_FILMS = [438631, 624860, 634649].map(fixture).filter(Boolean);
@@ -370,6 +416,18 @@ export const SCI_FI_UPCOMING_FILMS = [1368337, 1003596].map(fixture).filter(Bool
 // "coming soon" rail beside its own popular rail would make the screenshot an
 // argument against the copy rather than for it.
 export const SCI_FI_UPCOMING_SERIES = [213375].map(fixture).filter(Boolean);
+export const SCI_FI_TOP_RATED_FILMS = [1124, 9693, 17431].map(fixture).filter(Boolean);
+export const SCI_FI_TOP_RATED_SERIES = [95396, 70523, 42009].map(fixture).filter(Boolean);
+export const SCI_FI_HIDDEN_GEMS_FILMS = [300668, 49047, 264660].map(fixture).filter(Boolean);
+export const SCI_FI_HIDDEN_GEMS_SERIES = [63639, 57243, 81349].map(fixture).filter(Boolean);
+
+// Christmas only: the row ids are the literals `src/lib/seasons.ts` builds. The
+// preview on the default browse page reads the popular film row; the page's
+// other three rails are its top-rated pair and popular series.
+export const CHRISTMAS_POPULAR_FILMS = [771, 10719, 5255, 508965, 508, 360920].map(fixture).filter(Boolean);
+export const CHRISTMAS_TOP_RATED_FILMS = [562, 1581, 11395].map(fixture).filter(Boolean);
+export const CHRISTMAS_POPULAR_SERIES = [155631, 95612, 111625].map(fixture).filter(Boolean);
+export const CHRISTMAS_TOP_RATED_SERIES = [321777, 114649, 94587].map(fixture).filter(Boolean);
 
 /**
  * The title page's discovery rails, keyed by the row id the metadata seam
@@ -695,6 +753,56 @@ export function seedRows({ dbPath = DB_PATH, fetchedAt = new Date() } = {}) {
       dbPath,
       rowId: "genre:tv:10765:upcoming",
       titles: SCI_FI_UPCOMING_SERIES,
+      fetchedAt,
+    }),
+    "genre:movie:878:top-rated": writeRow({
+      dbPath,
+      rowId: "genre:movie:878:top-rated",
+      titles: SCI_FI_TOP_RATED_FILMS,
+      fetchedAt,
+    }),
+    "genre:tv:10765:top-rated": writeRow({
+      dbPath,
+      rowId: "genre:tv:10765:top-rated",
+      titles: SCI_FI_TOP_RATED_SERIES,
+      fetchedAt,
+    }),
+    "genre:movie:878:hidden-gems": writeRow({
+      dbPath,
+      rowId: "genre:movie:878:hidden-gems",
+      titles: SCI_FI_HIDDEN_GEMS_FILMS,
+      fetchedAt,
+    }),
+    "genre:tv:10765:hidden-gems": writeRow({
+      dbPath,
+      rowId: "genre:tv:10765:hidden-gems",
+      titles: SCI_FI_HIDDEN_GEMS_SERIES,
+      fetchedAt,
+    }),
+    // The Christmas rows: the seasonal page draws all four, and the default
+    // browse preview reads the popular film row while Christmas is active.
+    "season:christmas:movie:popular": writeRow({
+      dbPath,
+      rowId: "season:christmas:movie:popular",
+      titles: CHRISTMAS_POPULAR_FILMS,
+      fetchedAt,
+    }),
+    "season:christmas:tv:popular": writeRow({
+      dbPath,
+      rowId: "season:christmas:tv:popular",
+      titles: CHRISTMAS_POPULAR_SERIES,
+      fetchedAt,
+    }),
+    "season:christmas:movie:top-rated": writeRow({
+      dbPath,
+      rowId: "season:christmas:movie:top-rated",
+      titles: CHRISTMAS_TOP_RATED_FILMS,
+      fetchedAt,
+    }),
+    "season:christmas:tv:top-rated": writeRow({
+      dbPath,
+      rowId: "season:christmas:tv:top-rated",
+      titles: CHRISTMAS_TOP_RATED_SERIES,
       fetchedAt,
     }),
     // The title rails are written before `trending-week` so the full fixture

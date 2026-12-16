@@ -1,7 +1,27 @@
 import type { BrowseFilter } from "@/lib/browse-filter";
 import { todayIso } from "@/lib/format";
 import { searchVariants } from "@/lib/search";
-import { genreBySlug, genreKindFor, genreKindsFor, genreRailLabel, genreRowId, type GenreSort } from "@/lib/genres";
+import {
+  genreBySlug,
+  genreKindFor,
+  genreRailLabel,
+  genreRailSpecs,
+  genreRowId,
+  type GenreCut,
+  type GenreMedia,
+  type GenreSort,
+} from "@/lib/genres";
+import {
+  activeSeasons,
+  seasonBySlug,
+  seasonPreviewLabel,
+  seasonRailLabel,
+  seasonRailsFor,
+  seasonRowId,
+  type SeasonCut,
+  type SeasonDef,
+  type SeasonMedia,
+} from "@/lib/seasons";
 import { readTmdbCredential } from "@/server/settings";
 import {
   mergeTitlePayload,
@@ -103,7 +123,10 @@ function describeFailure(error: unknown): string {
  * a stale cache beats an error screen. `force` is the "try again" path, which
  * bypasses freshness but still falls back to the saved list if the fetch fails.
  */
-export async function getRow(rowId: RowId, { force = false }: { force?: boolean } = {}): Promise<ShelfResult> {
+export async function getRow(
+  rowId: RowId,
+  { force = false, allowEmpty = false }: { force?: boolean; allowEmpty?: boolean } = {},
+): Promise<ShelfResult> {
   const snapshot = readRowSnapshot(rowId);
   const cached = snapshot ? readCachedTitles(snapshot.items) : [];
   const complete = snapshot !== null && cached.length === snapshot.items.length && cached.length > 0;
@@ -123,7 +146,13 @@ export async function getRow(rowId: RowId, { force = false }: { force?: boolean 
 
   try {
     const titles = await fetchRow(credential, rowId);
-    if (titles.length === 0) throw new Error("TMDB returned no usable titles");
+    if (titles.length === 0) {
+      // A required row treats an empty answer as a failed fetch; an optional
+      // rail (top rated, hidden gems, a seasonal cut) treats it as an honest
+      // "nothing here", which the page drops rather than rendering as an error.
+      if (allowEmpty) return { titles: [], fetchedAt: new Date(), state: "fresh" };
+      throw new Error("TMDB returned no usable titles");
+    }
 
     const fetchedAt = new Date();
     writeRowSnapshot(rowId, titles, fetchedAt);
@@ -144,8 +173,12 @@ export async function getRow(rowId: RowId, { force = false }: { force?: boolean 
 /**
  * One rail a page has asked for, before its row is resolved: what to call it,
  * which `shelf` row backs it, and which section of the page it is.
+ *
+ * `optional` marks a rail whose emptiness is an answer rather than a failure:
+ * the seam asks TMDB without turning an empty result into an error, and drops
+ * an empty or thin rail when its neighbours have something to show.
  */
-type SectionSpec = { id: BrowseSection["id"]; rowId: RowId; label: string };
+type SectionSpec = { id: BrowseSection["id"]; rowId: RowId; label: string; optional?: boolean };
 
 /**
  * The rails each kind filter shows, in the order they are drawn.
@@ -191,40 +224,125 @@ export async function getBrowseSections({
   filter = "all",
   genre = null,
   sort = "popular",
+  season = null,
+  withSeasonPreview = false,
+  now = new Date(),
   force = false,
 }: {
   filter?: BrowseFilter;
   genre?: string | null;
   sort?: GenreSort;
+  /** A seasonal collection slug; off-season it resolves to no rails. */
+  season?: string | null;
+  /** The default browse page asks for one preview rail of the active season. */
+  withSeasonPreview?: boolean;
+  /** Injectable clock, so the seasonal window is testable. */
+  now?: Date;
   force?: boolean;
 } = {}): Promise<BrowseSection[]> {
   const definition = genreBySlug(genre);
-  if (!definition) return resolveSections(BROWSE_SECTIONS[filter], force);
+  if (definition) {
+    // `genreRailSpecs` is the same answer the page's subtitle and missing-kind
+    // panel use, so the sentence and the rows cannot disagree about which kinds
+    // and cuts this genre draws.
+    const specs: SectionSpec[] = genreRailSpecs(definition, filter, sort).map(({ mediaType, cut }) => ({
+      id: `genre-${mediaType === "movie" ? "films" : "series"}-${cut}` as BrowseSection["id"],
+      rowId: genreRowId(mediaType, genreKindFor(definition, mediaType)!.id, cut),
+      label: genreRailLabel(definition, mediaType, cut),
+      optional: cut !== "popular" && cut !== "upcoming",
+    }));
+    return resolveSections(specs, force, { dropOptional: true });
+  }
 
-  // `genreKindsFor` is the same answer the page's subtitle and missing-kind
-  // panel use, so the sentence and the rows cannot disagree about which kinds
-  // this genre has.
-  const specs: SectionSpec[] = genreKindsFor(definition, filter).map((kind) => ({
-    id: kind === "movie" ? "genre-films" : "genre-series",
-    rowId: genreRowId(kind, genreKindFor(definition, kind)!.id, sort),
-    label: genreRailLabel(definition, kind, sort),
-  }));
+  const seasonDef = seasonBySlug(season);
+  if (seasonDef) {
+    // Off-season is a closed window, not an error: no upstream call and no
+    // cached seasonal row may leak into a page the calendar says is out of
+    // season. The page explains the window and offers the way back.
+    if (!activeSeasons(now).some((candidate) => candidate.slug === seasonDef.slug)) return [];
+    const specs: SectionSpec[] = seasonRailsFor(filter).map(({ mediaType, cut }) => ({
+      id: `season-${mediaType === "movie" ? "films" : "series"}-${cut}` as BrowseSection["id"],
+      rowId: seasonRowId(seasonDef.slug, mediaType, cut),
+      label: seasonRailLabel(seasonDef, mediaType, cut),
+      optional: cut === "top-rated",
+    }));
+    return resolveSections(specs, force, { dropOptional: true });
+  }
 
-  return resolveSections(specs, force);
+  const fixed = await resolveSections(BROWSE_SECTIONS[filter], force);
+  if (!withSeasonPreview) return fixed;
+
+  const previewSeason = activeSeasons(now)[0];
+  if (!previewSeason) return fixed;
+
+  const mediaType: SeasonMedia = filter === "series" ? "tv" : "movie";
+  const preview: SectionSpec = {
+    id: "season-preview",
+    rowId: seasonRowId(previewSeason.slug, mediaType, "popular"),
+    label: seasonPreviewLabel(previewSeason, filter),
+    optional: true,
+  };
+  const resolved = await resolveSections([preview], force, { dropOptional: true });
+  return resolved[0] && resolved[0].titles.length > 0 ? [...fixed, ...resolved] : fixed;
 }
 
-function resolveSections(specs: readonly SectionSpec[], force: boolean): Promise<BrowseSection[]> {
-  return Promise.all(
+/** A rail with fewer titles than this is "thin" and yields to fuller roommates. */
+const THIN_RAIL = 3;
+
+/** Resolves rails in parallel; opt-in cleanup drops optional empty/thin rails. */
+async function resolveSections(
+  specs: readonly SectionSpec[],
+  force: boolean,
+  { dropOptional = false }: { dropOptional?: boolean } = {},
+): Promise<BrowseSection[]> {
+  const resolved = await Promise.all(
     specs.map(async (section) => {
-      const result = await getRow(section.rowId, { force });
+      const result = await getRow(section.rowId, { force, allowEmpty: section.optional === true });
       return {
-        id: section.id,
-        label: section.label,
-        titles: result.titles,
-        state: result.state,
-      } satisfies BrowseSection;
+        section,
+        value: {
+          id: section.id,
+          label: section.label,
+          titles: result.titles,
+          state: result.state,
+        } satisfies BrowseSection,
+      };
     }),
   );
+
+  if (!dropOptional) return resolved.map(({ value }) => value);
+
+  // Sibling cuts ask different questions, so the same title can appear in more
+  // than one rail (a popular hit with a high rating, say). Remove repeats from
+  // later rails in draw order so the page never shows the same poster twice.
+  const seen = new Set<string>();
+  const deduped = resolved.map(({ section, value }) => {
+    const titles = value.titles.filter((title) => {
+      const key = `${title.mediaType}:${title.tmdbId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    return { section, value: { ...value, titles } };
+  });
+
+  // Optional rails carry a quality floor (a vote floor or a narrower cut), so
+  // one can come back empty or with only a couple of titles. Drop empties
+  // always; drop thin rails only when a fuller rail is on the same page, so a
+  // genuinely small genre still shows what TMDB has.
+  const nonEmpty = deduped
+    .filter(({ section, value }) => !section.optional || value.titles.length > 0)
+    .map(({ value }) => value);
+  const hasFull = nonEmpty.some((value) => value.titles.length >= THIN_RAIL);
+  if (!hasFull) return nonEmpty;
+
+  const kept = deduped
+    .filter(({ section, value }) => {
+      if (!section.optional) return true;
+      return value.titles.length >= THIN_RAIL;
+    })
+    .map(({ value }) => value);
+  return kept.length > 0 ? kept : nonEmpty;
 }
 
 /**

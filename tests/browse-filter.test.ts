@@ -6,7 +6,9 @@ import {
   genreHref,
   parseBrowseFilter,
   parseBrowseGenre,
+  parseBrowseSeason,
   parseGenreSort,
+  seasonHref,
   subtitleFor,
   withRefresh,
 } from "@/lib/browse-filter";
@@ -119,6 +121,30 @@ describe("the genre filter", () => {
   it("keeps genre and order on a retry", () => {
     expect(withRefresh(filterHref({ path: "/browse", filter: "all", genre: "sci-fi" }))).toBe(
       "/browse?genre=sci-fi&refresh=1",
+    );
+  });
+});
+
+describe("the season filter", () => {
+  it("treats an unknown or absent season as none", () => {
+    expect(parseBrowseSeason(undefined)).toBeNull();
+    expect(parseBrowseSeason("")).toBeNull();
+    expect(parseBrowseSeason("banana")).toBeNull();
+    expect(parseBrowseSeason("christmas")).toBe("christmas");
+    expect(parseBrowseSeason("  summer  ")).toBe("summer");
+  });
+
+  it("writes a season parameter and drops genre/sort while it is set", () => {
+    expect(seasonHref("christmas")).toBe("/browse?season=christmas");
+    expect(filterHref({ path: "/browse", filter: "films", season: "halloween" })).toBe(
+      "/browse?type=films&season=halloween",
+    );
+    expect(
+      filterHref({ path: "/browse", filter: "all", genre: "sci-fi", sort: "upcoming", season: "summer" }),
+    ).toBe("/browse?season=summer");
+    // Leaving the seasonal page goes back to the genre or the default shelf.
+    expect(filterHref({ path: "/browse", filter: "all", genre: "sci-fi", season: null })).toBe(
+      "/browse?genre=sci-fi",
     );
   });
 });

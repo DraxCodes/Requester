@@ -25,11 +25,26 @@
 
 export type GenreMedia = "movie" | "tv";
 
-/** The two orderings a genre page can ask `/discover` for. */
+/**
+ * The cuts a genre page can draw. They are the universal cuts (`Popular`,
+ * `Top rated`, `Coming soon`, `Hidden gems`), not sub-topic keyword rails, and
+ * each is a parameterised `/discover` row like the original popular/upcoming
+ * pair.
+ */
+export type GenreCut = "popular" | "upcoming" | "top-rated" | "hidden-gems";
+
+/**
+ * The URL switch the genre page still understands. `upcoming` is the existing
+ * deep link to the coming-soon cut; the default view draws the sibling rails
+ * (popular, top rated, hidden gems) instead of a chip row.
+ */
 export type GenreSort = "popular" | "upcoming";
 
 /** The cache key a genre row lands in, and the row id the seam reads. */
-export type GenreRowId = `genre:${GenreMedia}:${number}:${GenreSort}`;
+export type GenreRowId = `genre:${GenreMedia}:${number}:${GenreCut}`;
+
+/** Which kind and cut each rail on a genre page is drawn from, in draw order. */
+export type GenreRailSpec = { mediaType: GenreMedia; cut: GenreCut };
 
 export type GenreKind = {
   /** TMDB's id for this genre in this media type. */
@@ -240,6 +255,37 @@ export function genreKindsFor(
   return kinds;
 }
 
+/**
+ * Which rails a genre page draws under one kind filter and ordering, in draw
+ * order.
+ *
+ * `?sort=upcoming` keeps its old narrow meaning: the coming-soon cut, one rail
+ * per kind. The default view draws the sibling cuts instead of a chip row: three
+ * per kind when both kinds exist (six rails, the cold-render cap), and all four
+ * when the kind filter leaves one kind. The page's subtitle, its missing-kind
+ * panel and the seam that fetches the rows all ask this one question.
+ */
+export function genreRailSpecs(
+  genre: GenreDef,
+  filter: "all" | "films" | "series",
+  sort: GenreSort,
+): GenreRailSpec[] {
+  const kinds = genreKindsFor(genre, filter);
+  if (kinds.length === 0) return [];
+  if (sort === "upcoming") return kinds.map((mediaType) => ({ mediaType, cut: "upcoming" }));
+
+  const cuts: GenreCut[] =
+    kinds.length === 1
+      ? ["popular", "top-rated", "hidden-gems", "upcoming"]
+      : ["popular", "top-rated", "hidden-gems"];
+
+  const specs: GenreRailSpec[] = [];
+  for (const cut of cuts) {
+    for (const mediaType of kinds) specs.push({ mediaType, cut });
+  }
+  return specs;
+}
+
 /** The genre a title's (kind, id) belongs to, by id first and name second. */
 export function genreForTitle(
   mediaType: GenreMedia,
@@ -318,9 +364,9 @@ export function titleGenres(
 export function genreRowId(
   mediaType: GenreMedia,
   genreId: number,
-  sort: GenreSort,
+  cut: GenreCut,
 ): GenreRowId {
-  return `genre:${mediaType}:${genreId}:${sort}`;
+  return `genre:${mediaType}:${genreId}:${cut}`;
 }
 
 function sentenceCase(value: string): string {
@@ -339,15 +385,18 @@ function kindNoun(genre: GenreDef, mediaType: GenreMedia): string | null {
   return `${name.toLowerCase()} ${mediaType === "movie" ? "films" : "series"}`;
 }
 
-/** The heading on a genre rail: "Popular sci-fi films" / "… coming soon". */
+/** The heading on a genre rail: "Popular sci-fi films", "Top rated …". */
 export function genreRailLabel(
   genre: GenreDef,
   mediaType: GenreMedia,
-  sort: GenreSort,
+  cut: GenreCut,
 ): string {
   const noun = kindNoun(genre, mediaType);
   if (!noun) return "";
-  return sort === "upcoming" ? sentenceCase(`${noun} coming soon`) : `Popular ${noun}`;
+  if (cut === "upcoming") return sentenceCase(`${noun} coming soon`);
+  if (cut === "top-rated") return `Top rated ${noun}`;
+  if (cut === "hidden-gems") return `Hidden gem ${noun}`;
+  return `Popular ${noun}`;
 }
 
 /**
@@ -359,21 +408,21 @@ export function genreSubtitle(
   filter: "all" | "films" | "series",
   sort: GenreSort,
 ): string {
-  const nouns = genreKindsFor(genre, filter).map((kind) => kindNoun(genre, kind)!);
+  const kinds = genreKindsFor(genre, filter);
+  const nouns = kinds.map((kind) => kindNoun(genre, kind)!);
   if (nouns.length === 0) return "";
 
-  if (nouns.length === 1) {
-    const noun = nouns[0]!;
-    return sort === "upcoming"
-      ? `${sentenceCase(noun)} coming soon.`
-      : `Popular ${noun}.`;
+  const joined = nouns.length === 1 ? nouns[0]! : `${nouns[0]} and ${nouns.slice(1).join(" and ")}`;
+
+  if (sort === "upcoming") {
+    return nouns.length === 1
+      ? `${sentenceCase(joined)} coming soon.`
+      : `${sentenceCase(nouns[0]!)} and ${nouns.slice(1).join(" and ")} coming soon.`;
   }
 
-  const [first, ...rest] = nouns;
-  return sort === "upcoming"
-    ? `${sentenceCase(first!)} and ${rest.join(" and ")} coming soon.`
-    : `Popular ${first} and ${rest.join(" and ")}.`;
-}
+  return kinds.length === 1
+    ? `Popular, top rated, coming soon and hidden gems in ${joined}.`
+    : `Popular, top rated and hidden gems in ${joined}.`;}
 
 /** What to say when the chosen kind has no genre counterpart. */
 export function genreMissingKindCopy(

@@ -40,8 +40,16 @@ per-rail control.
 the catalogue and its slugs, pairing TMDB's two vocabularies where they are honest
 counterparts (a film's *Science Fiction* 878 with a series' *Sci-Fi & Fantasy* 10765, under
 `sci-fi`). A **genre chip** on a title page links to `/browse?genre=<slug>`; a **genre row**
-is a `shelf` row id `genre:<kind>:<id>:<sort>`. **Popular** and **Upcoming** are its two
-orders; upcoming is a window opening today, and no row prints a date.
+is a `shelf` row id `genre:<kind>:<id>:<sort>`. The cuts are **popular**, **top-rated**,
+**upcoming** (a window opening today; no row prints a date) and **hidden-gems**; a genre page
+draws the universal cuts as sibling rails and drops any optional rail that is empty or thin.
+
+**Season** — a calendar collection of the catalogue: Christmas, Halloween, Valentine’s,
+Summer. `src/lib/seasons.ts` owns the slugs, UTC date windows and copy. A **season row** is a
+`shelf` row id `season:<slug>:<kind>:<cut>`; a seasonal page (`/browse?season=<slug>`) is
+live all year, draws its rails only while the window is open and explains the dates when it
+is closed. An **in-season preview** is the one optional rail the default `/browse` adds while
+a window is open.
 
 **Media cache** — the `media_cache` table: a TMDB payload per `(tmdbId, mediaType)` with
 `fetchedAt`. It is a cache, so losing it costs a refetch and nothing else.

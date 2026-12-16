@@ -32,11 +32,14 @@ export function PosterRail({
   priority = false,
   availability,
   arrPresence,
+  className,
 }: {
   section: RailSection;
   priority?: boolean;
   availability?: AvailabilityMap;
   arrPresence?: ArrPresenceMap;
+  /** Spacing override for a rail placed inside a paired grid. */
+  className?: string;
 }) {
   const headingId = `rail-${section.id}`;
   const note =
@@ -56,7 +59,10 @@ export function PosterRail({
         : null;
 
   return (
-    <section data-rail-section={section.id} className="mt-10 first:mt-0 sm:mt-12">
+    <section
+      data-rail-section={section.id}
+      className={className ?? "mt-10 first:mt-0 sm:mt-12"}
+    >
       <h2
         id={headingId}
         className="text-lg font-semibold tracking-[-0.01em] text-foreground sm:text-xl"
