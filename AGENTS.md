@@ -178,34 +178,45 @@ Small atomic commits with a clear scope; never commit secrets or personal data; 
 ### Seat models
 
 The four agents are read-only lenses. Seats route to Surplus models behind the
-provider's minimum 80% discount floor — and **listed in the catalogue is not the
-same as routable**. A model whose sellers do not clear 80% fails before a token
-is spent, with "No marketplace sellers currently meet the minimum 80% estimated
-discount"; that stops a commit just as effectively as a 404.
+provider's route floor — now `/min20`, a **minimum 20% estimated discount** against
+the marketplace — and **listed in the catalogue is not the same as routable**. A model
+whose sellers do not clear the floor fails before a token is spent, with "No
+marketplace sellers currently meet the minimum 20% estimated discount"; that stops a
+commit just as effectively as a 404. The old `/min80` route required 80% and was
+removed from this project on 2026-12-16 because it no longer routed the chosen seats.
 
 Read the catalogue from the API, not the local tool:
 
 ```bash
-# 508 models with per-token pricing (list prices, per million after ×1e6)
+# per-token pricing (list prices, per million after ×1e6)
 curl -H "Authorization: Bearer $SURPLUS_API_KEY" \
-  https://api.surplusintelligence.ai/min80/v1/models
+  https://api.surplusintelligence.ai/min20/v1/models
 ```
 
 The `models` tool only reports what this machine already declares or advertises,
-so asking it "what is available" gives seven answers where the catalogue holds
-508. Prices below were read on 2026-11-18.
+so asking it "what is available" gives a handful of answers where the catalogue holds
+hundreds. Prices below were read on 2026-12-16 from `/min20`.
 
 | Model | in/M | out/M | Routable | Seat |
 | --- | --- | --- | --- | --- |
-| `deepseek-v4.1-flash-1017` | 0.036 | 0.50 | yes at 07:0x, **no** at 07:2x (best offer 65%) — input **text + image** | **chair, shape, experience gate** — `task-orchestrator`, `plan-architect`, `quality-gatekeeper` |
+| `deepseek-v4.1-flash-1214` | 0.120 | 0.54 | yes at the `/min20` floor — input **text + image**, efforts `none`/`low`/`high`/`max` | **default, chair, shape, experience gate** — session, `task-orchestrator`, `plan-architect`, `quality-gatekeeper` |
+| `deepseek-v4.1-flash-1017` | 0.165 | 0.72 | yes at the `/min20` floor — input **text + image** | previous default; spare |
 | `glm-5.3-flash` | 0.040 | 0.078 | yes | spare |
-| `qwen3.8-flash` | 0.150 | 0.47 | **no** — best offer 73.8% on 2026-11-18 | audit fallback; gate when routable |
+| `qwen3.8-flash` | 0.150 | 0.47 | depends on the route floor | audit fallback; gate when routable |
 | `glm-5.3` | 0.070 | 1.40 | yes — effort `low`/`high`/`max` only | **security audit** (`security-auditor`, council Risk) |
+| `gemini-4-neon` | 3.00 | 15.0 | yes — input **text + image + audio + video + file** | available for delegated work |
+| `gemini-4-hydrogen` | 1.50 | 7.50 | yes — input **text + image + audio + video + file** | available for delegated work |
 | `gemini-4-argon` | 2.00 | 10.0 | yes | escalation when a finding is contested |
 | `claude-sonnet-5` | 2.00 | 10.0 | yes | on request only |
-| `claude-haiku-5.5` | 0.100 | 0.50 | **no** — best offer 65% | — |
-| `deepseek-v4-pro` | 0.900 | 1.50 | **no** — best offer 72% | — |
+| `claude-haiku-5.5` | 0.100 | 0.50 | depends on the route floor | — |
+| `deepseek-v4-pro` | 0.90 | 1.50 | depends on the route floor | — |
 | `claude-opus-4.8` | 5.00 | 25.0 | not declared here | on request only |
+
+**2026-12-16:** the project left `/min80` for `/min20`, added
+`deepseek-v4.1-flash-1214`, `gemini-4-neon` and `gemini-4-hydrogen` to
+`opencode.json`, and moved the default, chair, shape and gate seats to
+`deepseek-v4.1-flash-1214`. The older notes below describe the previous floor and
+are kept as history; read "routable" against the current route floor.
 
 The seats moved on 2026-11-18 on **measured catch rate**, not price alone:
 
@@ -224,7 +235,7 @@ The seats moved on 2026-11-18 on **measured catch rate**, not price alone:
   moved to its written fallback mid-task. Gate and audit now share a lineage: a
   blind spot in one appears in both, which is exactly what two seats are meant to
   prevent. Treat a gate score from this period as one opinion, not two, and put the
-  gate back on `qwen3.8-flash` when its market clears 80%.
+  gate back on `qwen3.8-flash` when its market clears the route floor.
 - **Gate → `deepseek-v4.1-flash-1017`, by user decision on 2026-11-18.** It closes
   the reason the gate had been borrowing another seat: the catalogue lists its
   input modality as `text,image`, so a `perception` gate can open the
@@ -249,6 +260,19 @@ seat's model is unroutable, repoint it to the fallback named above, say why in t
 commit, and put it back when the market recovers. Probing a candidate is one
 `subagent` call with a one-token brief.
 
+### Delegated model options
+
+`opencode.json` declares `deepseek-v4.1-flash-1214` (default), `deepseek-v4.1-flash-1017`,
+`gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-argon`, `glm-5.3`, `glm-5.3-flash`,
+`qwen3.8-flash`, `claude-sonnet-5`, `claude-sonnet-4.6`, `claude-haiku-4.5` and
+`deepseek-v4-pro` under the Surplus provider. The user approved `deepseek-v4.1-flash-1214`
+and the Gemini "Antigravity" models (`gemini-4-neon` / `gemini-4-hydrogen`) for delegated
+work on this project. Pick by lens: **1214** for coding, orchestration, planning and
+image-aware gates (cheapest and vision-capable); **Neon** when a subagent needs the
+strongest reasoning; **Hydrogen** for a balance of speed, multimodal input and cost.
+Neon and Hydrogen are Gemini 4 family models; there is no separate `antigravity/*`
+model id in the `/min20` catalogue at the time of writing.
+
 ## Local Docker instances
 
 Two containers run this checkout: `requester` on **:3000** (production shape, `./data`) and
@@ -271,8 +295,8 @@ done. Details: `docs/notes/docker-dev.md`.
 
 ### Optional local models
 
-Cloud is the default: chair, shape and the experience gate all run DeepSeek 4.1
-Flash, audit runs GLM 5.3. Local models are an opt-in fallback for privacy, offline
+Cloud is the default: chair, shape, the experience gate and the default session run
+DeepSeek 4.1 Flash 1214, audit runs GLM 5.3. Local models are an opt-in fallback for privacy, offline
 work, or unlimited throughput — **not a cost saving**.
 
 ### Security audit briefs
