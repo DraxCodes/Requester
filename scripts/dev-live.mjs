@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
+import os from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import nextEnv from "@next/env";
@@ -71,10 +72,25 @@ export function devDatabaseIsIsolated(env = process.env) {
 function run(command, args) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, { stdio: "inherit" });
-    child.on("error", reject);
-    child.on("exit", (code) => {
+    const onSigTerm = () => child.kill("SIGTERM");
+    const onSigInt = () => child.kill("SIGINT");
+    const detach = () => {
+      process.off("SIGTERM", onSigTerm);
+      process.off("SIGINT", onSigInt);
+    };
+    process.on("SIGTERM", onSigTerm);
+    process.on("SIGINT", onSigInt);
+    child.on("error", (error) => {
+      detach();
+      reject(error);
+    });
+    child.on("exit", (code, signal) => {
+      detach();
       if (code === 0) resolvePromise();
-      else reject(new Error(`${command} ${args.join(" ")} exited with ${code}`));
+      else {
+        const detail = signal ? `signal ${signal}` : `code ${code}`;
+        reject(new Error(`${command} ${args.join(" ")} exited with ${detail}`));
+      }
     });
   });
 }
@@ -94,7 +110,7 @@ const REFUSAL_MESSAGE =
  * @param {{
  *   env?: Record<string, string | undefined>,
  *   runMigration?: () => Promise<void>,
- *   spawnServer?: () => { kill: (signal: string) => void, on: (event: string, cb: (code?: number) => void) => void },
+ *   spawnServer?: () => { kill: (signal: string) => void, on: (event: string, cb: (code?: number | null, signal?: NodeJS.Signals | null) => void) => void },
  *   exit?: (code: number) => void,
  * }} [options]
  */
@@ -121,12 +137,17 @@ export async function startLive({
   }
 
   const server = spawnServer();
+  const onSigTerm = () => server.kill("SIGTERM");
+  const onSigInt = () => server.kill("SIGINT");
 
-  for (const signal of ["SIGTERM", "SIGINT"]) {
-    process.on(signal, () => server.kill(signal));
-  }
+  process.on("SIGTERM", onSigTerm);
+  process.on("SIGINT", onSigInt);
 
-  server.on("exit", (code) => exit(code ?? 0));
+  server.on("exit", (code, signal) => {
+    process.off("SIGTERM", onSigTerm);
+    process.off("SIGINT", onSigInt);
+    exit(code ?? (signal ? 128 + (os.constants.signals[signal] ?? 1) : 1));
+  });
 }
 
 function startNextDev() {

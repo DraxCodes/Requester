@@ -79,7 +79,11 @@ export const request = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   },
-  (table) => [uniqueIndex("request_title_unique").on(table.mediaType, table.tmdbId)],
+  (table) => [
+    uniqueIndex("request_title_unique").on(table.mediaType, table.tmdbId),
+    index("request_status_created_idx").on(table.status, table.createdAt),
+    index("request_created_idx").on(table.createdAt),
+  ],
 );
 
 /**

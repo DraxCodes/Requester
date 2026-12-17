@@ -28,72 +28,102 @@ export type Env = {
   notifyWebhookUrl: string | null;
 };
 
-let cached: Env | null = null;
-let warnedEphemeral = false;
+type GlobalWithEnv = typeof globalThis & {
+  __requesterEnv?: Env;
+  __requesterEphemeralSecrets?: Map<string, string>;
+  __requesterWarnedEphemeral?: Set<string>;
+};
 
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value || value.length === 0) {
-    throw new Error(
-      `Missing ${name}. Copy .env.example to .env and run the generation commands documented there.`,
-    );
-  }
-  return value;
-}
+const globalForEnv = globalThis as GlobalWithEnv;
 
 function ephemeral(name: string): string {
-  if (!warnedEphemeral) {
-    warnedEphemeral = true;
+  const secrets = (globalForEnv.__requesterEphemeralSecrets ??= new Map<string, string>());
+  const existing = secrets.get(name);
+  if (existing) return existing;
+
+  const warned = (globalForEnv.__requesterWarnedEphemeral ??= new Set<string>());
+  if (!warned.has(name)) {
+    warned.add(name);
     process.stderr.write(
       `[requester] ${name} is unset outside production; using an ephemeral value. ` +
         "Sessions and encrypted secrets will not survive a restart.\n",
     );
   }
-  return randomBytes(32).toString("hex");
+  const value = randomBytes(32).toString("hex");
+  secrets.set(name, value);
+  return value;
+}
+
+function readSecret(name: string, production: boolean): string {
+  const trimmed = process.env[name]?.trim() ?? "";
+  if (!trimmed) {
+    if (production) {
+      throw new Error(
+        `Missing ${name}. Copy .env.example to .env and run the generation commands documented there.`,
+      );
+    }
+    return ephemeral(name);
+  }
+  if (production && trimmed.length < 32) {
+    throw new Error(`${name} must be at least 32 characters.`);
+  }
+  return trimmed;
+}
+
+function normalizeOrigin(raw: string, varName: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`Invalid ${varName} entry: "${raw}".`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`${varName} entries must use http:// or https://.`);
+  }
+  return parsed.origin;
 }
 
 export function loadEnv(): Env {
-  if (cached) return cached;
+  if (globalForEnv.__requesterEnv) return globalForEnv.__requesterEnv;
 
   const rawNodeEnv = process.env.NODE_ENV ?? "development";
   const nodeEnv =
     rawNodeEnv === "production" || rawNodeEnv === "test" ? rawNodeEnv : "development";
   const production = nodeEnv === "production";
 
-  const baseUrl = process.env.BASE_URL ?? "http://localhost:3000";
+  const rawBaseUrl = process.env.BASE_URL?.trim();
+  const baseUrl = (rawBaseUrl || "http://localhost:3000").replace(/\/+$/, "");
   // Fail fast on a malformed URL rather than issuing cookies for one.
-  new URL(baseUrl);
+  const baseOrigin = normalizeOrigin(baseUrl, "BASE_URL");
 
-  const authSecret = production ? required("BETTER_AUTH_SECRET") : (process.env.BETTER_AUTH_SECRET ?? ephemeral("BETTER_AUTH_SECRET"));
-  const encryptionKey = production ? required("ENCRYPTION_KEY") : (process.env.ENCRYPTION_KEY ?? ephemeral("ENCRYPTION_KEY"));
-
-  if (production) {
-    if (authSecret.length < 32) throw new Error("BETTER_AUTH_SECRET must be at least 32 characters.");
-    if (encryptionKey.length < 32) throw new Error("ENCRYPTION_KEY must be at least 32 characters.");
-  }
+  const authSecret = readSecret("BETTER_AUTH_SECRET", production);
+  const encryptionKey = readSecret("ENCRYPTION_KEY", production);
 
   const extraOrigins = (process.env.TRUSTED_ORIGINS ?? "")
     .split(",")
     .map((origin) => origin.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((origin) => normalizeOrigin(origin, "TRUSTED_ORIGINS"));
 
-  cached = {
+  globalForEnv.__requesterEnv = {
     nodeEnv,
     baseUrl,
     authSecret,
     encryptionKey,
-    databasePath: process.env.DATABASE_PATH ?? (production ? "/data/requester.db" : "./data/requester.db"),
-    trustedOrigins: Array.from(new Set([baseUrl, ...extraOrigins])),
-    appVersion: process.env.APP_VERSION ?? "dev",
+    databasePath:
+      process.env.DATABASE_PATH?.trim() || (production ? "/data/requester.db" : "./data/requester.db"),
+    trustedOrigins: Array.from(new Set([baseOrigin, ...extraOrigins])),
+    appVersion: process.env.APP_VERSION?.trim() || "dev",
     updateManifestUrl: process.env.UPDATE_MANIFEST_URL?.trim() || null,
     notifyWebhookUrl: process.env.NOTIFY_WEBHOOK_URL?.trim() || null,
   };
 
-  return cached;
+  return globalForEnv.__requesterEnv;
 }
 
 /** Test-only: clears the memoised env so a suite can re-read overrides. */
 export function resetEnvCache() {
-  cached = null;
-  warnedEphemeral = false;
+  globalForEnv.__requesterEnv = undefined;
+  globalForEnv.__requesterEphemeralSecrets = undefined;
+  globalForEnv.__requesterWarnedEphemeral = undefined;
 }

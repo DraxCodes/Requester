@@ -1,3 +1,4 @@
+import os from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import { devDatabaseIsIsolated } from "../src/server/auth/dev-login";
 import { devDatabaseIsIsolated as devLiveDatabaseIsIsolated, startLive } from "../scripts/dev-live.mjs";
@@ -119,14 +120,14 @@ describe("startLive", () => {
 
   it("passes the server's exit code on, so a crash is not reported as success", async () => {
     const exit = vi.fn();
-    let onExit: ((code?: number) => void) | undefined;
+    let onExit: ((code?: number | null, signal?: NodeJS.Signals | null) => void) | undefined;
 
     await startLive({
       env: DEV_ENV,
       runMigration: async () => {},
       spawnServer: () => ({
         kill: vi.fn(),
-        on: (event: string, callback: (code?: number) => void) => {
+        on: (event: string, callback: (code?: number | null, signal?: NodeJS.Signals | null) => void) => {
           if (event === "exit") onExit = callback;
         },
       }),
@@ -135,5 +136,33 @@ describe("startLive", () => {
     onExit?.(3);
 
     expect(exit).toHaveBeenCalledWith(3);
+  });
+
+  it("maps signal exits to 128 + signal and detaches signal listeners on exit", async () => {
+    const exit = vi.fn();
+    const beforeSigTerm = process.listenerCount("SIGTERM");
+    const beforeSigInt = process.listenerCount("SIGINT");
+    let onExit: ((code?: number | null, signal?: NodeJS.Signals | null) => void) | undefined;
+
+    await startLive({
+      env: DEV_ENV,
+      runMigration: async () => {},
+      spawnServer: () => ({
+        kill: vi.fn(),
+        on: (event: string, callback: (code?: number | null, signal?: NodeJS.Signals | null) => void) => {
+          if (event === "exit") onExit = callback;
+        },
+      }),
+      exit,
+    });
+
+    expect(process.listenerCount("SIGTERM")).toBe(beforeSigTerm + 1);
+    expect(process.listenerCount("SIGINT")).toBe(beforeSigInt + 1);
+
+    onExit?.(null, "SIGTERM");
+
+    expect(exit).toHaveBeenCalledWith(128 + (os.constants.signals.SIGTERM ?? 1));
+    expect(process.listenerCount("SIGTERM")).toBe(beforeSigTerm);
+    expect(process.listenerCount("SIGINT")).toBe(beforeSigInt);
   });
 });

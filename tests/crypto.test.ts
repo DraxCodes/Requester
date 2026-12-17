@@ -29,6 +29,20 @@ describe("secret encryption", () => {
     const payload = encryptSecret("value", "key-one-0123456789abcdef0123456789ab");
     expect(() => decryptSecret(payload, "key-two-0123456789abcdef0123456789ab")).toThrow();
   });
+
+  it("rejects a truncated 4-byte GCM auth tag", () => {
+    const payload = encryptSecret("value");
+    const [prefix, ivB64, tagB64, dataB64] = payload.split(".") as [string, string, string, string];
+    const truncatedTag = Buffer.from(tagB64, "base64").subarray(0, 4).toString("base64");
+    expect(() => decryptSecret([prefix, ivB64, truncatedTag, dataB64].join("."))).toThrow();
+  });
+
+  it("rejects an invalid IV length", () => {
+    const payload = encryptSecret("value");
+    const [prefix, ivB64, tagB64, dataB64] = payload.split(".") as [string, string, string, string];
+    const shortIv = Buffer.from(ivB64, "base64").subarray(0, 8).toString("base64");
+    expect(() => decryptSecret([prefix, shortIv, tagB64, dataB64].join("."))).toThrow();
+  });
 });
 
 describe("maskSecret", () => {

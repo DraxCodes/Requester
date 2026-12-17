@@ -16,11 +16,15 @@ if (databasePath !== ":memory:") {
 }
 
 const sqlite = new Database(databasePath);
-sqlite.pragma("journal_mode = WAL");
-sqlite.pragma("foreign_keys = ON");
+try {
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("foreign_keys = ON");
+  sqlite.pragma("busy_timeout = 5000");
 
-const db = drizzle(sqlite);
-migrate(db, { migrationsFolder: join(process.cwd(), "drizzle") });
-sqlite.close();
+  const db = drizzle(sqlite);
+  migrate(db, { migrationsFolder: join(process.cwd(), "drizzle") });
+} finally {
+  sqlite.close();
+}
 
 process.stdout.write(`[requester] migrations applied to ${databasePath}\n`);

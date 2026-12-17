@@ -47,9 +47,17 @@ export function getDb(): Db {
   return db;
 }
 
-/** Test-only: drops the cached handle so a suite can point at a fresh file. */
-export function resetDbCache() {
-  globalForDb.__requesterSqlite?.close();
+/** Closes the cached SQLite handle if one is open and clears the cache. */
+export function closeDb(): void {
+  const sqlite = globalForDb.__requesterSqlite;
   globalForDb.__requesterSqlite = undefined;
   globalForDb.__requesterDb = undefined;
+  if (sqlite?.open) {
+    sqlite.close();
+  }
+}
+
+/** Test-only: drops the cached handle so a suite can point at a fresh file. */
+export function resetDbCache() {
+  closeDb();
 }

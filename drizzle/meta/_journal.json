@@ -71,6 +71,13 @@
       "when": 1796815493474,
       "tag": "0009_tiresome_ogun",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797517211668,
+      "tag": "0010_eager_nitro",
+      "breakpoints": true
     }
   ]
 }

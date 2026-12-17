@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetEnvCache } from "@/server/env";
 
 /**
  * The readiness probe is unauthenticated and reachable through the reverse
@@ -156,5 +157,35 @@ describe("health probe", () => {
 
     const written = (stderr.mock.calls as unknown[][]).map((call) => String(call[0])).join("");
     expect(written).toContain("0 of 2 migrations applied");
+  });
+
+  it("distinguishes configuration errors from database unreachable", async () => {
+    const env = process.env as Record<string, string | undefined>;
+    const prevNodeEnv = env.NODE_ENV;
+    const prevAuthSecret = env.BETTER_AUTH_SECRET;
+
+    env.NODE_ENV = "production";
+    delete env.BETTER_AUTH_SECRET;
+    resetEnvCache();
+
+    try {
+      const response = GET();
+      const body = (await response.json()) as { ok: boolean; error: string };
+
+      expect(response.status).toBe(503);
+      expect(body.ok).toBe(false);
+      expect(body.error).toBe("server configuration error");
+      expect(JSON.stringify(body)).not.toContain("BETTER_AUTH_SECRET");
+
+      const written = (stderr.mock.calls as unknown[][]).map((call) => String(call[0])).join("");
+      expect(written).toContain("configuration");
+      expect(written).toContain("BETTER_AUTH_SECRET");
+    } finally {
+      if (prevNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = prevNodeEnv;
+      if (prevAuthSecret === undefined) delete env.BETTER_AUTH_SECRET;
+      else env.BETTER_AUTH_SECRET = prevAuthSecret;
+      resetEnvCache();
+    }
   });
 });

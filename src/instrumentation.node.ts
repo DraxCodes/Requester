@@ -12,6 +12,37 @@ import "server-only";
 export async function onServerStart() {
   if (process.env.NODE_ENV === "test") return;
 
+  const { loadEnv } = await import("@/server/env");
+  try {
+    loadEnv();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`[requester] Configuration error: ${message}\n`);
+    if (process.env.NODE_ENV === "production") {
+      throw error;
+    }
+    return;
+  }
+
+  const { closeDb } = await import("@/server/db");
+  const globalForShutdown = globalThis as typeof globalThis & {
+    __requesterShutdownHookRegistered?: boolean;
+  };
+  if (!globalForShutdown.__requesterShutdownHookRegistered) {
+    globalForShutdown.__requesterShutdownHookRegistered = true;
+    const onShutdown = () => {
+      process.off("SIGTERM", onShutdown);
+      process.off("SIGINT", onShutdown);
+      try {
+        closeDb();
+      } catch {
+        // Never throw from a shutdown hook.
+      }
+    };
+    process.once("SIGTERM", onShutdown);
+    process.once("SIGINT", onShutdown);
+  }
+
   try {
     const { announceBootstrapToken, ensureBootstrapToken, setupRequired } = await import(
       "@/server/auth/bootstrap"

@@ -7,12 +7,15 @@ services:
     image: requester:local
     container_name: requester
     restart: unless-stopped
+    init: true
     ports:
       - "${APP_PORT:-3000}:3000"
     env_file:
       - path: .env
         required: false
     environment:
+      NODE_ENV: production
+      DEV_AUTO_LOGIN: "0"
       DATABASE_PATH: /data/requester.db
       BASE_URL: ${BASE_URL:-http://localhost:3000}
       APP_VERSION: ${APP_VERSION:-local}
@@ -58,7 +61,7 @@ services:
       # Auto sign-in redirects here, so this must be the address in the browser.
       # A LAN or Tailscale viewer sets DEV_BASE_URL in .env.
       BASE_URL: ${DEV_BASE_URL:-http://localhost:3001}
-      TRUSTED_ORIGINS: ${DEV_BASE_URL:-http://localhost:3001}
+      TRUSTED_ORIGINS: ${DEV_BASE_URL:-http://localhost:3001},http://localhost:${DEV_PORT:-3001},http://127.0.0.1:${DEV_PORT:-3001}
       # Next blocks dev resources, hot reload included, for unknown origins.
       DEV_ALLOWED_ORIGINS: ${DEV_ALLOWED_ORIGINS:-localhost,127.0.0.1}
       DEV_AUTO_LOGIN: "1"

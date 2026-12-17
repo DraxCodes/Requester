@@ -113,5 +113,7 @@ export const libraryItem = sqliteTable(
       table.tmdbId,
     ),
     index("library_item_title_idx").on(table.mediaType, table.tmdbId),
+    index("library_item_added_idx").on(table.addedAt),
+    index("library_item_type_added_idx").on(table.mediaType, table.addedAt),
   ],
 );

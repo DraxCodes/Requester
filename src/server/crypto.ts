@@ -20,6 +20,7 @@ import { loadEnv } from "@/server/env";
 
 const PREFIX = "v1";
 const IV_BYTES = 12;
+const AUTH_TAG_BYTES = 16;
 
 function keyFromSecret(secret: string): Buffer {
   // Derive a stable 32-byte key from whatever length the operator supplied.
@@ -40,8 +41,15 @@ export function decryptSecret(payload: string, secret = loadEnv().encryptionKey)
     throw new Error("Unrecognised secret format.");
   }
   const [, ivB64, tagB64, dataB64] = parts as [string, string, string, string];
-  const decipher = createDecipheriv("aes-256-gcm", keyFromSecret(secret), Buffer.from(ivB64, "base64"));
-  decipher.setAuthTag(Buffer.from(tagB64, "base64"));
+  const iv = Buffer.from(ivB64, "base64");
+  const tag = Buffer.from(tagB64, "base64");
+  if (iv.length !== IV_BYTES || tag.length !== AUTH_TAG_BYTES) {
+    throw new Error("Unrecognised secret format.");
+  }
+  const decipher = createDecipheriv("aes-256-gcm", keyFromSecret(secret), iv, {
+    authTagLength: AUTH_TAG_BYTES,
+  });
+  decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(Buffer.from(dataB64, "base64")), decipher.final()]).toString("utf8");
 }
 

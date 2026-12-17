@@ -38,12 +38,24 @@ function notCurrent(applied: number, expected: number) {
 }
 
 export function GET() {
+  let env: ReturnType<typeof loadEnv>;
+  try {
+    env = loadEnv();
+  } catch (error) {
+    const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    process.stderr.write(`[requester] health check failed (configuration): ${message}\n`);
+    return Response.json(
+      { ok: false, error: "server configuration error" },
+      { status: 503, headers: { "cache-control": "no-store" } },
+    );
+  }
+
   try {
     const schema = readSchemaStatus();
     if (!schema.current) return notCurrent(schema.applied, schema.expected);
 
     return Response.json(
-      { ok: true, version: loadEnv().appVersion },
+      { ok: true, version: env.appVersion },
       { headers: { "cache-control": "no-store" } },
     );
   } catch (error) {
