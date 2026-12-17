@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,7 @@ import { saveNotify, testNotify, type SettingsState } from "../actions";
  * notification channel you find out about on the night it fails. The action
  * posts a real message through the same code path a completed request uses.
  */
-function SubmitRow({ configured }: { configured: boolean }) {
+function SubmitRow() {
   const { pending } = useFormStatus();
 
   return (
@@ -40,13 +40,24 @@ export function NotifyForm({
   configured,
   masked,
   source,
+  readable = true,
 }: {
   configured: boolean;
   masked: string;
   source: "settings" | "env" | null;
+  readable?: boolean;
 }) {
   const [saveState, save] = useActionState<SettingsState, FormData>(saveNotify, null);
   const [testState, test] = useActionState<SettingsState, FormData>(testNotify, null);
+  const [webhook, setWebhook] = useState("");
+  const [hideTestState, setHideTestState] = useState(false);
+
+  useEffect(() => {
+    if (saveState) {
+      setHideTestState(true);
+      if (saveState.ok) setWebhook("");
+    }
+  }, [saveState]);
 
   return (
     <section aria-labelledby="alerts-heading" className="mt-10">
@@ -68,6 +79,11 @@ export function NotifyForm({
           "Not set — nothing will be sent."
         )}
       </p>
+      {!readable ? (
+        <p role="alert" className="mt-1 text-sm text-danger">
+          The stored webhook can’t be read with the current ENCRYPTION_KEY. Paste it again to replace it.
+        </p>
+      ) : null}
 
       <form action={save} className="mt-4 max-w-xl">
         <Label htmlFor="webhook">Webhook URL</Label>
@@ -78,10 +94,12 @@ export function NotifyForm({
             type="url"
             autoComplete="off"
             spellCheck={false}
+            value={webhook}
+            onChange={(event) => setWebhook(event.target.value)}
             placeholder="https://discord.com/api/webhooks/…"
             className="min-w-0 flex-1"
           />
-          <SubmitRow configured={configured} />
+          <SubmitRow />
         </div>
         {saveState ? (
           <p
@@ -93,9 +111,9 @@ export function NotifyForm({
         ) : null}
       </form>
 
-      <form action={test} className="mt-2">
+      <form action={test} onSubmit={() => setHideTestState(false)} className="mt-2">
         <TestRow configured={configured} />
-        {testState && configured ? (
+        {testState && configured && !hideTestState ? (
           <p
             role={testState.ok ? "status" : "alert"}
             className={`mt-2 text-sm leading-relaxed ${testState.ok ? "text-muted" : "text-danger"}`}

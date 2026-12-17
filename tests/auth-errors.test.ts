@@ -3,7 +3,9 @@ import {
   authErrorCode,
   authErrorMessage,
   isInvalidOrigin,
+  isRateLimited,
 } from "../src/server/auth/errors";
+import { LOGIN_RATE_LIMIT_MESSAGE } from "../src/server/auth/rate-limit";
 
 /** The shape Better Auth throws: APIError with a JSON body. */
 function apiError(status: number, code: string, message: string) {
@@ -21,6 +23,14 @@ describe("authErrorMessage", () => {
     const message = authErrorMessage(apiError(403, "INVALID_ORIGIN", "Invalid origin"));
     expect(message).toContain("TRUSTED_ORIGINS");
     expect(message).toContain("server log");
+  });
+
+  it("maps rate-limit errors to a clear wait message", () => {
+    expect(authErrorMessage(apiError(429, "TOO_MANY_REQUESTS", "Too many requests"))).toBe(
+      LOGIN_RATE_LIMIT_MESSAGE,
+    );
+    expect(isRateLimited(apiError(429, "TOO_MANY_REQUESTS", "Too many requests"))).toBe(true);
+    expect(isRateLimited(Object.assign(new Error("limit"), { status: 429 }))).toBe(true);
   });
 
   it("keeps one message for bad credentials, so accounts cannot be enumerated", () => {

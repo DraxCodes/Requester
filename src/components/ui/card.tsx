@@ -10,8 +10,12 @@ export function Card({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-export function CardTitle({ className, ...props }: React.ComponentProps<"h1">) {
-  return <h1 className={cn("text-xl font-semibold tracking-tight text-foreground", className)} {...props} />;
+export function CardTitle({
+  as: Tag = "h2",
+  className,
+  ...props
+}: React.ComponentProps<"h2"> & { as?: "h1" | "h2" | "h3" }) {
+  return <Tag className={cn("text-xl font-semibold tracking-tight text-foreground", className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: React.ComponentProps<"p">) {

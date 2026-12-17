@@ -1,4 +1,4 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, asc, count, eq } from "drizzle-orm";
 import { getAuth } from "@/server/auth";
 import { passwordProblem } from "@/server/auth/passwords";
 import { getDb } from "@/server/db";
@@ -47,6 +47,7 @@ export type UserAdminApi = {
   setRole(input: { body: { userId: string; role: string }; headers: Headers }): Promise<unknown>;
   banUser(input: { body: { userId: string }; headers: Headers }): Promise<unknown>;
   unbanUser(input: { body: { userId: string }; headers: Headers }): Promise<unknown>;
+  setUserPassword(input: { body: { userId: string; newPassword: string }; headers: Headers }): Promise<unknown>;
 };
 
 export type UserDeps = {
@@ -78,7 +79,7 @@ export function listUsers(): UserSummary[] {
     .select()
     .from(user)
     .all()
-    .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
+    .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime() || left.id.localeCompare(right.id))
     .map(toSummary);
 }
 
@@ -91,7 +92,7 @@ export function listUsersPage({ limit, offset }: { limit: number; offset: number
   return getDb()
     .select()
     .from(user)
-    .orderBy(user.createdAt)
+    .orderBy(asc(user.createdAt), asc(user.id))
     .limit(limit)
     .offset(offset)
     .all()
@@ -249,7 +250,7 @@ export async function changeRole(
     if (target.role === role) return { ok: true, user: target };
 
     // Re-read inside the queue: the count a page rendered may already be stale.
-    if (role === "user" && lastAdminReason(target, listUsers())) {
+    if (role === "user" && lastAdminReasonFromCount(target, countActiveAdmins())) {
       return { ok: false, error: LAST_ADMIN_MESSAGE };
     }
 
@@ -279,7 +280,7 @@ export async function setBanned(
     if (target.id === actor.id) return { ok: false, error: "You can't ban yourself." };
     if (target.banned === banned) return { ok: true, user: target };
 
-    if (banned && lastAdminReason(target, listUsers())) {
+    if (banned && lastAdminReasonFromCount(target, countActiveAdmins())) {
       return { ok: false, error: LAST_ADMIN_MESSAGE };
     }
 
@@ -294,5 +295,32 @@ export async function setBanned(
 
     const updated = findUser(userId);
     return updated ? { ok: true, user: updated } : { ok: false, error: "The change was saved but could not be read back." };
+  });
+}
+
+export async function resetUserPassword(
+  actor: Actor,
+  userId: string,
+  newPassword: string,
+  deps: UserDeps,
+): Promise<UserMutationResult> {
+  if (actor.role !== "admin") return { ok: false, error: NOT_ADMIN_MESSAGE };
+
+  const problem = passwordProblem(newPassword);
+  if (problem) return { ok: false, error: problem, field: "password" };
+
+  return serialized(async () => {
+    const target = findUser(userId);
+    if (!target) return { ok: false, error: "That account no longer exists." };
+    if (target.id === actor.id) return { ok: false, error: "You can't reset your own password here." };
+
+    try {
+      const api = deps.api ?? defaultApi();
+      await api.setUserPassword({ body: { userId, newPassword }, headers: deps.headers });
+    } catch (error) {
+      return apiFailure("reset password", error);
+    }
+
+    return { ok: true, user: target };
   });
 }

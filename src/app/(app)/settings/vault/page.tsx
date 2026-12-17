@@ -3,6 +3,7 @@ import { BarList, type BarRow } from "@/components/admin/bar-list";
 import { AdminSectionNav } from "@/components/admin/section-nav";
 import { Stat } from "@/components/admin/stat";
 import { formatDay, plural } from "@/lib/format";
+import { GENRES, genreBySlug } from "@/lib/genres";
 import { readMediaVault } from "@/server/admin/vault";
 import { requireAdmin } from "@/server/auth/session";
 import { relativeTime } from "@/server/settings";
@@ -10,6 +11,23 @@ import { VaultRefresh } from "./refresh-control";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Media vault" };
+
+function genreHrefFor(name: string): string | undefined {
+  const normalized = name.trim().toLowerCase();
+  if (!normalized) return undefined;
+  const bySlug = genreBySlug(normalized);
+  if (bySlug) return `/browse?genre=${bySlug.slug}`;
+
+  const match = GENRES.find(
+    (genre) =>
+      genre.label.toLowerCase() === normalized ||
+      genre.movie?.label.toLowerCase() === normalized ||
+      genre.movie?.shortLabel.toLowerCase() === normalized ||
+      genre.tv?.label.toLowerCase() === normalized ||
+      genre.tv?.shortLabel.toLowerCase() === normalized,
+  );
+  return match ? `/browse?genre=${match.slug}` : undefined;
+}
 
 /**
  * The media vault.
@@ -41,6 +59,7 @@ export default async function MediaVaultPage() {
     ]
       .filter((part): part is string => part !== null)
       .join(" · "),
+    href: genreHrefFor(row.genre),
   }));
 
   const popularRows: BarRow[] = vault.popular.map((row) => ({
@@ -52,6 +71,88 @@ export default async function MediaVaultPage() {
     }`,
     href: row.title ? `/browse/${row.mediaType}/${row.tmdbId}` : undefined,
   }));
+
+  const onAirSection = (
+    <section aria-labelledby="onair-heading" className="mt-10">
+      <h2
+        id="onair-heading"
+        className="text-lg font-semibold tracking-tight text-foreground"
+      >
+        On air
+      </h2>
+      <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
+        From Sonarr’s tracked series.
+      </p>
+
+      {!vault.sonarr.configured ? (
+        <p className="mt-4 text-sm leading-relaxed text-muted">
+          Sonarr isn’t configured, so airing status is unknown.{" "}
+          <Link
+            href="/settings/integrations"
+            className="rounded underline underline-offset-4 hover:text-foreground"
+          >
+            Configure Sonarr
+          </Link>
+        </p>
+      ) : !vault.sonarr.readable ? (
+        <p className="mt-4 text-sm leading-relaxed text-muted">
+          Sonarr’s key can’t be read. Save it again on Integrations.
+        </p>
+      ) : vault.sonarr.syncedAt === null ? (
+        <p className="mt-4 text-sm leading-relaxed text-muted">
+          Sonarr hasn’t been checked yet. Refresh to read it.
+        </p>
+      ) : (
+        <>
+          {vault.sonarr.error ? (
+            <p className="mt-4 text-sm leading-relaxed text-danger">
+              {vault.sonarr.error === "refused"
+                ? "Sonarr rejected the stored API key."
+                : "Couldn’t reach Sonarr."}{" "}
+              Showing the last check from {relativeTime(vault.sonarr.syncedAt.getTime(), now)}.
+            </p>
+          ) : null}
+          <p className="mt-3 text-sm text-foreground" data-vault-continuing>
+            {plural(vault.sonarr.continuing, "series still airing", "series still airing")}
+          </p>
+          <h3 className="mt-5 text-sm font-medium text-foreground">Next episodes</h3>
+          {vault.sonarr.nextEpisodes.length === 0 ? (
+            <p className="mt-3 text-sm leading-relaxed text-muted">
+              Nothing scheduled in the next two weeks.
+            </p>
+          ) : (
+            <ul className="mt-2 divide-y divide-border" data-vault-next-episodes>
+              {vault.sonarr.nextEpisodes.map((episode) => {
+                const label = `${episode.seriesTitle} · S${episode.seasonNumber}E${
+                  episode.episodeNumber
+                }${episode.title ? ` ${episode.title}` : ""}`;
+                return (
+                  <li
+                    key={`${episode.seriesTvdbId}:${episode.seasonNumber}:${episode.episodeNumber}`}
+                    className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2"
+                  >
+                    {episode.seriesTmdbId !== null ? (
+                      <Link
+                        href={`/browse/tv/${episode.seriesTmdbId}`}
+                        className="rounded text-sm font-medium text-foreground underline-offset-4 hover:underline"
+                      >
+                        {label}
+                      </Link>
+                    ) : (
+                      <span className="text-sm font-medium text-foreground">{label}</span>
+                    )}
+                    <span className="text-xs text-muted">
+                      {formatDay(episode.airDate.getTime())}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-10 sm:px-6 sm:pt-14">
@@ -67,26 +168,33 @@ export default async function MediaVaultPage() {
         <AdminSectionNav current="vault" />
 
         {!configured ? (
-          <>
-            <div className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5">
-              <p className="text-sm font-medium text-foreground">
-                {plex === null ? "Plex isn’t configured." : "Plex’s token can’t be read."}
-              </p>
-              <p className="mt-1 text-sm leading-relaxed text-muted">
-                {plex === null
-                  ? "The vault reads its inventory from a Plex library. Add the address and token on Integrations, then refresh."
-                  : "Save the Plex token again on Integrations. The stored value no longer opens with this instance’s encryption key."}
-              </p>
-              <Link
-                href="/settings/integrations"
-                className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
-              >
-                Go to Integrations
-              </Link>
-            </div>
-          </>
+          <div className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5">
+            <p className="text-sm font-medium text-foreground">
+              {plex === null ? "Plex isn’t configured." : "Plex’s token can’t be read."}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-muted">
+              {plex === null
+                ? "The vault reads its library inventory from Plex. Add the address and token on Integrations, then refresh."
+                : "Save the Plex token again on Integrations. The stored value no longer opens with this instance’s encryption key."}
+            </p>
+            <Link
+              href="/settings/integrations"
+              className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
+            >
+              Go to Integrations
+            </Link>
+          </div>
         ) : !hasSnapshot ? (
           <>
+            {plex.lastSyncError ? (
+              <p className="mt-4 text-sm leading-relaxed text-danger">
+                {plex.lastSyncError === "refused"
+                  ? "Plex rejected the stored token. Save a new token on Integrations, then refresh."
+                  : plex.lastSyncError === "notfound"
+                    ? "That Plex address didn’t answer with a library. Check the URL on Integrations."
+                    : "Couldn’t reach Plex. Nothing has been synced yet."}
+              </p>
+            ) : null}
             <div className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5">
               <p className="text-sm font-medium text-foreground">Nothing has been synced yet.</p>
               <p className="mt-1 text-sm leading-relaxed text-muted">
@@ -94,13 +202,16 @@ export default async function MediaVaultPage() {
                 collection.
               </p>
             </div>
-            <VaultRefresh disabled={!canRefresh} />
           </>
         ) : (
           <>
             {plex.lastSyncError ? (
               <p className="mt-4 text-sm leading-relaxed text-danger">
-                Couldn’t reach Plex. Showing the last synced library.
+                {plex.lastSyncError === "refused"
+                  ? "Plex rejected the stored token. Save a new token on Integrations; showing the last synced library."
+                  : plex.lastSyncError === "notfound"
+                    ? "That Plex address didn’t answer with a library. Showing the last synced library."
+                    : "Couldn’t reach Plex. Showing the last synced library."}
               </p>
             ) : null}
 
@@ -141,83 +252,7 @@ export default async function MediaVaultPage() {
               )}
             </section>
 
-            <section aria-labelledby="onair-heading" className="mt-10">
-              <h2
-                id="onair-heading"
-                className="text-lg font-semibold tracking-tight text-foreground"
-              >
-                On air
-              </h2>
-              <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
-                From Sonarr’s tracked series.
-              </p>
-
-              {!vault.sonarr.configured ? (
-                <p className="mt-4 text-sm leading-relaxed text-muted">
-                  Sonarr isn’t configured, so airing status is unknown.{" "}
-                  <Link
-                    href="/settings/integrations"
-                    className="rounded underline underline-offset-4 hover:text-foreground"
-                  >
-                    Configure Sonarr
-                  </Link>
-                </p>
-              ) : !vault.sonarr.readable ? (
-                <p className="mt-4 text-sm leading-relaxed text-muted">
-                  Sonarr’s key can’t be read. Save it again on Integrations.
-                </p>
-              ) : vault.sonarr.syncedAt === null ? (
-                <p className="mt-4 text-sm leading-relaxed text-muted">
-                  Sonarr hasn’t been checked yet. Refresh to read it.
-                </p>
-              ) : (
-                <>
-                  {vault.sonarr.error ? (
-                    <p className="mt-4 text-sm leading-relaxed text-danger">
-                      Couldn’t reach Sonarr. Showing the last check from{" "}
-                      {relativeTime(vault.sonarr.syncedAt.getTime(), now)}.
-                    </p>
-                  ) : null}
-                  <p className="mt-3 text-sm text-foreground" data-vault-continuing>
-                    {plural(vault.sonarr.continuing, "series still airing", "series still airing")}
-                  </p>
-                  <h3 className="mt-5 text-sm font-medium text-foreground">Next episodes</h3>
-                  {vault.sonarr.nextEpisodes.length === 0 ? (
-                    <p className="mt-3 text-sm leading-relaxed text-muted">
-                      Nothing scheduled in the next two weeks.
-                    </p>
-                  ) : (
-                    <ul className="mt-2 divide-y divide-border" data-vault-next-episodes>
-                      {vault.sonarr.nextEpisodes.map((episode) => {
-                        const label = `${episode.seriesTitle} · S${episode.seasonNumber}E${
-                          episode.episodeNumber
-                        }${episode.title ? ` ${episode.title}` : ""}`;
-                        return (
-                          <li
-                            key={`${episode.seriesTvdbId}:${episode.seasonNumber}:${episode.episodeNumber}`}
-                            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2"
-                          >
-                            {episode.seriesTmdbId !== null ? (
-                              <Link
-                                href={`/browse/tv/${episode.seriesTmdbId}`}
-                                className="rounded text-sm font-medium text-foreground underline-offset-4 hover:underline"
-                              >
-                                {label}
-                              </Link>
-                            ) : (
-                              <span className="text-sm font-medium text-foreground">{label}</span>
-                            )}
-                            <span className="text-xs text-muted">
-                              {formatDay(episode.airDate.getTime())}
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </>
-              )}
-            </section>
+            {onAirSection}
 
             <section aria-labelledby="popular-heading" className="mt-10">
               <h2
@@ -232,12 +267,14 @@ export default async function MediaVaultPage() {
 
               {plex.historyError ? (
                 <p className="mt-4 text-sm leading-relaxed text-danger">
-                  {plex.historySyncedAt
-                    ? `Plex couldn’t be read for playback history. Showing the last snapshot from ${relativeTime(
-                        plex.historySyncedAt.getTime(),
-                        now,
-                      )}.`
-                    : "Plex hasn’t answered for playback history yet."}
+                  {plex.historyError === "refused"
+                    ? "Plex rejected the stored token for playback history."
+                    : plex.historySyncedAt
+                      ? `Plex couldn’t be read for playback history. Showing the last snapshot from ${relativeTime(
+                          plex.historySyncedAt.getTime(),
+                          now,
+                        )}.`
+                      : "Plex hasn’t answered for playback history yet."}
                 </p>
               ) : null}
 
@@ -353,25 +390,31 @@ export default async function MediaVaultPage() {
                 </ul>
               )}
             </section>
+          </>
+        )}
 
-            <div className="mt-10 border-t border-border pt-5">
+        {!hasSnapshot && vault.sonarr.configured ? onAirSection : null}
+
+        {hasSnapshot || canRefresh ? (
+          <div className="mt-10 border-t border-border pt-5">
+            {hasSnapshot ? (
               <p className="max-w-[58ch] text-xs leading-relaxed text-muted">
                 Titles are what Plex matched to TMDB. Genres and play counts come from Plex;
                 airing status comes from Sonarr.
               </p>
-              <p className="mt-2 text-xs text-muted">
-                Last read: Plex{" "}
-                {plex.lastSyncedAt ? relativeTime(plex.lastSyncedAt.getTime(), now) : "never"} ·{" "}
-                Sonarr{" "}
-                {vault.sonarr.syncedAt
-                  ? relativeTime(vault.sonarr.syncedAt.getTime(), now)
-                  : "not checked"}
-                .
-              </p>
-              <VaultRefresh disabled={!canRefresh} />
-            </div>
-          </>
-        )}
+            ) : null}
+            <p className={`${hasSnapshot ? "mt-2" : ""} text-xs text-muted`}>
+              Last read: Plex{" "}
+              {plex?.lastSyncedAt ? relativeTime(plex.lastSyncedAt.getTime(), now) : "never"} ·{" "}
+              Sonarr{" "}
+              {vault.sonarr.syncedAt
+                ? relativeTime(vault.sonarr.syncedAt.getTime(), now)
+                : "not checked"}
+              .
+            </p>
+            <VaultRefresh disabled={!canRefresh} />
+          </div>
+        ) : null}
 
         <p className="mt-10 text-sm">
           <Link href="/settings" className="text-muted underline underline-offset-4 hover:text-foreground">

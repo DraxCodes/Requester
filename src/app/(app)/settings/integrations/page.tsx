@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { AdminSectionNav } from "@/components/admin/section-nav";
 import { requireAdmin } from "@/server/auth/session";
+import { decryptSecret } from "@/server/crypto";
 import {
   listMediaServers,
   mediaCheckLine,
@@ -13,6 +15,7 @@ import {
   readCheckStamp,
   type IntegrationSummary,
 } from "@/server/settings";
+import { readSetting } from "@/server/settings/store";
 import { INTEGRATION_TYPES, integrationLabel, type IntegrationType } from "@/lib/integration";
 import { diskspaceLine } from "@/server/arr";
 import { readCapacity, type Capacity } from "@/server/capacity";
@@ -20,7 +23,7 @@ import { approximate } from "@/server/capacity/estimate";
 import { readStorageFloorGb } from "@/server/capacity/floor";
 import { readApprovalSettings } from "@/server/capacity/approval";
 import { storedDefaults } from "@/server/arr";
-import { notifySummary } from "@/server/notify";
+import { NOTIFY_WEBHOOK_KEY, notifySummary } from "@/server/notify";
 import { NotifyForm } from "./notify-form";
 import { StorageFloorForm } from "./storage-floor-form";
 import { ApprovalForm } from "./approval-form";
@@ -56,22 +59,29 @@ function toCheckValue(
   };
 }
 
-export default async function IntegrationsPage() {
-  await requireAdmin();
+function storedNotifyIsReadable(): boolean {
+  const stored = readSetting(NOTIFY_WEBHOOK_KEY);
+  if (!stored) return true;
+  try {
+    decryptSecret(stored);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
-  const integrations = listIntegrations();
-  const radarr = integrations.find((row) => row.type === "radarr") ?? null;
-  const sonarr = integrations.find((row) => row.type === "sonarr") ?? null;
-  const tmdb = getTmdbCredentialSummary();
-  const plex = listMediaServers().find((row) => row.kind === "plex") ?? null;
-  const plexCheck = readMediaCheck("plex");
-  const now = Date.now();
-  const notify = notifySummary();
+async function StorageCapacityList({
+  configuredTypes,
+}: {
+  configuredTypes: IntegrationType[];
+}) {
+  if (configuredTypes.length === 0) {
+    return <p className="mt-3 text-sm text-muted">Connect Radarr or Sonarr to see it.</p>;
+  }
 
   // Admin-only and on demand: the app never probes a host, it asks each arr how
-  // much room the disk it writes to has. Two calls at most, on a forced-dynamic
-  // page nobody but an admin opens.
-  const configuredTypes = INTEGRATION_TYPES.filter((type) => integrations.some((row) => row.type === type));
+  // much room the disk it writes to has. Suspended so slow/offline arr never
+  // stalls the Integrations form page.
   const storage: { type: IntegrationType; root: string; capacity: Capacity }[] = await Promise.all(
     configuredTypes.map(async (type) => {
       const defaults = storedDefaults(type);
@@ -84,6 +94,46 @@ export default async function IntegrationsPage() {
       return { type, root: root ?? "not set", capacity };
     }),
   );
+
+  return (
+    <ul role="list" className="mt-3 divide-y divide-border">
+      {storage.map(({ type, root, capacity }) => (
+        <li key={type} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
+          <span className="text-foreground">
+            {integrationLabel(type)} <span className="font-mono text-xs text-muted">{root}</span>
+          </span>
+          <span className="tabular-nums text-muted" data-diskspace={type}>
+            {diskspaceLine(capacity.disk)}
+            {capacity.estimateBytes !== null ? (
+              <>
+                {" · "}
+                <span data-capacity-estimate={type}>
+                  one more is {approximate(capacity.estimateBytes)}
+                  {capacity.fits !== null ? `, room for ${capacity.fits}` : ""}
+                </span>
+              </>
+            ) : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default async function IntegrationsPage() {
+  await requireAdmin();
+
+  const integrations = listIntegrations();
+  const radarr = integrations.find((row) => row.type === "radarr") ?? null;
+  const sonarr = integrations.find((row) => row.type === "sonarr") ?? null;
+  const tmdb = getTmdbCredentialSummary();
+  const plex = listMediaServers().find((row) => row.kind === "plex") ?? null;
+  const plexCheck = readMediaCheck("plex");
+  const now = Date.now();
+  const notify = notifySummary();
+  const notifyReadable = notify.readable && storedNotifyIsReadable();
+
+  const configuredTypes = INTEGRATION_TYPES.filter((type) => integrations.some((row) => row.type === type));
 
   const plexCheckValue: ArrCheckValue = {
     line: mediaCheckLine(plex, plexCheck, now),
@@ -114,6 +164,7 @@ export default async function IntegrationsPage() {
               masked: tmdb.masked,
               kindLabel: tmdb.kindLabel,
               source: tmdb.source,
+              readable: tmdb.readable,
             }}
             radarr={toFormValue(radarr)}
             sonarr={toFormValue(sonarr)}
@@ -156,36 +207,19 @@ export default async function IntegrationsPage() {
             What each app reports for the folder requests land in. This is the disk a new request will
             actually fill, not the disk this container can see.
           </p>
-          {storage.length === 0 ? (
-            <p className="mt-3 text-sm text-muted">Connect Radarr or Sonarr to see it.</p>
-          ) : (
-            <ul role="list" className="mt-3 divide-y divide-border">
-              {storage.map(({ type, root, capacity }) => (
-                <li key={type} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
-                  <span className="text-foreground">
-                    {integrationLabel(type)} <span className="font-mono text-xs text-muted">{root}</span>
-                  </span>
-                  <span className="tabular-nums text-muted" data-diskspace={type}>
-                    {diskspaceLine(capacity.disk)}
-                    {capacity.estimateBytes !== null ? (
-                      <>
-                        {" · "}
-                        <span data-capacity-estimate={type}>
-                          one more is {approximate(capacity.estimateBytes)}
-                          {capacity.fits !== null ? `, room for ${capacity.fits}` : ""}
-                        </span>
-                      </>
-                    ) : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <Suspense fallback={<p className="mt-3 text-sm text-muted">Checking storage capacity…</p>}>
+            <StorageCapacityList configuredTypes={configuredTypes} />
+          </Suspense>
           <StorageFloorForm floorGb={readStorageFloorGb()} />
           <ApprovalForm settings={readApprovalSettings()} />
         </section>
 
-        <NotifyForm configured={notify.configured} masked={notify.masked} source={notify.source} />
+        <NotifyForm
+          configured={notify.configured}
+          masked={notify.masked}
+          source={notify.source}
+          readable={notifyReadable}
+        />
       </div>
     </main>
   );

@@ -6,7 +6,13 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { addAccount, setAccountBanned, updateRole, type AccountsState } from "../actions";
+import {
+  addAccount,
+  resetAccountPassword,
+  setAccountBanned,
+  updateRole,
+  type AccountsState,
+} from "../actions";
 
 /**
  * Everyone who can sign in.
@@ -56,12 +62,18 @@ function Badge({ children, danger }: { children: React.ReactNode; danger?: boole
 
 function AddAccount() {
   const [state, action, pending] = useActionState(addAccount, null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   // The password is never left in the field after a successful create: the row
   // and the sentence are the proof, not the secret sitting on screen.
   useEffect(() => {
-    if (state?.kind === "create" && state.ok) setPassword("");
+    if (state?.kind === "create" && state.ok) {
+      setName("");
+      setEmail("");
+      setPassword("");
+    }
   }, [state]);
 
   return (
@@ -69,11 +81,28 @@ function AddAccount() {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="account-name">Name</Label>
-          <Input id="account-name" name="name" autoComplete="off" maxLength={80} />
+          <Input
+            id="account-name"
+            name="name"
+            autoComplete="off"
+            maxLength={80}
+            required
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
         </div>
         <div className="space-y-2">
           <Label htmlFor="account-email">Email</Label>
-          <Input id="account-email" name="email" type="email" autoComplete="off" spellCheck={false} />
+          <Input
+            id="account-email"
+            name="email"
+            type="email"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
         </div>
       </div>
 
@@ -85,10 +114,13 @@ function AddAccount() {
           type="password"
           autoComplete="off"
           spellCheck={false}
+          minLength={10}
+          required
+          aria-describedby="account-password-hint"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
-        <p className="text-xs leading-relaxed text-muted">
+        <p id="account-password-hint" className="text-xs leading-relaxed text-muted">
           At least 10 characters. Tell them this password; you can reset it for them later.
         </p>
       </div>
@@ -105,9 +137,42 @@ function AddAccount() {
 function AccountCard({ account }: { account: AccountRow }) {
   const [roleState, roleAction, rolePending] = useActionState(updateRole, null);
   const [banState, banAction, banPending] = useActionState(setAccountBanned, null);
+  const [passwordState, passwordAction, passwordPending] = useActionState(resetAccountPassword, null);
   const [confirmingBan, setConfirmingBan] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [latestFeedback, setLatestFeedback] = useState<AccountsState>(null);
   const firstName = account.name.trim().split(/\s+/)[0] || account.name;
   const roleId = `role-${account.id}`;
+  const passwordId = `reset-password-${account.id}`;
+  const passwordHintId = `reset-password-hint-${account.id}`;
+
+  useEffect(() => {
+    setConfirmingBan(false);
+    setResettingPassword(false);
+    setNewPassword("");
+  }, [account.banned]);
+
+  useEffect(() => {
+    if (roleState) setLatestFeedback(roleState);
+  }, [roleState]);
+
+  useEffect(() => {
+    if (banState) {
+      setLatestFeedback(banState);
+      if (banState.ok) setConfirmingBan(false);
+    }
+  }, [banState]);
+
+  useEffect(() => {
+    if (passwordState) {
+      setLatestFeedback(passwordState);
+      if (passwordState.ok) {
+        setNewPassword("");
+        setResettingPassword(false);
+      }
+    }
+  }, [passwordState]);
 
   return (
     <Card
@@ -164,19 +229,83 @@ function AccountCard({ account }: { account: AccountRow }) {
             </Button>
           </form>
 
+          {resettingPassword ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={passwordPending}
+              onClick={() => {
+                setConfirmingBan(false);
+                setResettingPassword(true);
+              }}
+            >
+              Reset password
+            </Button>
+          )}
+
           {confirmingBan ? null : (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               disabled={banPending}
-              onClick={() => setConfirmingBan(true)}
+              onClick={() => {
+                setResettingPassword(false);
+                setConfirmingBan(true);
+              }}
             >
               Ban
             </Button>
           )}
         </div>
       )}
+
+      {resettingPassword && !account.isSelf && !account.protectedReason && !account.banned ? (
+        <form
+          action={passwordAction}
+          className="mt-3 space-y-3 rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated p-3"
+        >
+          <input type="hidden" name="userId" value={account.id} />
+          <div className="space-y-1">
+            <Label htmlFor={passwordId} className="text-xs">
+              New password for {firstName}
+            </Label>
+            <Input
+              id={passwordId}
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              spellCheck={false}
+              minLength={10}
+              required
+              aria-describedby={passwordHintId}
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
+            <p id={passwordHintId} className="text-xs text-muted">
+              At least 10 characters. Tell them the new password; they can sign in with it right away.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" disabled={passwordPending}>
+              {passwordPending ? "Saving…" : "Save password"}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={passwordPending}
+              onClick={() => {
+                setNewPassword("");
+                setResettingPassword(false);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
 
       {confirmingBan && !account.isSelf && !account.protectedReason && !account.banned ? (
         <div className="mt-3 rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated p-3">
@@ -198,10 +327,11 @@ function AccountCard({ account }: { account: AccountRow }) {
         </div>
       ) : null}
 
-      <div className="mt-2 space-y-1">
-        <Feedback state={roleState} />
-        <Feedback state={banState} />
-      </div>
+      {latestFeedback ? (
+        <div className="mt-2">
+          <Feedback state={latestFeedback} />
+        </div>
+      ) : null}
     </Card>
   );
 }

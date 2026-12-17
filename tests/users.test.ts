@@ -5,6 +5,7 @@ import {
   changeRole,
   createAccount,
   listUsers,
+  resetUserPassword,
   setBanned,
   type UserAdminApi,
   type UserDeps,
@@ -98,6 +99,10 @@ function stubApi(): { api: UserAdminApi; calls: Array<{ name: string; body: Reco
         .where(eq(user.id, body.userId))
         .run();
       return {};
+    },
+    async setUserPassword({ body }) {
+      calls.push({ name: "setUserPassword", body });
+      return { status: true };
     },
   };
 
@@ -349,5 +354,56 @@ describe("plugin errors", () => {
     } finally {
       stderr.mockRestore();
     }
+  });
+});
+
+describe("resetting an account password", () => {
+  it("refuses a non-admin, self-reset, or invalid password before calling the plugin", async () => {
+    const adminId = seed({ role: "admin", email: "admin@example.test" });
+    const target = seed({ role: "user", email: "dana@example.test" });
+    const { api, calls } = stubApi();
+
+    const nonAdmin = await resetUserPassword(
+      { id: randomUUID(), role: "user" },
+      target,
+      "valid password 123",
+      deps(api),
+    );
+    const selfReset = await resetUserPassword(
+      { id: adminId, role: "admin" },
+      adminId,
+      "valid password 123",
+      deps(api),
+    );
+    const tooShort = await resetUserPassword(
+      { id: adminId, role: "admin" },
+      target,
+      "short",
+      deps(api),
+    );
+
+    expect(nonAdmin.ok).toBe(false);
+    expect(selfReset.ok).toBe(false);
+    expect(tooShort.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("calls setUserPassword for another account and never leaks the password", async () => {
+    const adminId = seed({ role: "admin", email: "admin@example.test" });
+    const target = seed({ role: "user", email: "dana@example.test" });
+    const { api, calls } = stubApi();
+
+    const result = await resetUserPassword(
+      { id: adminId, role: "admin" },
+      target,
+      "new secret password",
+      deps(api),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(calls).toEqual([
+      { name: "setUserPassword", body: { userId: target, newPassword: "new secret password" } },
+    ]);
+    expect(JSON.stringify(result)).not.toContain("new secret password");
   });
 });

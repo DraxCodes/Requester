@@ -152,14 +152,20 @@ export function readOverview(now: number = Date.now()): Overview {
   const weekStart = startOfUtcWeek(now);
   const windowStart = weekStart - (WEEK_COUNT - 1) * WEEK_MS;
 
-  const total = one(db.select({ n: count() }).from(request).all());
+  const total = one(db.select({ n: count() }).from(request).where(eq(request.origin, "asked")).all());
   // Bounded on both sides: "this week" is the last seven days up to `now`, and a
   // row dated in the future is not a request somebody has made yet.
   const thisWeek = one(
     db
       .select({ n: count() })
       .from(request)
-      .where(and(gte(request.createdAt, new Date(now - WEEK_MS)), lte(request.createdAt, new Date(now))))
+      .where(
+        and(
+          eq(request.origin, "asked"),
+          gte(request.createdAt, new Date(now - WEEK_MS)),
+          lte(request.createdAt, new Date(now)),
+        ),
+      )
       .all(),
   );
 
@@ -167,6 +173,7 @@ export function readOverview(now: number = Date.now()): Overview {
   for (const row of db
     .select({ status: request.status, n: count() })
     .from(request)
+    .where(eq(request.origin, "asked"))
     .groupBy(request.status)
     .all()) {
     statuses[row.status] = row.n;
@@ -183,7 +190,13 @@ export function readOverview(now: number = Date.now()): Overview {
   const weekly = db
     .select({ bucket, mediaType: request.mediaType, n: count() })
     .from(request)
-    .where(and(gte(request.createdAt, new Date(windowStart)), lte(request.createdAt, new Date(now))))
+    .where(
+      and(
+        eq(request.origin, "asked"),
+        gte(request.createdAt, new Date(windowStart)),
+        lte(request.createdAt, new Date(now)),
+      ),
+    )
     .groupBy(bucket, request.mediaType)
     .all();
 

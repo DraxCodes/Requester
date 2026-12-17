@@ -14,21 +14,36 @@ import {
   untitledLabel,
 } from "@/lib/request-copy";
 import { requireAdmin } from "@/server/auth/session";
+import { decryptSecret } from "@/server/crypto";
 import { healthFor } from "@/server/admin/health";
 import { listFailedRequests, listRecentRequests, readOverview } from "@/server/admin/overview";
 import { readSchemaStatus } from "@/server/db/schema-status";
 import { loadEnv } from "@/server/env";
+import { listMediaServers } from "@/server/library";
+import { NOTIFY_WEBHOOK_KEY, notifySummary } from "@/server/notify";
 import {
   checkLine,
   getTmdbCredentialSummary,
   listIntegrations,
   readCheckStamp,
 } from "@/server/settings";
+import { readSetting } from "@/server/settings/store";
 import { resolveUpdate } from "@/server/update";
 import { UpdateControl } from "./update-control";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Administration" };
+
+function storedNotifyReadable(): boolean {
+  const stored = readSetting(NOTIFY_WEBHOOK_KEY);
+  if (!stored) return true;
+  try {
+    decryptSecret(stored);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export default async function SettingsPage() {
   await requireAdmin();
@@ -47,21 +62,37 @@ export default async function SettingsPage() {
     sonarr: readCheckStamp("sonarr"),
   };
   const tmdb = getTmdbCredentialSummary();
+  const plex = listMediaServers().find((row) => row.kind === "plex") ?? null;
+  const notify = notifySummary();
+  const notifyReadable = notify.readable && storedNotifyReadable();
   const schema = readSchemaStatus();
+
+  const unreadable = [
+    ...(!tmdb.readable ? ["TMDB"] : []),
+    ...integrations.filter((row) => !row.readable).map((row) => integrationLabel(row.type)),
+    ...(plex && !plex.readable ? ["Plex"] : []),
+    ...(!notifyReadable ? ["Alerts"] : []),
+  ];
+
   const health = healthFor({
     tmdbConfigured: tmdb.configured,
     configured,
     stamps,
     schemaCurrent: schema.current,
+    unreadable,
   });
 
   const facts = [
-    tmdb.configured ? "TMDB configured" : "TMDB not configured",
+    !tmdb.readable ? "TMDB key unreadable" : tmdb.configured ? "TMDB configured" : "TMDB not configured",
     ...INTEGRATION_TYPES.map((type) => {
       const label = integrationLabel(type);
-      if (!configured.includes(type)) return `${label} not configured`;
+      const row = integrations.find((item) => item.type === type);
+      if (!row) return `${label} not configured`;
+      if (!row.readable) return `${label} · key unreadable`;
       return `${label} · ${checkLine(stamps[type], true, now) ?? "Not tested yet"}`;
     }),
+    ...(plex && !plex.readable ? ["Plex · token unreadable"] : []),
+    ...(!notifyReadable ? ["Alerts · webhook unreadable"] : []),
     schema.current
       ? `Schema current (${schema.applied} of ${schema.expected})`
       : `Schema behind (${schema.applied} of ${schema.expected})`,

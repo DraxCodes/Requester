@@ -1,5 +1,5 @@
 import { integrationLabel } from "@/lib/integration";
-import { readIntegrationSecret, type IntegrationType } from "./integrations";
+import { listIntegrations, readIntegrationSecret, type IntegrationType } from "./integrations";
 import { normalizeArrBaseUrl } from "./url";
 
 /**
@@ -42,7 +42,19 @@ export async function testIntegration(
   const url = normalizeArrBaseUrl(input.baseUrl);
   if (!url.ok) return { ok: false, message: url.error, attempted: false };
 
-  const secret = input.secret?.trim() || readIntegrationSecret(type);
+  const trimmedSecret = input.secret?.trim() ?? "";
+  let secret: string | null = trimmedSecret || null;
+  if (!secret) {
+    const stored = listIntegrations().find((row) => row.type === type) ?? null;
+    if (stored && stored.baseUrl !== url.value) {
+      return {
+        ok: false,
+        message: `Paste the ${name} API key for the new address, then test again.`,
+        attempted: false,
+      };
+    }
+    secret = stored ? readIntegrationSecret(type) : null;
+  }
   if (!secret) {
     return { ok: false, message: `Paste the ${name} API key first, then test again.`, attempted: false };
   }

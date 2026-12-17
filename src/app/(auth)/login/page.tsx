@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { setupRequired } from "@/server/auth/bootstrap";
 import { DEV_ACCOUNT, devAutoLoginEnabled } from "@/server/auth/dev-login";
+import { safeLoginNext } from "@/server/auth/rate-limit";
 import { getSessionUser } from "@/server/auth/session";
 import { loadEnv } from "@/server/env";
 import { LoginForm } from "./login-form";
@@ -13,9 +14,10 @@ export const metadata = { title: "Sign in" };
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ devFailed?: string }>;
+  searchParams: Promise<{ devFailed?: string; next?: string | string[] }>;
 }) {
-  const { devFailed } = await searchParams;
+  const { devFailed, next } = await searchParams;
+  const safeNext = safeLoginNext(next);
   const autoSignIn = devAutoLoginEnabled();
 
   // Checked before setupRequired: on the dev view an empty database is expected,
@@ -30,7 +32,7 @@ export default async function LoginPage({
   if (setupRequired() && !showingDevFailure) redirect("/setup");
 
   const current = await getSessionUser();
-  if (current) redirect("/");
+  if (current) redirect(safeNext);
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center px-6 py-16">
@@ -73,7 +75,7 @@ export default async function LoginPage({
         <CardDescription className="sr-only">
           Use the account an admin created for you.
         </CardDescription>
-        <LoginForm />
+        <LoginForm next={safeNext} />
       </Card>
     </main>
   );

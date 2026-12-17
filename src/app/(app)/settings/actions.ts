@@ -7,6 +7,7 @@ import {
   changeRole,
   createAccount,
   NOT_ADMIN_MESSAGE,
+  resetUserPassword,
   setBanned,
   type Actor,
 } from "@/server/auth/users";
@@ -22,15 +23,18 @@ import {
   writeMediaCheck,
 } from "@/server/library";
 import {
+  clearTmdbCredential,
   listIntegrations,
+  removeIntegration,
   saveIntegration,
   saveTmdbCredential,
   testIntegration,
+  testTmdbCredential,
   testUsedStoredRow,
   writeCheckStamp,
 } from "@/server/settings";
 import { loadEnv as readEnvForNotify } from "@/server/env";
-import { clearNotifyTarget, notifyReady, saveNotifyTarget } from "@/server/notify";
+import { clearNotifyTarget, notifyReady, readNotifyTarget, saveNotifyTarget } from "@/server/notify";
 import { saveStorageFloorGb } from "@/server/capacity/floor";
 import { saveApprovalSettings } from "@/server/capacity/approval";
 import { provisionQualityPresets } from "@/server/arr/presets";
@@ -44,7 +48,7 @@ import { resolveUpdate } from "@/server/update";
  * secret — only a sentence for the screen.
  */
 
-export type SettingsState = { kind: "save" | "test"; ok: boolean; message: string } | null;
+export type SettingsState = { kind: "save" | "test" | "remove"; ok: boolean; message: string } | null;
 
 function asType(value: FormDataEntryValue | null): IntegrationType | null {
   return isIntegrationType(value) ? value : null;
@@ -69,7 +73,29 @@ export async function saveTmdb(_previous: SettingsState, formData: FormData): Pr
     return { kind: "save", ok: false, message: "Only an admin can change settings." };
   }
 
+  const intent = text(formData.get("intent"));
   const secret = text(formData.get("secret"));
+
+  if (intent === "test") {
+    const result = await testTmdbCredential(secret);
+    return { kind: "test", ok: result.ok, message: result.message };
+  }
+
+  if (intent === "remove") {
+    clearTmdbCredential();
+    revalidatePath("/settings", "layout");
+    revalidatePath("/");
+    revalidatePath("/browse", "layout");
+    const envFallback = Boolean(process.env.TMDB_API_KEY?.trim());
+    return {
+      kind: "remove",
+      ok: true,
+      message: envFallback
+        ? "Saved TMDB key removed; TMDB_API_KEY from the environment is still active."
+        : "TMDB key removed.",
+    };
+  }
+
   if (!secret.trim()) {
     return { kind: "save", ok: false, message: "Paste a TMDB key to save." };
   }
@@ -82,7 +108,7 @@ export async function saveTmdb(_previous: SettingsState, formData: FormData): Pr
   return { kind: "save", ok: true, message: "Saved. The next shelf load uses the new key." };
 }
 
-export type AccountsState = { kind: "create" | "role" | "ban"; ok: boolean; message: string } | null;
+export type AccountsState = { kind: "create" | "role" | "ban" | "password"; ok: boolean; message: string } | null;
 
 /**
  * Account actions. Like every settings action, each one re-reads the session:
@@ -122,8 +148,11 @@ export async function updateRole(
   if (!actor || actor.role !== "admin") return { kind: "role", ok: false, message: NOT_ADMIN_MESSAGE };
 
   const userId = text(formData.get("userId"));
-  const role = text(formData.get("role")) === "admin" ? "admin" : "user";
-  const result = await changeRole(actor, userId, role, { headers: await headers() });
+  const rawRole = text(formData.get("role"));
+  if (rawRole !== "admin" && rawRole !== "user") {
+    return { kind: "role", ok: false, message: "Choose either admin or user." };
+  }
+  const result = await changeRole(actor, userId, rawRole, { headers: await headers() });
   if (!result.ok) return { kind: "role", ok: false, message: result.error };
 
   revalidatePath("/settings", "layout");
@@ -145,7 +174,11 @@ export async function setAccountBanned(
   if (!actor || actor.role !== "admin") return { kind: "ban", ok: false, message: NOT_ADMIN_MESSAGE };
 
   const userId = text(formData.get("userId"));
-  const banned = text(formData.get("intent")) === "ban";
+  const intent = text(formData.get("intent"));
+  if (intent !== "ban" && intent !== "unban") {
+    return { kind: "ban", ok: false, message: "Unknown account action." };
+  }
+  const banned = intent === "ban";
   const result = await setBanned(actor, userId, banned, { headers: await headers() });
   if (!result.ok) return { kind: "ban", ok: false, message: result.error };
 
@@ -156,6 +189,26 @@ export async function setAccountBanned(
     message: banned
       ? `${result.user.name} is banned and signed out.`
       : `${result.user.name} can sign in again.`,
+  };
+}
+
+export async function resetAccountPassword(
+  _previous: AccountsState,
+  formData: FormData,
+): Promise<AccountsState> {
+  const actor = await currentActor();
+  if (!actor || actor.role !== "admin") return { kind: "password", ok: false, message: NOT_ADMIN_MESSAGE };
+
+  const userId = text(formData.get("userId"));
+  const password = text(formData.get("password"));
+  const result = await resetUserPassword(actor, userId, password, { headers: await headers() });
+  if (!result.ok) return { kind: "password", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  return {
+    kind: "password",
+    ok: true,
+    message: `Password updated for ${result.user.name}.`,
   };
 }
 
@@ -184,10 +237,19 @@ export async function saveArr(_previous: SettingsState, formData: FormData): Pro
   const type = asType(formData.get("type"));
   if (!type) return { kind: "save", ok: false, message: "Unknown integration type." };
 
-  const intent = text(formData.get("intent")) === "test" ? "test" : "save";
+  const rawIntent = text(formData.get("intent"));
+  const intent = rawIntent === "test" ? "test" : rawIntent === "remove" ? "remove" : "save";
   const baseUrl = text(formData.get("baseUrl"));
   const secret = text(formData.get("secret"));
   const name = integrationLabel(type);
+
+  if (intent === "remove") {
+    removeIntegration(type);
+    revalidatePath("/settings", "layout");
+    revalidatePath("/");
+    revalidatePath("/browse", "layout");
+    return { kind: "remove", ok: true, message: `${name} removed.` };
+  }
 
   if (intent === "test") {
     // A stamp describes a saved row, so it is written only when this test used
@@ -205,6 +267,7 @@ export async function saveArr(_previous: SettingsState, formData: FormData): Pro
     // no longer decrypts). Stamping that would say a check failed when none ran.
     if (usedStoredRow && result.attempted) {
       writeCheckStamp(type, { ok: result.ok, version: result.version ?? null });
+      revalidatePath("/settings", "layout");
     }
 
     return { kind: "test", ok: result.ok, message: result.message };
@@ -245,10 +308,19 @@ export async function savePlex(
     const url = normalizeMediaServerUrl(baseUrl);
     if (!url.ok) return { kind: "test", ok: false, message: url.error };
 
+    if (stored !== null && !secret.trim() && url.value !== stored.baseUrl) {
+      return {
+        kind: "test",
+        ok: false,
+        message: "Paste the Plex token for the new address, then test again.",
+      };
+    }
+
     const usedStoredRow = stored !== null && !secret.trim() && url.value === stored.baseUrl;
     const result = await testPlex({ baseUrl: url.value, secret });
     if (usedStoredRow && result.attempted) {
       writeMediaCheck("plex", result.ok);
+      revalidatePath("/settings", "layout");
     }
     return { kind: "test", ok: result.ok, message: mediaTestMessage(result) };
   }
@@ -263,7 +335,12 @@ export async function savePlex(
       return {
         kind: "sync",
         ok: false,
-        message: "Couldn’t reach Plex. The last synced library is still showing.",
+        message:
+          result.failure === "refused"
+            ? "Plex rejected that token. Paste a new one and save, then sync again."
+            : result.failure === "notfound"
+              ? "That address answered, but not with a Plex library. Check the URL and port."
+              : "Couldn’t reach Plex. The last synced library is still showing.",
       };
     }
 
@@ -304,7 +381,14 @@ export async function saveNotify(_previous: SettingsState, formData: FormData): 
   if (raw.trim() === "") {
     clearNotifyTarget();
     revalidatePath("/settings/integrations");
-    return { kind: "save", ok: true, message: "Alerts are off." };
+    const active = readNotifyTarget();
+    return {
+      kind: "save",
+      ok: true,
+      message: active
+        ? "Saved webhook cleared; NOTIFY_WEBHOOK_URL from the environment is still active."
+        : "Alerts are off.",
+    };
   }
 
   const saved = saveNotifyTarget(raw);
@@ -359,7 +443,7 @@ export async function saveStorageFloor(_previous: SettingsState, formData: FormD
   // The warning shows on browse and on the title page; both are re-rendered so
   // the new threshold is in force without a hard reload.
   revalidatePath("/settings/integrations");
-  revalidatePath("/browse");
+  revalidatePath("/browse", "layout");
 
   const gb = Math.round(value);
   return {
@@ -414,10 +498,25 @@ export async function saveApproval(_previous: SettingsState, formData: FormData)
     return parts.length > 0 ? parts.join(" or ") : null;
   };
 
+  const describeKind = (
+    auto: boolean,
+    kindLimits: string | null,
+    pluralNoun: string,
+    singularNoun: string,
+    appName: string,
+    capitalize: boolean,
+  ): string => {
+    const cap = (sentence: string) =>
+      capitalize ? `${sentence[0]!.toUpperCase()}${sentence.slice(1)}` : sentence;
+    if (!auto) return cap(`every ${singularNoun} waits`);
+    if (!kindLimits) return cap(`every ${singularNoun} goes straight to ${appName}`);
+    return cap(`${pluralNoun} wait ${kindLimits}`);
+  };
+
   const filmLimits = limits(capGb, percentOfFree);
   const tvLimits = limits(tvCapGb, tvPercentOfFree);
-  const films = filmLimits ? `Films wait ${filmLimits}` : "Every film waits";
-  const series = tvLimits ? `series wait ${tvLimits}` : "every series waits";
+  const films = describeKind(autoMovie, filmLimits, "films", "film", "Radarr", true);
+  const series = describeKind(autoTv, tvLimits, "series", "series", "Sonarr", false);
 
   return { kind: "save", ok: true, message: `${films}; ${series}.` };
 }

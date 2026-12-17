@@ -16,6 +16,7 @@ const SEGMENTS: Array<{ key: keyof StatusCounts; label: string; swatch: string }
 
 export function StatusRule({ statuses }: { statuses: StatusCounts }) {
   const total = SEGMENTS.reduce((sum, segment) => sum + statuses[segment.key], 0);
+  const hasArchived = statuses.cancelled > 0 || statuses.declined > 0;
 
   return (
     <div data-status-rule data-total={total} className="mt-4">
@@ -47,7 +48,7 @@ export function StatusRule({ statuses }: { statuses: StatusCounts }) {
 
       {total === 0 ? (
         <p className="mt-2 text-xs text-muted" data-status-rule-empty>
-          No requests yet.
+          {hasArchived ? "No active requests." : "No requests yet."}
         </p>
       ) : null}
     </div>

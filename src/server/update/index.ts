@@ -97,7 +97,28 @@ export function compareVersions(a: string, b: string): -1 | 0 | 1 | null {
   if (left.prerelease === right.prerelease) return 0;
   if (left.prerelease === null) return 1;
   if (right.prerelease === null) return -1;
-  return left.prerelease < right.prerelease ? -1 : 1;
+
+  const leftParts = left.prerelease.split(".");
+  const rightParts = right.prerelease.split(".");
+  const count = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < count; index += 1) {
+    if (index >= leftParts.length) return -1;
+    if (index >= rightParts.length) return 1;
+    const l = leftParts[index]!;
+    const r = rightParts[index]!;
+    if (l === r) continue;
+    const lNum = /^\d+$/.test(l);
+    const rNum = /^\d+$/.test(r);
+    if (lNum && rNum) {
+      const diff = Number(l) - Number(r);
+      if (diff !== 0) return diff < 0 ? -1 : 1;
+    } else if (lNum !== rNum) {
+      return lNum ? -1 : 1;
+    } else {
+      return l < r ? -1 : 1;
+    }
+  }
+  return 0;
 }
 
 export function readUpdateStamp(source: string): UpdateStamp | null {

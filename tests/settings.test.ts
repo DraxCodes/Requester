@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { encryptSecret } from "@/server/crypto";
 import { getDb, getSqlite } from "@/server/db";
 import { appSetting, integration, mediaCache, shelf } from "@/server/db/schema";
 import { getRow } from "@/server/metadata";
 import {
   checkLine,
   clearCheckStamp,
+  clearTmdbCredential,
   detectCredentialShape,
   getTmdbCredentialSummary,
   listIntegrations,
@@ -13,12 +16,15 @@ import {
   readIntegrationSecret,
   readTmdbCredential,
   relativeTime,
+  removeIntegration,
   saveIntegration,
   saveTmdbCredential,
   testIntegration,
+  testTmdbCredential,
   testUsedStoredRow,
   writeCheckStamp,
 } from "@/server/settings";
+import { saveStoredDefaults, storedDefaults } from "@/server/arr";
 
 /**
  * Evidence items 14 and 15: a key stored through the app leaves ciphertext in
@@ -94,7 +100,42 @@ describe("the TMDB credential", () => {
     // A stored value wins: the UI is the normal home, the environment is a
     // fallback for a machine with nobody signed in.
     saveTmdbCredential(V4_TOKEN);
-    expect(getTmdbCredentialSummary()).toMatchObject({ source: "settings", kind: "bearer" });
+    expect(getTmdbCredentialSummary()).toMatchObject({ source: "settings", kind: "bearer", readable: true });
+  });
+
+  it("surfaces an unreadable stored TMDB key instead of claiming it is not set", () => {
+    const encryptedWithOldKey = encryptSecret(V3_KEY, "old-encryption-key-0123456789abcdef012345");
+    getDb()
+      .insert(appSetting)
+      .values({ key: "tmdb.credential", value: encryptedWithOldKey, updatedAt: new Date() })
+      .run();
+
+    expect(getTmdbCredentialSummary()).toMatchObject({
+      configured: true,
+      masked: "unreadable",
+      source: "settings",
+      readable: false,
+    });
+
+    clearTmdbCredential();
+    expect(getTmdbCredentialSummary()).toMatchObject({
+      configured: false,
+      readable: true,
+      source: null,
+    });
+  });
+
+  it("tests a TMDB credential against /configuration without logging the key", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    const okResult = await testTmdbCredential(V4_TOKEN, fetchMock);
+
+    expect(okResult).toEqual({ ok: true, message: "TMDB answered. The key works.", attempted: true });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("/configuration");
+    expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${V4_TOKEN}`);
+
+    const bad = await testTmdbCredential("invalid", vi.fn());
+    expect(bad).toMatchObject({ ok: false, attempted: false });
   });
 });
 
@@ -145,6 +186,47 @@ describe("integrations", () => {
   it("needs a key the first time", () => {
     const result = saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr:7878", secret: "" });
     expect(result.ok).toBe(false);
+  });
+
+  it("requires a new key when the stored key cannot be decrypted", () => {
+    saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr:7878", secret: ARR_KEY });
+    getDb()
+      .update(integration)
+      .set({ secretEnc: encryptSecret(ARR_KEY, "different-encryption-key-0123456789abcdef") })
+      .where(eq(integration.type, "radarr"))
+      .run();
+
+    const blocked = saveIntegration({
+      type: "radarr",
+      label: "Radarr",
+      baseUrl: "http://radarr:7878",
+      secret: "",
+    });
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) expect(blocked.error).toContain("ENCRYPTION_KEY");
+  });
+
+  it("clears stale qualityProfileId and rootFolder defaults when baseUrl changes", () => {
+    saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr:7878", secret: ARR_KEY });
+    saveStoredDefaults("radarr", { qualityProfileId: 4, rootFolder: "/movies" });
+    expect(storedDefaults("radarr")).toEqual({ qualityProfileId: 4, rootFolder: "/movies" });
+
+    // Changing only the label preserves defaults.
+    saveIntegration({ type: "radarr", label: "Radarr HD", baseUrl: "http://radarr:7878/", secret: "" });
+    expect(storedDefaults("radarr")).toEqual({ qualityProfileId: 4, rootFolder: "/movies" });
+
+    // Changing the baseUrl clears stale defaults.
+    saveIntegration({ type: "radarr", label: "Radarr 4K", baseUrl: "http://radarr-4k:7878", secret: "" });
+    expect(storedDefaults("radarr")).toBeNull();
+  });
+
+  it("removes an integration row and clears its check stamp", () => {
+    saveIntegration({ type: "sonarr", label: "Sonarr", baseUrl: "http://sonarr:8989", secret: ARR_KEY });
+    writeCheckStamp("sonarr", { ok: true, version: "4.0.0" });
+
+    expect(removeIntegration("sonarr")).toBe(true);
+    expect(listIntegrations()).toHaveLength(0);
+    expect(readCheckStamp("sonarr")).toBeNull();
   });
 });
 
@@ -209,6 +291,29 @@ describe("the connection test", () => {
     expect(result.ok).toBe(false);
     expect(result.attempted).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to send a stored key to a different baseUrl when secret is blank", async () => {
+    saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr:7878", secret: ARR_KEY });
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: "5.2.6" }), { status: 200 }));
+    const blocked = await testIntegration(
+      { type: "radarr", baseUrl: "http://attacker.example:7878", secret: "" },
+      fetchMock,
+    );
+
+    expect(blocked.ok).toBe(false);
+    expect(blocked.attempted).toBe(false);
+    expect(blocked.message).toContain("new address");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Matching normalized baseUrl still uses the stored key.
+    const sameHost = await testIntegration(
+      { type: "radarr", baseUrl: "http://radarr:7878/", secret: "" },
+      fetchMock,
+    );
+    expect(sameHost.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 

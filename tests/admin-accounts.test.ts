@@ -61,6 +61,29 @@ describe("listUsersPage", () => {
     expect([...first, ...second, ...third].map((row) => row.id)).toEqual(all.map((row) => row.id));
     expect(new Set([...first, ...second, ...third].map((row) => row.id)).size).toBe(23);
   });
+
+  it("tie-breaks deterministically by id when createdAt is identical", () => {
+    const sameTime = new Date(BASE);
+    const ids = ["user-b", "user-a", "user-c"];
+    for (const id of ids) {
+      getDb()
+        .insert(user)
+        .values({
+          id,
+          name: id,
+          email: `${id}@example.test`,
+          emailVerified: true,
+          createdAt: sameTime,
+          updatedAt: sameTime,
+          role: "user",
+          banned: false,
+        })
+        .run();
+    }
+
+    const page = listUsersPage({ limit: 10, offset: 0 });
+    expect(page.map((row) => row.id)).toEqual(["user-a", "user-b", "user-c"]);
+  });
 });
 
 describe("the last-admin rule on a page", () => {

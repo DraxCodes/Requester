@@ -51,7 +51,13 @@ export async function refreshVault(
         parts.push("Playback history couldn’t be read; its last snapshot is still showing.");
       }
     } else {
-      parts.push("Couldn’t reach Plex; its last synced library is still showing.");
+      parts.push(
+        result.failure === "refused"
+          ? "Plex rejected the stored token; its last synced library is still showing."
+          : result.failure === "notfound"
+            ? "That Plex address didn’t answer with a library; its last synced library is still showing."
+            : "Couldn’t reach Plex; its last synced library is still showing.",
+      );
     }
   }
 
@@ -65,10 +71,17 @@ export async function refreshVault(
         }.`,
       );
     } else {
-      parts.push("Couldn’t read Sonarr; its last snapshot is still showing.");
+      parts.push(
+        result.failure === "refused"
+          ? "Sonarr rejected the stored API key; its last snapshot is still showing."
+          : "Couldn’t read Sonarr; its last snapshot is still showing.",
+      );
     }
   }
 
   revalidatePath("/settings/vault");
+  revalidatePath("/");
+  revalidatePath("/browse", "layout");
+  revalidatePath("/settings", "layout");
   return { ok: anySuccess, message: parts.join(" ") };
 }

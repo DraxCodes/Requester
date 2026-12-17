@@ -55,6 +55,9 @@ describe("version comparison", () => {
     expect(compareVersions("1.0.0-rc.1", "1.0.0")).toBe(-1);
     expect(compareVersions("1.0.0", "1.0.0-rc.1")).toBe(1);
     expect(compareVersions("1.0.0-alpha", "1.0.0-beta")).toBe(-1);
+    expect(compareVersions("1.0.0-beta.10", "1.0.0-beta.2")).toBe(1);
+    expect(compareVersions("1.0.0-1", "1.0.0-alpha")).toBe(-1);
+    expect(compareVersions("1.0.0-alpha", "1.0.0-alpha.1")).toBe(-1);
   });
 
   it("refuses to compare what is not a version", () => {

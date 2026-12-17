@@ -38,10 +38,65 @@ function logDevFailure(what: string, detail: unknown) {
   process.stderr.write(`[requester] dev sign-in: ${what}${text ? `: ${text}` : ""}\n`);
 }
 
-export async function GET() {
+/**
+ * Resolves the redirect/origin target for dev auto sign-in without letting
+ * untrusted Host headers steer a redirect, and without forcing a browser on
+ * `http://localhost:3001` onto a remote `BASE_URL` (such as a Tailscale FQDN).
+ */
+export function resolveDevOrigin(request: Request): string {
+  const env = loadEnv();
+  const rawHost = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "")
+    .split(",")[0]
+    ?.trim();
+  if (!rawHost) return env.baseUrl;
+
+  const rawProto = (request.headers.get("x-forwarded-proto") ?? "")
+    .split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  const requestProto = new URL(request.url).protocol === "https:" ? "https" : "http";
+  const proto = rawProto === "http" || rawProto === "https" ? rawProto : requestProto;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(`${proto}://${rawHost}`);
+  } catch {
+    return env.baseUrl;
+  }
+
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.pathname !== "/" ||
+    parsed.search ||
+    parsed.hash ||
+    !parsed.hostname ||
+    parsed.hostname === "0.0.0.0"
+  ) {
+    return env.baseUrl;
+  }
+
+  const candidate = parsed.origin;
+  if (env.trustedOrigins.includes(candidate)) return candidate;
+  if (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") return candidate;
+
+  const devAllowed = (process.env.DEV_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (devAllowed.includes(candidate) || devAllowed.includes(parsed.hostname)) {
+    return candidate;
+  }
+
+  return env.baseUrl;
+}
+
+export async function GET(request: Request) {
   if (!devAutoLoginEnabled()) {
     return new NextResponse("Not found", { status: 404 });
   }
+
+  const targetOrigin = resolveDevOrigin(request);
 
   if (setupRequired()) {
     const created = await createUserByAdmin({ ...DEV_ACCOUNT });
@@ -49,13 +104,13 @@ export async function GET() {
       // Name the cause on the server and carry it to the screen. The two failures
       // here have different fixes, so one flag cannot describe both.
       logDevFailure("could not create the dev account", created.error);
-      return NextResponse.redirect(new URL("/login?devFailed=create", loadEnv().baseUrl));
+      return NextResponse.redirect(new URL("/login?devFailed=create", targetOrigin));
     }
   }
 
   const signIn = await getAuth().api.signInEmail({
     body: { email: DEV_ACCOUNT.email, password: DEV_ACCOUNT.password },
-    headers: new Headers({ origin: loadEnv().baseUrl }),
+    headers: new Headers({ origin: targetOrigin }),
     asResponse: true,
   });
 
@@ -63,13 +118,10 @@ export async function GET() {
     // Wrong credentials for an existing dev database: let the operator sign in
     // with whatever account it actually holds rather than looping back here.
     logDevFailure("dev sign-in rejected", `status ${signIn.status}`);
-    return NextResponse.redirect(new URL("/login?devFailed=signin", loadEnv().baseUrl));
+    return NextResponse.redirect(new URL("/login?devFailed=signin", targetOrigin));
   }
 
-  // Redirect to BASE_URL, not to the request's own URL: with `-H 0.0.0.0` Next
-  // builds the request URL from the bind address, and a browser sent to
-  // http://0.0.0.0:3001 would not arrive.
-  const response = NextResponse.redirect(new URL("/", loadEnv().baseUrl));
+  const response = NextResponse.redirect(new URL("/", targetOrigin));
   const seen = new Set<string>();
   for (const cookie of signIn.headers.getSetCookie()) {
     const name = cookie.slice(0, cookie.indexOf("="));
