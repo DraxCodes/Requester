@@ -1,6 +1,7 @@
 import type { LibraryEpisode, LibraryPlay, LibraryTitle } from "./types";
 import { readMediaServer, readMediaServerSecret } from "./store";
 import type { LibraryDeps, LibraryFailure } from "./types";
+import { normalizeMediaServerUrl } from "./url";
 
 /**
  * The one place that opens a socket to Plex.
@@ -106,13 +107,13 @@ function genreNames(value: unknown): string[] {
   return [...names];
 }
 
-async function readJson(response: Response): Promise<unknown> {
+async function readJson(response: Response): Promise<{ ok: true; value: unknown } | { ok: false }> {
   const text = await response.text();
-  if (!text) return null;
+  if (!text.trim()) return { ok: false };
   try {
-    return JSON.parse(text);
+    return { ok: true, value: JSON.parse(text) };
   } catch {
-    return null;
+    return { ok: false };
   }
 }
 
@@ -137,9 +138,16 @@ async function plexRequest<T>(
     return { ok: false, failure: "unreachable" };
   }
 
-  const body = await readJson(response);
-  if (response.ok) return { ok: true, status: response.status, body: body as T };
-  return { ok: false, failure: failureForStatus(response.status), status: response.status };
+  const parsed = await readJson(response);
+  if (!response.ok) {
+    return { ok: false, failure: failureForStatus(response.status), status: response.status };
+  }
+  // Reject HTML proxy pages or non-MediaContainer HTTP 200 responses so they
+  // never wipe SQLite snapshots or falsely pass `testPlex`.
+  if (!parsed.ok || mediaContainer(parsed.value) === null) {
+    return { ok: false, failure: "rejected", status: response.status };
+  }
+  return { ok: true, status: response.status, body: parsed.value as T };
 }
 
 function mediaContainer(body: unknown): Record<string, unknown> | null {
@@ -194,11 +202,37 @@ export async function listPlexSections(
 export async function testPlex(
   input: { baseUrl: string; secret?: string },
   deps: LibraryDeps = {},
-): Promise<{ ok: true; sections: number; attempted: boolean } | { ok: false; failure: LibraryFailure; attempted: boolean }> {
-  const secret = input.secret?.trim() || readMediaServerSecret("plex");
+): Promise<
+  | { ok: true; sections: number; attempted: boolean }
+  | { ok: false; failure: LibraryFailure; attempted: boolean; error?: string }
+> {
+  const normalizedInput = normalizeMediaServerUrl(input.baseUrl);
+  if (!normalizedInput.ok) {
+    return { ok: false, failure: "unreachable", attempted: false, error: normalizedInput.error };
+  }
+
+  const typedSecret = input.secret?.trim() ?? "";
+  let secret: string | null = typedSecret || null;
+
+  if (!secret) {
+    const stored = readMediaServer("plex");
+    if (stored) {
+      const normalizedStored = normalizeMediaServerUrl(stored.baseUrl);
+      if (!normalizedStored.ok || normalizedStored.value !== normalizedInput.value) {
+        return {
+          ok: false,
+          failure: "unconfigured",
+          attempted: false,
+          error: "Paste the Plex token for the new address first, then test again.",
+        };
+      }
+      secret = readMediaServerSecret("plex");
+    }
+  }
+
   if (!secret) return { ok: false, failure: "unconfigured", attempted: false };
 
-  const reply = await plexRequest<unknown>({ baseUrl: input.baseUrl, secret }, "/library/sections", deps);
+  const reply = await plexRequest<unknown>({ baseUrl: normalizedInput.value, secret }, "/library/sections", deps);
   if (!reply.ok) return { ok: false, failure: reply.failure, attempted: true };
   return { ok: true, sections: parseSections(reply.body).length, attempted: true };
 }
@@ -448,9 +482,12 @@ async function readSectionPage({
   start: number;
   deps: LibraryDeps;
 }): Promise<PlexReply<unknown>> {
+  // Episode rows match via `grandparentRatingKey` and never read `Guid[]`;
+  // omitting `includeGuids=1` for `type=4` avoids heavy Plex DB joins per episode.
+  const guids = type === 4 ? "" : "includeGuids=1&";
   const path =
     `/library/sections/${encodeURIComponent(section.key)}/all` +
-    `?includeGuids=1&type=${type}` +
+    `?${guids}type=${type}` +
     `&X-Plex-Container-Start=${start}&X-Plex-Container-Size=${PAGE_SIZE}`;
   return plexRequest<unknown>(location, path, deps);
 }
@@ -510,6 +547,26 @@ async function readEveryRow({
  * not match to TMDB has nowhere to belong, and a guessed match would tag the
  * wrong series.
  */
+function mergePlexTitle(existing: PlexTitle, incoming: PlexTitle): PlexTitle {
+  const genres = Array.from(new Set([...(existing.genres ?? []), ...(incoming.genres ?? [])]));
+  const addedAt =
+    existing.addedAt && incoming.addedAt
+      ? incoming.addedAt > existing.addedAt
+        ? incoming.addedAt
+        : existing.addedAt
+      : (existing.addedAt ?? incoming.addedAt ?? null);
+  const episodeCount =
+    existing.episodeCount !== null && incoming.episodeCount !== null
+      ? Math.max(existing.episodeCount, incoming.episodeCount)
+      : (existing.episodeCount ?? incoming.episodeCount);
+  return {
+    ...existing,
+    genres,
+    addedAt,
+    episodeCount,
+  };
+}
+
 export async function fetchPlexLibrary(
   deps: LibraryDeps = {},
   options: { withHistory?: boolean } = {},
@@ -538,7 +595,8 @@ export async function fetchPlexLibrary(
     if (!page.ok) return { ok: false, failure: page.failure };
     for (const title of page.rows.flatMap((row) => parsePlexRow(row) ?? [])) {
       const key = `${title.mediaType}:${title.tmdbId}`;
-      if (!byKey.has(key)) byKey.set(key, title);
+      const existing = byKey.get(key);
+      byKey.set(key, existing ? mergePlexTitle(existing, title) : title);
       moviesByKey.set(title.sourceItemId, title.tmdbId);
     }
   }
@@ -549,7 +607,8 @@ export async function fetchPlexLibrary(
     if (!page.ok) return { ok: false, failure: page.failure };
     for (const title of page.rows.flatMap((row) => parsePlexRow(row) ?? [])) {
       const key = `${title.mediaType}:${title.tmdbId}`;
-      if (!byKey.has(key)) byKey.set(key, title);
+      const existing = byKey.get(key);
+      byKey.set(key, existing ? mergePlexTitle(existing, title) : title);
       showsByKey.set(title.sourceItemId, title.tmdbId);
     }
   }

@@ -2,7 +2,19 @@ import { eq } from "drizzle-orm";
 import { integration } from "@/server/db/schema";
 import { getDb } from "@/server/db";
 import type { IntegrationType } from "@/server/settings";
-import { arrRequest, asArray, asRecord, numberField, type ArrDeps, type ArrFailure } from "./client";
+import { arrRequest, asArray, asRecord, locate, numberField, type ArrDeps, type ArrFailure } from "./client";
+
+/**
+ * Per-baseUrl cache for whether a Sonarr instance supports `/languageprofile`.
+ * Sonarr v4 removed the endpoint and responds 404 on every request; caching
+ * that result avoids a wasted 404 round-trip on every Sonarr v4 operation.
+ */
+const languageProfileSupport = new Map<string, boolean>();
+
+/** Test seam: forget cached Sonarr `/languageprofile` capability probes. */
+export function resetLanguageProfileCache(): void {
+  languageProfileSupport.clear();
+}
 
 /**
  * The pair a request needs, and where it comes from.
@@ -47,6 +59,10 @@ export function saveStoredDefaults(
   type: IntegrationType,
   choice: { qualityProfileId: number; rootFolder: string },
 ): void {
+  if (type === "sonarr") {
+    const location = locate("sonarr");
+    if (location) languageProfileSupport.delete(location.baseUrl);
+  }
   getDb()
     .update(integration)
     .set({ qualityProfileId: choice.qualityProfileId, rootFolder: choice.rootFolder, updatedAt: new Date() })
@@ -59,13 +75,23 @@ export async function listChoices(
   type: IntegrationType,
   deps: ArrDeps = {},
 ): Promise<{ ok: true; choices: ArrChoices } | { ok: false; failure: ArrFailure }> {
+  const baseUrl = type === "sonarr" ? locate("sonarr")?.baseUrl ?? null : null;
+  const skipLanguage = type !== "sonarr" || (baseUrl !== null && languageProfileSupport.get(baseUrl) === false);
+
   const [profiles, roots, languages] = await Promise.all([
     arrRequest<unknown>(type, "/qualityprofile", {}, deps),
     arrRequest<unknown>(type, "/rootfolder", {}, deps),
     // Sonarr v4 dropped language profiles; a 404 here is "this instance has none",
-    // not a failure, so the read is allowed to fail quietly.
-    arrRequest<unknown>(type, "/languageprofile", {}, deps),
+    // not a failure, so the read is allowed to fail quietly and is cached per baseUrl.
+    skipLanguage
+      ? Promise.resolve({ ok: false as const, failure: "notfound" as const })
+      : arrRequest<unknown>(type, "/languageprofile", {}, deps),
   ]);
+
+  if (!skipLanguage && baseUrl !== null) {
+    if (languages.ok) languageProfileSupport.set(baseUrl, true);
+    else if (languages.failure === "notfound") languageProfileSupport.set(baseUrl, false);
+  }
 
   if (!profiles.ok) return { ok: false, failure: profiles.failure };
   if (!roots.ok) return { ok: false, failure: roots.failure };
@@ -113,11 +139,17 @@ export async function resolveDefaults(type: IntegrationType, deps: ArrDeps = {})
 
   let languageProfileId: number | null = null;
   if (type === "sonarr") {
-    const languages = await arrRequest<unknown>(type, "/languageprofile", {}, deps);
-    if (languages.ok) {
-      const first = asArray(languages.body)?.[0];
-      const record = first ? asRecord(first) : null;
-      languageProfileId = record ? numberField(record, "id") : null;
+    const baseUrl = locate("sonarr")?.baseUrl ?? null;
+    if (baseUrl === null || languageProfileSupport.get(baseUrl) !== false) {
+      const languages = await arrRequest<unknown>(type, "/languageprofile", {}, deps);
+      if (languages.ok) {
+        if (baseUrl !== null) languageProfileSupport.set(baseUrl, true);
+        const first = asArray(languages.body)?.[0];
+        const record = first ? asRecord(first) : null;
+        languageProfileId = record ? numberField(record, "id") : null;
+      } else if (languages.failure === "notfound" && baseUrl !== null) {
+        languageProfileSupport.set(baseUrl, false);
+      }
     }
   }
 

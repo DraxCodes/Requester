@@ -58,6 +58,13 @@ describe("decideAsk, films", () => {
     });
   });
 
+  it("waits when the disk is 100% full (0 B free)", () => {
+    expect(decideAsk({ mediaType: "movie", estimateBytes: 1 * GB, freeBytes: 0, policy: POLICY })).toEqual({
+      pending: true,
+      reason: "share",
+    });
+  });
+
   it("does not wait when the share trigger is switched off", () => {
     expect(
       decideAsk({

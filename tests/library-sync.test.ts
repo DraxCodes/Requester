@@ -4,6 +4,7 @@ import { libraryItem, mediaServer } from "@/server/db/schema";
 import {
   ensurePlexFresh,
   listMediaServers,
+  resetPlexFreshState,
   saveMediaServer,
   seasonAvailability,
   seasonOwnership,
@@ -77,6 +78,7 @@ beforeEach(() => {
   const db = getDb();
   db.delete(libraryItem).run();
   db.delete(mediaServer).run();
+  resetPlexFreshState();
 });
 
 describe("a successful sync", () => {
@@ -301,5 +303,51 @@ describe("the freshness gate", () => {
     const { fetchImpl, calls } = stub({});
     await ensurePlexFresh({ fetchImpl });
     expect(calls).toHaveLength(0);
+  });
+
+  it("backs off during the failure cooldown and deduplicates concurrent refreshes", async () => {
+    configurePlex();
+    const at = Date.UTC(2026, 10, 28, 12, 0, 0);
+    const first = stub({
+      "/library/sections": () => ({ status: 200, body: section() }),
+      "/library/sections/1/all": () => ({ status: 200, body: oneMovie() }),
+    });
+    await syncPlex({ fetchImpl: first.fetchImpl, now: () => at });
+
+    const failing = stub({
+      "/library/sections": () => ({ status: 503, body: {} }),
+    });
+    const afterTtl = at + SYNC_TTL_MS + 1;
+    await Promise.all([
+      ensurePlexFresh({ fetchImpl: failing.fetchImpl, now: () => afterTtl }),
+      ensurePlexFresh({ fetchImpl: failing.fetchImpl, now: () => afterTtl }),
+    ]);
+    // Both concurrent callers shared one sync attempt.
+    expect(failing.calls).toEqual(["/library/sections"]);
+
+    // Subsequent call within failure cooldown makes no socket call.
+    const second = stub({});
+    await ensurePlexFresh({ fetchImpl: second.fetchImpl, now: () => afterTtl + 10_000 });
+    expect(second.calls).toHaveLength(0);
+  });
+
+  it("refuses an HTTP 200 HTML page without wiping the existing snapshot", async () => {
+    const plex = configurePlex();
+    const at = Date.UTC(2026, 10, 28, 12, 0, 0);
+    replaceLibrarySnapshot(
+      plex.id,
+      [{ sourceItemId: "603", mediaType: "movie", tmdbId: 603, title: "The Matrix", year: 1999, episodeCount: null }],
+      at,
+    );
+
+    const htmlFetch = (async () =>
+      new Response("<!DOCTYPE html><html>Login</html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      })) as typeof fetch;
+
+    const result = await syncPlex({ fetchImpl: htmlFetch, now: () => at + 60_000 });
+    expect(result).toEqual({ ok: false, failure: "rejected" });
+    expect(listMediaServers()[0]?.itemCount).toBe(1);
   });
 });

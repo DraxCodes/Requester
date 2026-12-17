@@ -35,7 +35,9 @@ function seriesDraft(entry: Record<string, unknown>): Record<string, unknown> | 
 async function findInLibrary(tvdbId: number, deps: ArrDeps): Promise<{ ok: boolean; arrId: number | null; failure?: ArrFailure }> {
   const reply = await arrRequest<unknown>("sonarr", `/series?tvdbId=${tvdbId}`, {}, deps);
   if (!reply.ok) return { ok: false, arrId: null, failure: reply.failure };
-  for (const row of asArray(reply.body) ?? []) {
+  const rows = asArray(reply.body);
+  if (!rows) return { ok: false, arrId: null, failure: "rejected" };
+  for (const row of rows) {
     const record = asRecord(row);
     const id = record ? numberField(record, "id") : null;
     if (id !== null && id > 0) return { ok: true, arrId: id };
@@ -43,26 +45,57 @@ async function findInLibrary(tvdbId: number, deps: ArrDeps): Promise<{ ok: boole
   return { ok: true, arrId: null };
 }
 
-export async function lookupSeries(
-  { tmdbId, tvdbId }: { tmdbId: number; tvdbId?: number | null },
-  deps: ArrDeps = {},
-): Promise<LookupResult> {
-  const term = `tmdb:${tmdbId}`;
+async function lookupByTerm(
+  term: string,
+  deps: ArrDeps,
+): Promise<{ ok: true; rows: Record<string, unknown>[] } | { ok: false; failure: ArrFailure }> {
   const reply = await arrRequest<unknown>("sonarr", `/series/lookup?term=${encodeURIComponent(term)}`, {}, deps);
   if (!reply.ok) return { ok: false, failure: reply.failure };
-
-  const rows = (asArray(reply.body) ?? []).flatMap((row) => {
+  const raw = asArray(reply.body);
+  if (!raw) return { ok: false, failure: "rejected" };
+  const rows = raw.flatMap((row) => {
     const record = asRecord(row);
     const draft = record ? seriesDraft(record) : null;
     return draft ? [draft] : [];
   });
+  return { ok: true, rows };
+}
 
-  if (rows.length === 0) return { ok: true, lookup: { kind: "absent" } };
+export async function lookupSeries(
+  { tmdbId, tvdbId }: { tmdbId: number; tvdbId?: number | null },
+  deps: ArrDeps = {},
+): Promise<LookupResult> {
+  if (tvdbId) {
+    const library = await findInLibrary(tvdbId, deps);
+    if (!library.ok) return { ok: false, failure: library.failure ?? "unreachable" };
+    if (library.arrId !== null) return { ok: true, lookup: { kind: "inLibrary", arrId: library.arrId } };
 
-  // Exact when we can be: the cached detail payload carries TMDB's external ids.
-  const chosen = tvdbId ? rows.find((row) => numberField(row, "tvdbId") === tvdbId) : rows[0];
-  if (!chosen) return { ok: false, failure: "notfound" };
+    // Prefer exact TVDB lookup when tvdbId is known; fall back to TMDB lookup if needed.
+    const byTvdb = await lookupByTerm(`tvdb:${tvdbId}`, deps);
+    if (!byTvdb.ok) return byTvdb;
+    let chosen = byTvdb.rows.find((row) => numberField(row, "tvdbId") === tvdbId);
 
+    if (!chosen) {
+      const byTmdb = await lookupByTerm(`tmdb:${tmdbId}`, deps);
+      if (!byTmdb.ok) return byTmdb;
+      if (byTvdb.rows.length === 0 && byTmdb.rows.length === 0) {
+        return { ok: true, lookup: { kind: "absent" } };
+      }
+      chosen = byTmdb.rows.find((row) => numberField(row, "tvdbId") === tvdbId);
+    }
+
+    if (!chosen) return { ok: false, failure: "notfound" };
+
+    const id = numberField(chosen, "id");
+    if (id !== null && id > 0) return { ok: true, lookup: { kind: "inLibrary", arrId: id } };
+    return { ok: true, lookup: { kind: "new", draft: chosen } };
+  }
+
+  const byTmdb = await lookupByTerm(`tmdb:${tmdbId}`, deps);
+  if (!byTmdb.ok) return byTmdb;
+  if (byTmdb.rows.length === 0) return { ok: true, lookup: { kind: "absent" } };
+
+  const chosen = byTmdb.rows[0]!;
   const id = numberField(chosen, "id");
   if (id !== null && id > 0) return { ok: true, lookup: { kind: "inLibrary", arrId: id } };
 
@@ -121,7 +154,13 @@ export async function addSeries({
   seasons?: readonly number[] | null;
   deps?: ArrDeps;
 }): Promise<AddResult> {
-  const reply = await arrRequest<unknown>("sonarr", "/series", { method: "POST", body: seriesAddBody(draft, defaults, seasons) }, deps);
+  let body: Record<string, unknown>;
+  try {
+    body = seriesAddBody(draft, defaults, seasons);
+  } catch {
+    return { ok: false, failure: "rejected" };
+  }
+  const reply = await arrRequest<unknown>("sonarr", "/series", { method: "POST", body }, deps);
 
   if (reply.ok) {
     const record = asRecord(reply.body);
@@ -142,27 +181,64 @@ export async function addSeries({
   return { ok: false, failure: reply.failure };
 }
 
+function statisticsHasFiles(statistics: Record<string, unknown> | null): boolean {
+  if (!statistics) return false;
+  const episodesWithFiles = numberField(statistics, "episodeFileCount") ?? 0;
+  // Prefer `episodeCount` (aired monitored episodes) so continuing shows and
+  // single-season requests become ready once every aired episode has a file.
+  const expectedEpisodes =
+    numberField(statistics, "episodeCount") ?? numberField(statistics, "totalEpisodeCount") ?? 0;
+  return expectedEpisodes > 0 && episodesWithFiles >= expectedEpisodes;
+}
+
 /**
- * A series is "ready" only when every episode it knows about has a file.
+ * Whether a Sonarr series record has files for all aired monitored episodes
+ * (or strictly for the requested `seasonScope` when present).
+ */
+export function seriesHasFiles(
+  record: Record<string, unknown>,
+  seasonScope?: readonly number[] | null,
+): boolean {
+  if (seasonScope && seasonScope.length > 0) {
+    const seasons = asArray(record.seasons);
+    if (seasons) {
+      const byNumber = new Map<number, Record<string, unknown>>();
+      for (const entry of seasons) {
+        const season = asRecord(entry);
+        const num = season ? numberField(season, "seasonNumber") : null;
+        if (season && num !== null) byNumber.set(num, season);
+      }
+
+      for (const wanted of seasonScope) {
+        const season = byNumber.get(wanted);
+        if (!season) return false;
+        if (!statisticsHasFiles(asRecord(season.statistics))) return false;
+      }
+      return true;
+    }
+  }
+
+  return statisticsHasFiles(asRecord(record.statistics));
+}
+
+/**
+ * A series is "ready" when every aired monitored episode (or requested season) has a file.
  *
  * `statistics` is null on some reads (measured: present on the POST response,
  * null on a `?tvdbId=` list read), so a missing block is "no files yet", never a
  * crash and never "ready".
  */
-export async function readSeries(arrId: number, deps: ArrDeps = {}): Promise<
-  { ok: true; snapshot: TitleSnapshot } | { ok: false; failure: ArrFailure }
-> {
+export async function readSeries(
+  arrId: number,
+  deps: ArrDeps = {},
+  seasonScope?: readonly number[] | null,
+): Promise<{ ok: true; snapshot: TitleSnapshot } | { ok: false; failure: ArrFailure }> {
   const reply = await arrRequest<unknown>("sonarr", `/series/${arrId}`, {}, deps);
   if (!reply.ok) return { ok: false, failure: reply.failure };
   const record = asRecord(reply.body);
   if (!record) return { ok: false, failure: "rejected" };
 
-  const statistics = asRecord(record.statistics);
-  const episodesWithFiles = statistics ? numberField(statistics, "episodeFileCount") ?? 0 : 0;
-  const totalEpisodes = statistics ? numberField(statistics, "totalEpisodeCount") ?? 0 : 0;
-  const complete = totalEpisodes > 0 && episodesWithFiles >= totalEpisodes;
-
-  return { ok: true, snapshot: { inLibrary: true, hasFile: complete } };
+  return { ok: true, snapshot: { inLibrary: true, hasFile: seriesHasFiles(record, seasonScope) } };
 }
 
 /** Take this series back out of Sonarr. Files are left alone, as with films. */
@@ -186,6 +262,10 @@ export async function seriesQueued(
   );
   if (!reply.ok) return { ok: false, failure: reply.failure };
   const record = asRecord(reply.body);
-  const total = record ? numberField(record, "totalRecords") : null;
-  return { ok: true, queued: (total ?? 0) > 0, progress: progressFromQueue(reply.body, "seriesId", arrId) };
+  const records = record ? asArray(record.records) ?? [] : [];
+  const queued = records.some((entry) => {
+    const row = asRecord(entry);
+    return row !== null && numberField(row, "seriesId") === arrId;
+  });
+  return { ok: true, queued, progress: progressFromQueue(reply.body, "seriesId", arrId) };
 }

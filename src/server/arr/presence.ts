@@ -61,6 +61,7 @@ export async function fetchArrPresence(
   const path = type === "radarr" ? "/movie" : "/series";
   const reply = await arrRequest<unknown>(type, path, {}, deps);
   if (!reply.ok) return { ok: false, failure: reply.failure };
+  if (!Array.isArray(reply.body)) return { ok: false, failure: "rejected" };
   return { ok: true, rows: parseArrPresence(reply.body) };
 }
 
@@ -204,6 +205,7 @@ export function arrPresenceForTitles(
         and(
           eq(request.mediaType, mediaType),
           isNotNull(request.arrId),
+          inArray(request.status, ["requested", "downloading", "ready"]),
           inArray(request.tmdbId, [...ids]),
         ),
       )

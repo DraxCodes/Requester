@@ -1,5 +1,6 @@
 import type { MediaType } from "@/server/metadata";
 import { arrRequest, asArray, asRecord, booleanField, numberField, type ArrDeps } from "./client";
+import { seriesHasFiles } from "./sonarr";
 
 /**
  * One app's whole library, reduced to the two facts a list needs.
@@ -15,10 +16,16 @@ import { arrRequest, asArray, asRecord, booleanField, numberField, type ArrDeps 
  */
 
 export type ArrSnapshot = {
-  /** arr id → has a file. */
+  /** arr ids confirmed present in the app's library. */
+  inLibrary: Set<number>;
+  /** arr id → has a file (whole title). */
   files: Map<number, boolean>;
+  /** arr id → raw Sonarr series record, for season-scoped readiness checks. */
+  seriesRecords: Map<number, Record<string, unknown>>;
   /** arr ids with something in the queue right now. */
   queued: Set<number>;
+  /** False when the queue read failed, so callers don't regress `downloading` → `requested`. */
+  queueOk: boolean;
 };
 
 const idFieldFor = (mediaType: MediaType) => (mediaType === "tv" ? "seriesId" : "movieId");
@@ -33,19 +40,22 @@ export async function readArrSnapshot(mediaType: MediaType, deps: ArrDeps = {}):
   ]);
 
   if (!library.ok) return null;
+  const entries = asArray(library.body);
+  if (!entries) return null;
 
+  const inLibrary = new Set<number>();
   const files = new Map<number, boolean>();
-  for (const entry of asArray(library.body) ?? []) {
+  const seriesRecords = new Map<number, Record<string, unknown>>();
+  for (const entry of entries) {
     const record = asRecord(entry);
     if (!record) continue;
     const id = numberField(record, "id");
     if (id === null) continue;
 
+    inLibrary.add(id);
     if (mediaType === "tv") {
-      const statistics = asRecord(record.statistics);
-      const withFiles = statistics ? numberField(statistics, "episodeFileCount") ?? 0 : 0;
-      const total = statistics ? numberField(statistics, "totalEpisodeCount") ?? 0 : 0;
-      files.set(id, total > 0 && withFiles >= total);
+      files.set(id, seriesHasFiles(record));
+      seriesRecords.set(id, record);
     } else {
       files.set(id, booleanField(record, "hasFile"));
     }
@@ -53,11 +63,13 @@ export async function readArrSnapshot(mediaType: MediaType, deps: ArrDeps = {}):
 
   const idField = idFieldFor(mediaType);
   const queued = new Set<number>();
-  for (const entry of asArray(asRecord(queue.body)?.records) ?? []) {
+  const queueRecord = queue.ok ? asRecord(queue.body) : null;
+  const queueOk = queue.ok && queueRecord !== null;
+  for (const entry of asArray(queueRecord?.records) ?? []) {
     const record = asRecord(entry);
     const id = record ? numberField(record, idField) : null;
     if (id !== null) queued.add(id);
   }
 
-  return { files, queued };
+  return { inLibrary, files, seriesRecords, queued, queueOk };
 }

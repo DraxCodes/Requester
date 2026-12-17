@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   approvalClause,
+  failureSentence,
+  integrationFor,
   warningSentence,
   type RequestStateView,
 } from "@/lib/request-copy";
@@ -59,6 +61,17 @@ export function ApprovalActions({
         return;
       }
 
+      const type = integrationFor(mediaType);
+      const problem = next.blocked
+        ? failureSentence(next.blocked, type, { isAdmin: true })
+        : next.failure
+          ? failureSentence(next.failure, type, { isAdmin: true })
+          : null;
+      if (problem) {
+        setError(problem);
+        return;
+      }
+
       setWarning(null);
       router.refresh();
     } catch {
@@ -92,6 +105,11 @@ export function ApprovalActions({
             Not now
           </button>
         </div>
+        {error ? (
+          <p role="alert" className="mt-2 text-sm leading-relaxed text-danger">
+            {error}
+          </p>
+        ) : null}
       </div>
     );
   }

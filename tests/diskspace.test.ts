@@ -17,8 +17,20 @@ describe("pickDisk", () => {
     expect(pickDisk(entries, "/storage/TvShows")?.path).toBe("/storage");
   });
 
-  it("falls back to the first entry when nothing matches", () => {
+  it("matches root '/' when it is present and returns null when an explicit rootFolder matches no mount", () => {
     expect(pickDisk(entries, "/mnt/elsewhere")?.path).toBe("/");
+    const withoutRoot = entries.filter((entry) => entry.path !== "/");
+    expect(pickDisk(withoutRoot, "/mnt/elsewhere")).toBeNull();
+  });
+
+  it("normalizes Windows drive paths and backslashes", () => {
+    const winEntries = [
+      { path: "C:\\", freeBytes: 10_000, totalBytes: 50_000, label: "C:\\" },
+      { path: "D:\\Media", freeBytes: 90_000, totalBytes: 200_000, label: "D:\\Media" },
+    ];
+    expect(pickDisk(winEntries, "d:/media/Movies")?.path).toBe("D:\\Media");
+    expect(pickDisk(winEntries, "C:\\Users\\Videos")?.path).toBe("C:\\");
+    expect(pickDisk(winEntries, "E:\\Other")).toBeNull();
   });
 
   it("survives a trailing slash and no root folder at all", () => {

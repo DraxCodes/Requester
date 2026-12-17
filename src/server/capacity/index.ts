@@ -38,8 +38,15 @@ export function qualityDefinitionSizes(body: unknown): Map<number, number> {
     if (!record) continue;
     const quality = asRecord(record.quality);
     const id = quality ? numberField(quality, "id") : null;
+    if (id === null) continue;
     const maxSize = numberField(record, "maxSize");
-    if (id !== null && maxSize !== null && maxSize > 0) sizes.set(id, maxSize);
+    if (maxSize !== null && maxSize > 0) {
+      sizes.set(id, maxSize);
+    } else if (record.maxSize === 0 || record.maxSize === null) {
+      // Arr uses 0 or null on a quality definition to mean "unlimited".
+      // Record Infinity explicitly so profiles allowing it are not underestimated.
+      sizes.set(id, Number.POSITIVE_INFINITY);
+    }
   }
   return sizes;
 }
@@ -49,22 +56,51 @@ export function profileMegabytesPerMinute(body: unknown, definitions: Map<number
   const record = asRecord(body);
   if (!record) return null;
 
-  // `/qualityprofile/{id}` puts the bands in `items[]`; a v3-shaped instance has
-  // sometimes answered with a flat `qualities[]`. Both are read, neither guessed.
-  const items = asArray(record.items) ?? [];
-  const bands = items.flatMap((entry) => {
-    const item = asRecord(entry);
-    if (!item) return [];
-    if (!booleanField(item, "allowed")) return [];
+  const bands: { megabytesPerMinute: number }[] = [];
+  let unlimited = false;
 
-    const own = numberField(item, "maxSize");
-    const quality = asRecord(item.quality);
-    const qualityId = quality ? numberField(quality, "id") : null;
-    const inherited = qualityId === null ? null : definitions.get(qualityId) ?? null;
-    const maxSize = own !== null && own > 0 ? own : inherited;
+  function visit(entries: readonly unknown[], inheritedAllowed: boolean): void {
+    for (const entry of entries) {
+      if (unlimited) return;
+      const item = asRecord(entry);
+      if (!item) continue;
 
-    return maxSize !== null && maxSize > 0 ? [{ megabytesPerMinute: maxSize }] : [];
-  });
+      const allowed = inheritedAllowed || booleanField(item, "allowed");
+      const children = asArray(item.items);
+      if (children && children.length > 0) {
+        // Quality group (e.g. "WEB 1080p"): if the group itself is allowed,
+        // every child quality inside the group is allowed by arr.
+        if (allowed) visit(children, true);
+        continue;
+      }
+
+      if (!allowed) continue;
+
+      const own = numberField(item, "maxSize");
+      if (own === 0) {
+        unlimited = true;
+        return;
+      }
+      if (own !== null && own > 0) {
+        bands.push({ megabytesPerMinute: own });
+        continue;
+      }
+
+      const quality = asRecord(item.quality);
+      const qualityId = quality ? numberField(quality, "id") : null;
+      const inherited = qualityId === null ? null : definitions.get(qualityId) ?? null;
+      if (inherited === Number.POSITIVE_INFINITY) {
+        unlimited = true;
+        return;
+      }
+      if (inherited !== null && inherited > 0) {
+        bands.push({ megabytesPerMinute: inherited });
+      }
+    }
+  }
+
+  visit(asArray(record.items) ?? [], false);
+  if (unlimited) return null;
 
   return upperMegabytesPerMinute(bands);
 }
@@ -94,10 +130,8 @@ export async function readCapacity(
   const type = mediaType === "tv" ? "sonarr" : "radarr";
   const disk = await readDiskspace({ mediaType, rootFolder }, deps);
 
-  // This screen's question is "one more typical thing", and a series has no
-  // typical one: an episode count belongs to a title and a scope, not to the
-  // screen. The per-title estimate lives in `readAskFacts`, which has a draft.
-  if (mediaType !== "movie" || qualityProfileId === null) {
+  // Without a disk reading (or for series / unset profile) there is nothing to divide.
+  if (!disk || mediaType !== "movie" || qualityProfileId === null) {
     return { disk, estimateBytes: null, fits: null };
   }
 
@@ -145,6 +179,7 @@ export function lesserQualityOptions(
     selectedRate,
     selectedId,
     episodes = null,
+    selectedBytesPerMinute = null,
     limit = 3,
   }: {
     runtimeMinutes: number | null;
@@ -152,6 +187,8 @@ export function lesserQualityOptions(
     selectedId: number | null;
     /** Episode count when this is a series ask; null for a film. */
     episodes?: number | null;
+    /** Effective bytes/min of the selected profile (e.g. sampled TV rate), so lesser options scale consistently. */
+    selectedBytesPerMinute?: number | null;
     limit?: number;
   },
 ): QualityOption[] {
@@ -169,9 +206,13 @@ export function lesserQualityOptions(
     const rate = profileMegabytesPerMinute(record, definitions);
     if (rate === null || rate <= 0 || rate >= selectedRate) return [];
 
+    const tvBytesPerMinute =
+      selectedBytesPerMinute !== null && selectedBytesPerMinute > 0
+        ? selectedBytesPerMinute * (rate / selectedRate)
+        : rate * 1024 * 1024;
     const estimateBytes =
       episodes !== null && episodes > 0
-        ? estimateEpisodesBytes({ episodes, runtimeMinutes: runtimeMinutes ?? 0, bytesPerMinute: rate * 1024 * 1024 })
+        ? estimateEpisodesBytes({ episodes, runtimeMinutes: runtimeMinutes ?? 0, bytesPerMinute: tvBytesPerMinute })
         : estimateMovieBytes({ runtimeMinutes, megabytesPerMinute: rate });
     if (estimateBytes === null) return [];
 
@@ -217,14 +258,19 @@ export type AskWarning = {
  */
 export type AskFacts = {
   estimateBytes: number;
-  freeBytes: number;
+  freeBytes: number | null;
   /** Free space after the ask, as a ceiling; null when a number was missing. */
   freeAfterBytes: number | null;
   floorBytes: number | null;
-  path: string;
+  path: string | null;
   lessers: QualityOption[];
   /** True only when a floor is set and this ask would cross it. */
   blocks: boolean;
+  /**
+   * True when `qualityProfileId` matches `baselineQualityProfileId` or is one
+   * of its computed `lesserQualityOptions`. Used to enforce non-admin profile safety.
+   */
+  allowedByBaseline?: boolean;
 };
 
 /**
@@ -296,12 +342,15 @@ export async function readAskFacts(
     mediaType,
     rootFolder,
     qualityProfileId,
+    baselineQualityProfileId = qualityProfileId,
     runtimeMinutes = null,
     episodes = null,
   }: {
     mediaType: MediaType;
     rootFolder: string | null;
     qualityProfileId: number | null;
+    /** The integration's default profile, for scaling sampled TV rates and verifying non-admin overrides. */
+    baselineQualityProfileId?: number | null;
     runtimeMinutes?: number | null;
     /** Episodes in scope, for a series ask. Null or zero means nothing to size. */
     episodes?: number | null;
@@ -316,23 +365,30 @@ export async function readAskFacts(
 
   const type = mediaType === "tv" ? "sonarr" : "radarr";
 
-  const disk = await readDiskspace({ mediaType, rootFolder }, deps);
-  if (!disk) return null;
-
-  const [profiles, definitions] = await Promise.all([
+  // Read diskspace alongside profiles/definitions; if `/diskspace` fails we
+  // still compute `estimateBytes` so fixed `capGb` approval caps still work.
+  const [disk, profiles, definitions] = await Promise.all([
+    readDiskspace({ mediaType, rootFolder }, deps),
     arrRequest<unknown>(type, "/qualityprofile", {}, deps),
     arrRequest<unknown>(type, "/qualitydefinition", {}, deps),
   ]);
   if (!profiles.ok) return null;
 
   const sizes = definitions.ok ? qualityDefinitionSizes(definitions.body) : new Map<number, number>();
-  const chosen = (asArray(profiles.body) ?? []).flatMap((entry) => {
+  const profileRecords = (asArray(profiles.body) ?? []).flatMap((entry) => {
     const record = asRecord(entry);
-    return record && numberField(record, "id") === qualityProfileId ? [record] : [];
-  })[0];
-
+    return record ? [record] : [];
+  });
+  const chosen = profileRecords.find((record) => numberField(record, "id") === qualityProfileId);
   const rate = chosen ? profileMegabytesPerMinute(chosen, sizes) : null;
   if (rate === null) return null;
+
+  const baselineId = baselineQualityProfileId ?? qualityProfileId;
+  const baseline =
+    baselineId === qualityProfileId
+      ? chosen
+      : profileRecords.find((record) => numberField(record, "id") === baselineId);
+  const baselineRate = baseline ? profileMegabytesPerMinute(baseline, sizes) : null;
 
   // A film whose own runtime browse has not cached falls back to what the
   // household's films usually run. A series takes its runtime from the draft and
@@ -345,41 +401,70 @@ export async function readAskFacts(
   if (runtime === null || runtime <= 0) return null;
 
   let estimateBytes: number | null;
+  let effectiveTvBytesPerMinute: number | null = null;
   if (mediaType === "tv") {
     // The household's own bytes per minute for shows of about this length, when
-    // there are any; the profile's ceiling when there are not. The sampled rate
-    // is already bytes; the profile's is megabytes per minute.
+    // there are any; the profile's ceiling when there are not. When the asker
+    // picks a cheaper profile than the default, scale the sampled rate by the
+    // ratio of profile ceilings so lesser options stay consistent and never loop.
     const library = await arrRequest<unknown>("sonarr", "/series", {}, deps);
     const sampled = library.ok ? sampledBytesPerMinute(seriesLibraryEntries(library.body), { runtimeMinutes: runtime }) : null;
-    const bytesPerMinute = sampled ?? rate * 1024 * 1024;
+    const bytesPerMinute =
+      sampled !== null
+        ? baselineId !== qualityProfileId && baselineRate !== null && baselineRate > 0
+          ? sampled * (rate / baselineRate)
+          : sampled
+        : rate * 1024 * 1024;
+    effectiveTvBytesPerMinute = bytesPerMinute;
     estimateBytes = estimateEpisodesBytes({ episodes: episodes!, runtimeMinutes: runtime, bytesPerMinute });
   } else {
     estimateBytes = estimateMovieBytes({ runtimeMinutes: runtime, megabytesPerMinute: rate });
   }
   if (estimateBytes === null) return null;
 
+  const allowedByBaseline =
+    qualityProfileId === baselineId
+      ? true
+      : lesserQualityOptions(profiles.body, sizes, {
+          runtimeMinutes: runtime,
+          selectedRate: baselineRate,
+          selectedId: baselineId,
+          episodes: mediaType === "tv" ? episodes : null,
+        }).some((option) => option.qualityProfileId === qualityProfileId);
+
   const floorBytes = readStorageFloorBytes();
-  const plan = planAsk({ freeBytes: disk.freeBytes, estimateBytes, floorBytes });
+  const plan = disk ? planAsk({ freeBytes: disk.freeBytes, estimateBytes, floorBytes }) : null;
 
   return {
     estimateBytes,
-    freeBytes: disk.freeBytes,
+    freeBytes: disk?.freeBytes ?? null,
     freeAfterBytes: plan?.freeAfterBytes ?? null,
     floorBytes,
-    path: disk.path,
+    path: disk?.path ?? null,
     lessers: lesserQualityOptions(profiles.body, sizes, {
       runtimeMinutes: runtime,
       selectedRate: rate,
       selectedId: qualityProfileId,
       episodes: mediaType === "tv" ? episodes : null,
+      selectedBytesPerMinute: effectiveTvBytesPerMinute,
     }),
     blocks: plan?.blocks ?? false,
+    allowedByBaseline,
   };
 }
 
 /** The warning, when there is one to give: the floor is set and this ask crosses it. */
 export function warningFromFacts(facts: AskFacts | null, needsApproval = false): AskWarning | null {
-  if (!facts || !facts.blocks || facts.floorBytes === null || facts.freeAfterBytes === null) return null;
+  if (
+    !facts ||
+    !facts.blocks ||
+    facts.floorBytes === null ||
+    facts.freeAfterBytes === null ||
+    facts.freeBytes === null ||
+    facts.path === null
+  ) {
+    return null;
+  }
 
   return {
     estimateBytes: facts.estimateBytes,

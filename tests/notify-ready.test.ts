@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDb } from "@/server/db";
 import { appSetting } from "@/server/db/schema";
+import { writeSetting } from "@/server/settings/store";
 import {
   NOTIFY_WEBHOOK_KEY,
   clearNotifyTarget,
+  isNtfyUrl,
   normalizeWebhookUrl,
   notifyReady,
   notifySummary,
@@ -99,6 +101,50 @@ describe("sendWebhook", () => {
     }) as typeof fetch;
     expect(await sendWebhook(HOOK, {}, fetchImpl)).toEqual({ ok: false, failure: "unreachable" });
   });
+
+  it("sets redirect: error and cache: no-store on outbound webhook calls", async () => {
+    let seenInit: RequestInit | undefined;
+    const fetchImpl = (async (_input: RequestInfo | URL, init: RequestInit = {}) => {
+      seenInit = init;
+      return new Response("ok", { status: 200 });
+    }) as typeof fetch;
+
+    const result = await sendWebhook(HOOK, { content: "hi" }, fetchImpl);
+    expect(result).toEqual({ ok: true });
+    expect(seenInit?.redirect).toBe("error");
+    expect(seenInit?.cache).toBe("no-store");
+  });
+
+  it("sends text/plain with Title and Click headers for ntfy topic URLs", async () => {
+    expect(isNtfyUrl("https://ntfy.sh/requester")).toBe(true);
+    expect(isNtfyUrl("https://ntfy.home.lan/alerts")).toBe(true);
+    expect(isNtfyUrl(HOOK)).toBe(false);
+
+    let seenHeaders: Record<string, string> = {};
+    let seenBody = "";
+    const fetchImpl = (async (_input: RequestInfo | URL, init: RequestInit = {}) => {
+      seenHeaders = (init.headers ?? {}) as Record<string, string>;
+      seenBody = String(init.body ?? "");
+      return new Response("ok", { status: 200 });
+    }) as typeof fetch;
+
+    const result = await sendWebhook(
+      "https://ntfy.sh/requester",
+      readyPayload({
+        title: "Dunkirk",
+        year: 2017,
+        mediaType: "movie",
+        href: "https://app.example/browse/movie/374720",
+      }),
+      fetchImpl,
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(seenHeaders["content-type"]).toContain("text/plain");
+    expect(seenHeaders.title).toBe("Requester");
+    expect(seenHeaders.click).toBe("https://app.example/browse/movie/374720");
+    expect(seenBody).toBe("Dunkirk (2017) is ready to watch.");
+  });
 });
 
 describe("the stored target", () => {
@@ -140,5 +186,16 @@ describe("the stored target", () => {
     expect(result).toEqual({ ok: true });
     expect(calls[0]?.url).toBe(HOOK);
     expect(String((calls[0]?.body as { message: string }).message)).toContain("Dunkirk");
+  });
+
+  it("reports an unreadable stored webhook instead of saying not set", () => {
+    writeSetting(NOTIFY_WEBHOOK_KEY, "corrupted-ciphertext-from-old-key");
+    const summary = notifySummary();
+    expect(summary).toEqual({
+      configured: true,
+      masked: "unreadable — paste it again",
+      source: "settings",
+      readable: false,
+    });
   });
 });

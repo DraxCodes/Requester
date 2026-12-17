@@ -3,6 +3,9 @@ import { GET, POST } from "../src/app/api/request/route";
 import { getSessionUser } from "@/server/auth/session";
 import { getDb } from "@/server/db";
 import { integration, mediaCache, request } from "@/server/db/schema";
+import { saveIntegration } from "@/server/settings";
+import { saveStoredDefaults } from "@/server/arr";
+import { saveApprovalSettings } from "@/server/capacity/approval";
 
 /**
  * The route's refusals, which are the whole security story of this lane.
@@ -19,11 +22,15 @@ vi.mock("@/server/auth/session", () => ({ getSessionUser: vi.fn() }));
 
 const sessionMock = vi.mocked(getSessionUser);
 
-function post(body: unknown, raw?: string) {
+function post(
+  body: unknown,
+  raw?: string,
+  headers: Record<string, string> = { "content-type": "application/json" },
+) {
   return POST(
     new Request("http://requester.test/api/request", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: raw ?? JSON.stringify(body),
     }),
   );
@@ -170,5 +177,115 @@ describe("who may decide a request", () => {
     }
 
     expect(getDb().select().from(request).all()).toEqual([]);
+  });
+});
+
+describe("CSRF, seasons validation, cancel authorization and qualityProfileId guards", () => {
+  const ADMIN = { id: "u1", name: "Watcher", email: "w@example.test", role: "admin" as const };
+  const ALICE = { id: "u2", name: "Alice", email: "a@example.test", role: "user" as const };
+  const BOB = { id: "u3", name: "Bob", email: "b@example.test", role: "user" as const };
+
+  it("rejects non-JSON Content-Type with 415", async () => {
+    sessionMock.mockResolvedValue(ADMIN);
+    cacheTitle();
+    const response = await post(VALID, undefined, { "content-type": "text/plain" });
+    expect(response.status).toBe(415);
+  });
+
+  it("rejects an untrusted Origin header with 403 and accepts a trusted one", async () => {
+    sessionMock.mockResolvedValue(ADMIN);
+    cacheTitle();
+
+    const evil = await post(
+      { ...VALID, intent: "refresh" },
+      undefined,
+      { "content-type": "application/json", origin: "https://evil.example" },
+    );
+    expect(evil.status).toBe(403);
+
+    const trusted = await post(
+      { ...VALID, intent: "refresh" },
+      undefined,
+      { "content-type": "application/json", origin: "https://requester.test" },
+    );
+    expect(trusted.status).toBe(200);
+  });
+
+  it("rejects malformed seasons with 400 and allows year-based seasons up to 9999", async () => {
+    sessionMock.mockResolvedValue(ADMIN);
+    cacheTitle();
+
+    for (const seasons of ["1", ["1"], [-1], [1.5], [10000], [1, "bad"]]) {
+      const response = await post({ ...VALID, seasons });
+      expect(response.status, JSON.stringify(seasons)).toBe(400);
+    }
+
+    const ok = await post({ ...VALID, intent: "refresh", seasons: [2024] });
+    expect(ok.status).toBe(200);
+  });
+
+  it("returns 403 when another non-admin user tries to cancel someone else's request", async () => {
+    cacheTitle();
+    getDb()
+      .insert(request)
+      .values({
+        id: "r-alice",
+        mediaType: "movie",
+        tmdbId: 603,
+        arrId: null,
+        status: "pending",
+        requestedBy: ALICE.id,
+        origin: "asked",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .run();
+
+    sessionMock.mockResolvedValue(BOB);
+    const forbidden = await post({ ...VALID, intent: "cancel" });
+    expect(forbidden.status).toBe(403);
+    expect(getDb().select().from(request).get()?.status).toBe("pending");
+
+    // The requester themselves can withdraw their own pending request without touching arr.
+    sessionMock.mockResolvedValue(ALICE);
+    const withdrawn = await post({ ...VALID, intent: "cancel" });
+    expect(withdrawn.status).toBe(200);
+    expect(await withdrawn.json()).toMatchObject({ status: "cancelled", canCancel: false });
+  });
+
+  it("rejects an arbitrary non-lesser qualityProfileId from a non-admin with 400", async () => {
+    sessionMock.mockResolvedValue(ALICE);
+    cacheTitle(42);
+    saveIntegration({ type: "radarr", label: "Radarr", baseUrl: "http://radarr.test:7878", secret: "radarr-key-1234567890abcd" });
+    saveStoredDefaults("radarr", { qualityProfileId: 7, rootFolder: "/storage/Movies" });
+    saveApprovalSettings({ capGb: 0, percentOfFree: 0, autoMovie: true, autoTv: true });
+
+    const profiles = [
+      { id: 7, name: "Bluray-1080p", items: [{ quality: { id: 1 }, allowed: true, maxSize: 120 }] },
+      { id: 6, name: "Remux-2160p", items: [{ quality: { id: 3 }, allowed: true, maxSize: 400 }] },
+      { id: 5, name: "WEBDL-720p", items: [{ quality: { id: 2 }, allowed: true, maxSize: 40 }] },
+    ];
+    const writes: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if ((init?.method ?? "GET") !== "GET") {
+        writes.push(url);
+        return new Response(JSON.stringify({ id: 99 }), { status: 201 });
+      }
+      if (url.includes("/movie?tmdbId=")) return new Response("[]", { status: 200 });
+      if (url.includes("/movie/lookup")) {
+        return new Response(JSON.stringify([{ tmdbId: 42, title: "Solaris", runtime: 100 }]), { status: 200 });
+      }
+      if (url.includes("/diskspace")) {
+        return new Response(JSON.stringify([{ path: "/storage", freeSpace: 500e9, totalSpace: 1000e9 }]), { status: 200 });
+      }
+      if (url.includes("/qualityprofile")) return new Response(JSON.stringify(profiles), { status: 200 });
+      if (url.includes("/qualitydefinition")) return new Response("[]", { status: 200 });
+      return new Response("{}", { status: 404 });
+    });
+
+    const response = await post({ mediaType: "movie", tmdbId: 42, intent: "request", qualityProfileId: 6 });
+    expect(response.status).toBe(400);
+    expect(writes).toEqual([]);
   });
 });

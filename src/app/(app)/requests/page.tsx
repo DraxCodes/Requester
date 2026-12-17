@@ -93,6 +93,7 @@ function RequestRow({ item, isAdmin }: { item: RequestListItem; isAdmin: boolean
           setupHref="/requests"
           className="mt-3"
           refreshOnMount={false}
+          seasons={item.seasons ?? undefined}
         />
       </div>
     </li>
@@ -135,7 +136,7 @@ export default async function RequestsPage({
   // in-flight row back in line with arr before the page renders.
   await reconcileInFlight().catch(() => 0);
 
-  const items = listRequests();
+  const items = listRequests(current);
 
   // The queue is the one place this page reads a disk. It is admin-only, it
   // happens only when something is actually waiting, and it reads each app at
@@ -157,9 +158,7 @@ export default async function RequestsPage({
 
   const view = parseView(rawView);
   const sort = parseSort(rawSort);
-  // The row prints a first name and the session carries a full one: compare the
-  // words the person sees, not an id they never do.
-  const me = current?.name ? (current.name.trim().split(/\s+/)[0] ?? null) : null;
+  const me = current?.id ?? null;
   const counts = {
     all: items.length,
     waiting: items.filter((item) => matchesView(item, "waiting", me)).length,
@@ -199,7 +198,17 @@ export default async function RequestsPage({
 
       {editing ? (
         <section className="mt-8">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">Request defaults</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">Request defaults</h2>
+            {missing.length === 0 ? (
+              <Link
+                href="/requests"
+                className="rounded text-sm text-foreground underline underline-offset-4 hover:text-accent"
+              >
+                Done
+              </Link>
+            ) : null}
+          </div>
           <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
             Pick once. Every request uses this pair until you change it.
           </p>

@@ -71,20 +71,48 @@ export function RequestControl({
   // Two steps, no modal: the person who taps Cancel has to read what it does
   // once, in place, and can back out without touching anything else.
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
   // Where a refusal lands the keyboard, so the sentence that stopped the ask is
   // read rather than skipped past.
   const warnRef = useRef<HTMLParagraphElement>(null);
+  // Monotonic sequence bumped on every user action and prop sync so a late
+  // mount-time probe/refresh cannot overwrite an active user tap.
+  const actionSeqRef = useRef(0);
+
+  const initialKey = JSON.stringify(initial);
+  const lastInitialKey = useRef(initialKey);
+  useEffect(() => {
+    if (lastInitialKey.current === initialKey) return;
+    lastInitialKey.current = initialKey;
+    actionSeqRef.current += 1;
+    setState(initial);
+    setConfirmingCancel(false);
+    setRequestError(null);
+  }, [initial, initialKey]);
 
   async function send(
     intent: "request" | "refresh" | "probe" | "cancel",
     override: { confirm?: boolean; qualityProfileId?: number } = {},
   ): Promise<RequestStateView | null> {
+    const effectiveSeasons =
+      seasons && seasons.length > 0
+        ? seasons
+        : state.seasons && state.seasons.length > 0
+          ? state.seasons
+          : undefined;
     try {
       const response = await fetch("/api/request", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mediaType, tmdbId, tvdbId, intent, seasons, ...override }),
+        body: JSON.stringify({
+          mediaType,
+          tmdbId,
+          tvdbId,
+          intent,
+          seasons: effectiveSeasons,
+          ...override,
+        }),
       });
       if (!response.ok) return null;
       return (await response.json()) as RequestStateView;
@@ -96,16 +124,17 @@ export function RequestControl({
   // One revalidate after paint. A row the server already has is refreshed
   // inside its TTL; a title with no row at all is *probed* once, because arr
   // may already track it and the person should not have to tap to find out.
-  // Never before the first paint: the server's word is on screen already.
+  // Terminal / waiting statuses skip mount-time refresh.
   useEffect(() => {
     if (!refreshOnMount) return;
     let cancelled = false;
+    const seq = actionSeqRef.current;
 
     if (initial.status === "none") {
       if (initial.blocked) return;
 
       void send("probe").then((next) => {
-        if (cancelled || !next) return;
+        if (cancelled || !next || actionSeqRef.current !== seq) return;
         // Only a positive finding moves the chip. A negative probe returns
         // `none`, and a failed one stays silent: the Ask button is still true.
         if (next.status !== "none" && statusRank(next.status) > statusRank("none")) setState(next);
@@ -116,8 +145,17 @@ export function RequestControl({
       };
     }
 
+    if (
+      initial.status === "cancelled" ||
+      initial.status === "declined" ||
+      initial.status === "failed" ||
+      initial.status === "pending"
+    ) {
+      return;
+    }
+
     void send("refresh").then((next) => {
-      if (cancelled || !next) return;
+      if (cancelled || !next || actionSeqRef.current !== seq) return;
       setState((current) => (statusRank(next.status) >= statusRank(current.status) ? next : current));
     });
 
@@ -130,7 +168,9 @@ export function RequestControl({
 
   async function ask(override: { confirm?: boolean; qualityProfileId?: number } = {}) {
     if (busy) return;
+    actionSeqRef.current += 1;
     setBusy(true);
+    setRequestError(null);
 
     const next = await send("request", override);
     if (next) {
@@ -139,6 +179,8 @@ export function RequestControl({
       // on a refusal that is the sentence that explains it, otherwise the chip.
       // Both are `tabIndex={-1}`, so they are focusable once and not new stops.
       requestAnimationFrame(() => (warnRef.current ?? statusRef.current)?.focus());
+    } else {
+      setRequestError("Couldn’t send that request just now. Try again in a moment.");
     }
     setBusy(false);
   }
@@ -149,9 +191,15 @@ export function RequestControl({
 
   async function cancel() {
     if (busy) return;
+    actionSeqRef.current += 1;
     setBusy(true);
+    setRequestError(null);
     const next = await send("cancel");
-    if (next) setState(next);
+    if (next) {
+      setState(next);
+    } else {
+      setRequestError("Couldn’t cancel that request just now. Try again in a moment.");
+    }
     setConfirmingCancel(false);
     setBusy(false);
   }
@@ -161,8 +209,11 @@ export function RequestControl({
   // A withdrawal or a refusal is undoable: the chip goes back to offering the ask.
   const withdrawn = state.status === "cancelled" || state.status === "declined";
   const interactive = !state.blocked && (state.status === "none" || retry || withdrawn);
-  // Only a request this app made, still in flight, can be taken back here.
-  const canCancel = !state.blocked && (state.status === "requested" || state.status === "downloading");
+  // Only the requester or an admin may cancel/withdraw an asked request still waiting or in flight.
+  const canCancel =
+    !state.blocked &&
+    Boolean(state.canCancel) &&
+    (state.status === "pending" || state.status === "requested" || state.status === "downloading");
 
   // The chip only shows a word arr proved. `failed` reads as still-requested —
   // the sentence below carries the failure — so the box never claims either a
@@ -221,13 +272,22 @@ export function RequestControl({
           </div>
         </div>
       ) : interactive ? (
-        <RequestButton onClick={() => ask()} busy={busy}>
-          {busy
-            ? REQUEST_BUSY_LABEL
-            : withdrawn
-              ? "Ask for it again"
-              : requestLabel(retry && state.status === "none" ? "failed" : state.status)}
-        </RequestButton>
+        <div className="flex flex-wrap items-center gap-3">
+          <RequestButton onClick={() => ask()} busy={busy}>
+            {busy
+              ? REQUEST_BUSY_LABEL
+              : withdrawn
+                ? "Ask for it again"
+                : requestLabel(retry && state.status === "none" ? "failed" : state.status)}
+          </RequestButton>
+          {state.status === "cancelled" ? (
+            <span className="text-xs text-muted">{requestLabel("cancelled")}</span>
+          ) : state.status === "declined" ? (
+            <span className="text-xs text-muted">
+              {requestLabel("declined")} · {DECLINED_HINT}
+            </span>
+          ) : null}
+        </div>
       ) : state.blocked ? (
         <p className="text-sm text-muted">Requests aren’t set up yet.</p>
       ) : (
@@ -247,7 +307,9 @@ export function RequestControl({
         confirmingCancel ? (
           <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <span className="text-muted">
-              Stop tracking it in {integrationLabel(type)}? Anything already downloaded stays on disk.
+              {state.status === "pending"
+                ? "Withdraw this request before an admin reviews it?"
+                : `Stop tracking it in ${integrationLabel(type)}? Anything already downloaded stays on disk.`}
             </span>
             <button
               type="button"
@@ -274,6 +336,12 @@ export function RequestControl({
             Cancel request
           </button>
         )
+      ) : null}
+
+      {requestError ? (
+        <p role="alert" className="mt-2 max-w-[52ch] text-sm leading-relaxed text-danger">
+          {requestError}
+        </p>
       ) : null}
 
       {/* One sentence, in one place: the copy module writes it, both surfaces read it. */}

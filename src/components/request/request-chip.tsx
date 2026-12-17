@@ -109,9 +109,10 @@ export function RequestStatusChip({
   const word = label ?? requestLabel(status);
   const shown = status === "downloading" && progress ? `${word} · ${progress.percent}%` : word;
   const eta = status === "downloading" && progress ? etaLabel(progress.etaSeconds) : null;
-  // Scope first: "Season 3" is more useful than a percentage to somebody who
-  // asked for one season of a show they already watch.
-  const sub = seasonScopeLabel(seasons) ?? sourceLine ?? eta ?? hint ?? (stale ? STALE_FRESHNESS : null);
+  const subParts = [seasonScopeLabel(seasons), sourceLine, eta, hint].filter(
+    (part): part is string => Boolean(part),
+  );
+  const sub = subParts.length > 0 ? subParts.join(" · ") : null;
 
   return (
     <div>
@@ -126,6 +127,9 @@ export function RequestStatusChip({
         <span className={`tabular-nums ${TONE_TEXT[tone]}`}>{shown}</span>
       </p>
       {sub ? <p className="mt-2 text-xs text-muted">{sub}</p> : null}
+      {stale ? (
+        <p className={sub ? "mt-1 text-xs text-muted" : "mt-2 text-xs text-muted"}>{STALE_FRESHNESS}</p>
+      ) : null}
     </div>
   );
 }

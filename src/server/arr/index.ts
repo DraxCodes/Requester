@@ -5,7 +5,7 @@ import type { ArrDeps, ArrFailure } from "./client";
 import type { ArrDefaults } from "./defaults";
 import { resolveDefaults, listChoices, saveStoredDefaults, storedDefaults } from "./defaults";
 import { addMovie, deleteMovie, lookupMovie, movieQueued, probeMovie, readMovie, type AddResult, type LookupResult, type ProbeResult } from "./radarr";
-import { addSeries, deleteSeries, lookupSeries, probeSeries, readSeries, seriesQueued } from "./sonarr";
+import { addSeries, deleteSeries, lookupSeries, probeSeries, readSeries, seriesHasFiles, seriesQueued } from "./sonarr";
 import { deriveStatus, STATUS_TTL_MS } from "./status";
 import type { DownloadProgress } from "./progress";
 import { readArrSnapshot, type ArrSnapshot } from "./snapshot";
@@ -27,7 +27,8 @@ export type { Diskspace } from "./diskspace";
 export { readDiskspace };
 export { STATUS_TTL_MS, deriveStatus } from "./status";
 export { setupBlock } from "./configured";
-export { listChoices, resolveDefaults, saveStoredDefaults, storedDefaults };
+export { listChoices, resetLanguageProfileCache, resolveDefaults, saveStoredDefaults, storedDefaults } from "./defaults";
+export { seriesHasFiles };
 export {
   ARR_PRESENCE_TTL_MS,
   arrPresenceForTitles,
@@ -88,17 +89,25 @@ export function probeTitle(
  * the title's own record already answered the question that matters most.
  */
 export async function readTitleStatus(
-  { mediaType, arrId }: { mediaType: MediaType; arrId: number },
+  { mediaType, arrId, seasonScope }: { mediaType: MediaType; arrId: number; seasonScope?: readonly number[] | null },
   deps: ArrDeps = {},
-): Promise<{ ok: true; status: RequestStatus; progress: DownloadProgress | null } | { ok: false; failure: ArrFailure }> {
+): Promise<
+  | { ok: true; status: RequestStatus; progress: DownloadProgress | null; queueOk: boolean }
+  | { ok: false; failure: ArrFailure }
+> {
   const [title, queue] = await Promise.all([
-    mediaType === "tv" ? readSeries(arrId, deps) : readMovie(arrId, deps),
+    mediaType === "tv" ? readSeries(arrId, deps, seasonScope) : readMovie(arrId, deps),
     mediaType === "tv" ? seriesQueued(arrId, deps) : movieQueued(arrId, deps),
   ]);
 
   if (!title.ok) return { ok: false, failure: title.failure };
   const queued = queue.ok ? queue.queued : false;
-  return { ok: true, status: deriveStatus(title.snapshot, queued), progress: queue.ok ? queue.progress : null };
+  return {
+    ok: true,
+    status: deriveStatus(title.snapshot, queued),
+    progress: queue.ok ? queue.progress : null,
+    queueOk: queue.ok,
+  };
 }
 
 /** Which app answers for a media type, as a value the copy module already knows. */

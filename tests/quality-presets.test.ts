@@ -114,6 +114,19 @@ describe("presetBody", () => {
     expect(body.cutoff).toBe(5);
   });
 
+  it("sets WEBDL as the cutoff rather than WEBRip when both are present", () => {
+    const catalogue: QualityEntry[] = [
+      { id: 12, name: "WEBRip-720p" },
+      { id: 5, name: "WEBDL-720p" },
+      { id: 15, name: "WEBRip-1080p" },
+      { id: 8, name: "WEBDL-1080p" },
+    ];
+    const p1080 = PRESETS.find((entry) => entry.id === "1080p-efficient")!;
+    expect(presetBody(p1080, catalogue)?.cutoff).toBe(8);
+    const p720 = PRESETS.find((entry) => entry.id === "720p-efficient")!;
+    expect(presetBody(p720, catalogue)?.cutoff).toBe(5);
+  });
+
   it("is null when none of the preset's qualities exist", () => {
     const preset = PRESETS.find((entry) => entry.id === "1080p-efficient")!;
     expect(presetBody(preset, [{ id: 1, name: "SDTV" }])).toBeNull();
@@ -180,6 +193,19 @@ describe("provisionQualityPresets", () => {
     const { fetchImpl } = stub();
 
     expect(await provisionQualityPresets("radarr", { fetchImpl })).toEqual({ ok: false, failure: "unconfigured" });
+  });
+
+  it("includes Radarr v5 language copied from existing profiles or schema", async () => {
+    const { fetchImpl, writes } = stub({
+      profiles: [{ id: 1, name: "Any", language: { id: -2, name: "Original" } }],
+    });
+
+    const result = await provisionQualityPresets("radarr", { fetchImpl });
+    expect(result).toMatchObject({ failed: [] });
+    expect(writes).toHaveLength(3);
+    for (const write of writes) {
+      expect(write.body.language).toEqual({ id: -2, name: "Original" });
+    }
   });
 
   it("reports a failed read instead of an empty success", async () => {

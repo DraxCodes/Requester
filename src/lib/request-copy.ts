@@ -1,3 +1,4 @@
+import { formatSeasonName } from "@/lib/format";
 import { integrationLabel, type IntegrationType } from "@/lib/integration";
 import type { LibrarySource } from "@/lib/library";
 
@@ -127,7 +128,8 @@ export function etaLabel(etaSeconds: number | null): string | null {
  */
 export function approxSize(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB", "PB"];
-  let value = bytes;
+  const negative = bytes < 0;
+  let value = Math.abs(bytes);
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
@@ -137,12 +139,27 @@ export function approxSize(bytes: number): string {
   // compares ("18.3 GB free against a 20 GB floor"); smaller units are already
   // precise enough as whole numbers.
   const rounded = unit >= 3 ? Math.round(value * 10) / 10 : Math.round(value);
-  return `≈ ${rounded} ${units[unit]}`;
+  const sign = negative && rounded > 0 ? "-" : "";
+  return `≈ ${sign}${rounded} ${units[unit]}`;
 }
 
 /** The same size without the tilde: a floor and a free-space reading are facts. */
 export function exactSize(bytes: number): string {
   return approxSize(bytes).replace("≈ ", "");
+}
+
+/** Binary units, because every storage screen a person compares this to uses them. */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  const rounded = value >= 100 || unit === 0 ? Math.round(value) : Math.round(value * 10) / 10;
+  return `${rounded} ${units[unit]}`;
 }
 
 /**
@@ -216,28 +233,38 @@ export function decisionLine({
       ? approxSize(estimateBytes)
       : "Size unknown";
   const room =
-    freeBytes !== null && Number.isFinite(freeBytes) && freeBytes > 0
+    freeBytes !== null && Number.isFinite(freeBytes) && freeBytes >= 0
       ? `${exactSize(freeBytes)} free${path ? ` on ${path}` : ""}`
       : "Free space unknown";
   return `${size} · ${room}`;
 }
 
+function numberedSeasonsLabel(numbered: readonly number[]): string {
+  if (numbered.length === 1) return formatSeasonName(numbered[0]!);
+  const contiguous = numbered.every((value, index) => index === 0 || value === numbered[index - 1]! + 1);
+  if (contiguous && numbered.length > 2) return `Seasons ${numbered[0]}–${numbered[numbered.length - 1]}`;
+  const head = numbered.slice(0, -1).join(", ");
+  return `Seasons ${head} and ${numbered[numbered.length - 1]}`;
+}
+
 /**
- * "Season 3", "Seasons 1 and 2", "Seasons 1–4".
+ * "Season 3", "Specials", "Seasons 1 and 2", "Seasons 1–4".
  *
  * A run collapses to a range so the line stays one line at 375; anything else is
  * written out, because "1, 2 and 4" is what a person would say.
  */
 export function seasonScopeLabel(seasons: readonly number[] | null | undefined): string | null {
   if (!seasons || seasons.length === 0) return null;
-  const sorted = [...seasons].sort((a, b) => a - b);
-  if (sorted.length === 1) return `Season ${sorted[0]}`;
+  const sorted = [...new Set(seasons)].sort((a, b) => a - b);
+  if (sorted.length === 1) return formatSeasonName(sorted[0]!);
 
-  const contiguous = sorted.every((value, index) => index === 0 || value === sorted[index - 1]! + 1);
-  if (contiguous && sorted.length > 2) return `Seasons ${sorted[0]}–${sorted[sorted.length - 1]}`;
+  const hasSpecials = sorted[0] === 0;
+  const numbered = hasSpecials ? sorted.slice(1) : sorted;
+  if (hasSpecials) {
+    return `${formatSeasonName(0)} and ${numberedSeasonsLabel(numbered)}`;
+  }
 
-  const head = sorted.slice(0, -1).join(", ");
-  return `Seasons ${head} and ${sorted[sorted.length - 1]}`;
+  return numberedSeasonsLabel(numbered);
 }
 
 /**
@@ -251,17 +278,47 @@ export function seasonNoticeLine(
   seasons: readonly number[] | null,
   seasonNumber: number,
   seriesTitle: string | null,
+  status?: RequestWord | "none",
 ): string {
   const show = seriesTitle ? seriesTitle : "This series";
+  const seasonName = formatSeasonName(seasonNumber);
+
+  if (status === "inArr") {
+    if (!seasons || seasons.length === 0) {
+      return `${show} is already in Sonarr, so manage which seasons are monitored there.`;
+    }
+    if (seasons.includes(seasonNumber)) {
+      return `${seasonName} is already tracked in Sonarr.`;
+    }
+    return `${show} is already in Sonarr. ${seasonName} is not part of that request — widening it means changing the series in Sonarr.`;
+  }
+
+  if (status === "ready") {
+    if (!seasons || seasons.length === 0) {
+      return `${show} is already ready to watch.`;
+    }
+    if (seasons.includes(seasonNumber)) {
+      return `${seasonName} is already ready to watch.`;
+    }
+  }
+
+  if (status === "pending") {
+    if (!seasons || seasons.length === 0) {
+      return `${show} was asked for as a whole series and is waiting for approval.`;
+    }
+    if (seasons.includes(seasonNumber)) {
+      return `${seasonName} is waiting for approval.`;
+    }
+  }
 
   if (!seasons || seasons.length === 0) {
     return `${show} was asked for as a whole series, so every season is already on its way.`;
   }
   if (seasons.includes(seasonNumber)) {
-    return `Season ${seasonNumber} is already on its way.`;
+    return `${seasonName} is already on its way.`;
   }
   const scope = seasonScopeLabel(seasons) ?? "another season";
-  return `${show} was asked for as ${scope.toLowerCase()}. Season ${seasonNumber} is not part of that request — widening it means changing the series in Sonarr.`;
+  return `${show} was asked for as ${scope.toLowerCase()}. ${seasonName} is not part of that request — widening it means changing the series in Sonarr.`;
 }
 
 export function checkedLabel(checkedAt: Date | null, stale: boolean, now: number = Date.now()): string | null {
@@ -341,6 +398,8 @@ export type RequestStateView = {
    * carries a cheaper profile.
    */
   warning: RequestWarning | null;
+  /** Whether the signed-in caller is allowed to cancel/withdraw this request. */
+  canCancel?: boolean;
 };
 
 /** Rank of a state, so a refresh can never walk a chip backwards. */

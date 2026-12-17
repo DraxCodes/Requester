@@ -51,7 +51,8 @@ function movieDraft(entry: Record<string, unknown>, tmdbId: number): Record<stri
 async function findInLibrary(tmdbId: number, deps: ArrDeps): Promise<{ ok: boolean; arrId: number | null; failure?: ArrFailure }> {
   const reply = await arrRequest<unknown>("radarr", `/movie?tmdbId=${tmdbId}`, {}, deps);
   if (!reply.ok) return { ok: false, arrId: null, failure: reply.failure };
-  const rows = asArray(reply.body) ?? [];
+  const rows = asArray(reply.body);
+  if (!rows) return { ok: false, arrId: null, failure: "rejected" };
   for (const row of rows) {
     const record = asRecord(row);
     const id = record ? numberField(record, "id") : null;
@@ -164,6 +165,10 @@ export async function movieQueued(arrId: number, deps: ArrDeps = {}): Promise<{ 
   );
   if (!reply.ok) return { ok: false, failure: reply.failure };
   const record = asRecord(reply.body);
-  const total = record ? numberField(record, "totalRecords") : null;
-  return { ok: true, queued: (total ?? 0) > 0, progress: progressFromQueue(reply.body, "movieId", arrId) };
+  const records = record ? asArray(record.records) ?? [] : [];
+  const queued = records.some((entry) => {
+    const row = asRecord(entry);
+    return row !== null && numberField(row, "movieId") === arrId;
+  });
+  return { ok: true, queued, progress: progressFromQueue(reply.body, "movieId", arrId) };
 }

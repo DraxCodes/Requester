@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/server/db";
-import { integration, libraryItem, mediaCache, mediaServer, request } from "@/server/db/schema";
+import { integration, libraryEpisode, libraryItem, mediaCache, mediaServer, request } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
 import { saveStoredDefaults } from "@/server/arr";
 import { SYNC_TTL_MS, saveMediaServer, listMediaServers } from "@/server/library";
 import { replaceLibrarySnapshot } from "@/server/library/store";
-import { createRequest, getRequestState, refreshRequest } from "@/server/requests";
+import { createRequest, getRequestState, reconcileInFlight, refreshRequest, resetSnapshots } from "@/server/requests";
+import { STATUS_TTL_MS } from "@/server/arr";
+import { saveApprovalSettings } from "@/server/capacity/approval";
 
 /**
  * The request path when the house already owns the title.
@@ -93,10 +95,12 @@ function cacheTitle(tmdbId: number, mediaType: "movie" | "tv", title: string) {
 beforeEach(() => {
   const db = getDb();
   db.delete(request).run();
+  db.delete(libraryEpisode).run();
   db.delete(libraryItem).run();
   db.delete(mediaServer).run();
   db.delete(integration).run();
   db.delete(mediaCache).run();
+  resetSnapshots();
 });
 
 describe("a title Plex already has", () => {
@@ -224,5 +228,83 @@ describe("a title Plex does not have", () => {
     // The failed sync kept the only title the index had.
     expect(listMediaServers()[0]?.itemCount).toBe(1);
     expect(listMediaServers()[0]?.lastSyncError).toBe("notfound");
+  });
+
+  it("allows requesting Season 2 when Plex episode index only holds Season 1", async () => {
+    saveApprovalSettings({ capGb: 0, percentOfFree: 0, autoMovie: true, autoTv: true });
+    saveIntegration({ type: "sonarr", label: "Sonarr", baseUrl: "http://sonarr.test:8989", secret: "sonarr-key-1234567890abcd" });
+    saveStoredDefaults("sonarr", { qualityProfileId: 4, rootFolder: "/storage/TvShows" });
+
+    saveMediaServer({
+      kind: "plex",
+      label: "Plex",
+      baseUrl: "http://plex.test:32400",
+      secret: "plex-token-1234",
+    });
+    const plex = listMediaServers()[0]!;
+    replaceLibrarySnapshot(
+      plex.id,
+      [{ sourceItemId: "10", mediaType: "tv", tmdbId: 83867, title: "Andor", year: 2022, episodeCount: 12 }],
+      Date.now(),
+      [{ showTmdbId: 83867, sourceItemId: "10-1-1", seasonNumber: 1, episodeNumber: 1 }],
+    );
+
+    const draft = {
+      title: "Andor",
+      tvdbId: 393189,
+      tmdbId: 83867,
+      seasons: [
+        { seasonNumber: 1, monitored: true },
+        { seasonNumber: 2, monitored: true },
+      ],
+    };
+    const { fetchImpl, calls } = stub({
+      "GET /api/v3/series": () => ({ status: 200, body: [] }),
+      "GET /api/v3/series/lookup": () => ({ status: 200, body: [draft] }),
+      "POST /api/v3/series": () => ({ status: 201, body: { ...draft, id: 77 } }),
+    });
+
+    const state = await createRequest(
+      { mediaType: "tv", tmdbId: 83867, tvdbId: 393189, seasons: [2] },
+      null,
+      { fetchImpl },
+    );
+
+    expect(state.status).toBe("requested");
+    expect(state.seasons).toEqual([2]);
+    expect(calls.some((call) => call.startsWith("POST /api/v3/series"))).toBe(true);
+    // Subsequent getRequestState for the Season 2 request does not falsely flip to ready.
+    expect(getRequestState("tv", 83867).status).toBe("requested");
+  });
+
+  it("reconciles Plex-owned in-flight rows to ready even when Arr is unreachable", async () => {
+    configureRadarr();
+    const old = new Date(Date.now() - STATUS_TTL_MS - 5_000);
+    getDb()
+      .insert(request)
+      .values({
+        id: "r-plex-win",
+        mediaType: "movie",
+        tmdbId: 603,
+        arrId: 44,
+        status: "requested",
+        statusCheckedAt: old,
+        statusStale: false,
+        lastError: null,
+        requestedBy: null,
+        origin: "asked",
+        createdAt: old,
+        updatedAt: old,
+      })
+      .run();
+
+    own("movie", 603);
+    const unreachable = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+
+    const changed = await reconcileInFlight({ fetchImpl: unreachable });
+    expect(changed).toBe(1);
+    expect(getDb().select().from(request).get()?.status).toBe("ready");
   });
 });

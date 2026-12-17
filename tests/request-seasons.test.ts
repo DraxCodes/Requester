@@ -63,7 +63,7 @@ beforeEach(() => {
 describe("seriesAddBody", () => {
   const defaults = { qualityProfileId: 4, rootFolder: "/storage/TvShows", languageProfileId: null };
 
-  it("monitors only the seasons asked for", () => {
+  it("monitors only the seasons asked for and omits addOptions.monitor", () => {
     const body = seriesAddBody(DRAFT, defaults, [2]);
     expect(body.seasons).toEqual([
       { seasonNumber: 0, monitored: false },
@@ -71,8 +71,14 @@ describe("seriesAddBody", () => {
       { seasonNumber: 2, monitored: true },
       { seasonNumber: 3, monitored: false },
     ]);
-    // The add-level monitor would otherwise re-mark every season.
-    expect((body.addOptions as Record<string, unknown>).monitor).toBe("none");
+    // Omitting addOptions.monitor makes Sonarr honor seasons[].monitored rather
+    // than unmonitoring everything with "none".
+    expect((body.addOptions as Record<string, unknown>).monitor).toBeUndefined();
+  });
+
+  it("fails cleanly when partial seasons cannot be mapped onto the draft", () => {
+    expect(() => seriesAddBody({ title: "Broken", tvdbId: 1 }, defaults, [2])).toThrow();
+    expect(() => seriesAddBody(DRAFT, defaults, [99])).toThrow();
   });
 
   it("keeps the draft's own seasons when the whole series is asked for", () => {
@@ -149,6 +155,11 @@ describe("seasonScopeLabel", () => {
 
   it("keeps a gap visible", () => {
     expect(seasonScopeLabel([1, 2, 4])).toBe("Seasons 1, 2 and 4");
+  });
+
+  it("names season 0 as Specials", () => {
+    expect(seasonScopeLabel([0])).toBe("Specials");
+    expect(seasonScopeLabel([0, 1, 2])).toBe("Specials and Seasons 1 and 2");
   });
 
   it("says nothing for a whole-series ask", () => {
