@@ -35,7 +35,7 @@ export function toTmdbId(value: string): number | null {
  * cache key until both halves agree.
  */
 export function toSeasonNumber(value: string): number | null {
-  if (!/^\d{1,3}$/.test(value)) return null;
+  if (!/^\d{1,4}$/.test(value)) return null;
   const number = Number(value);
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 }

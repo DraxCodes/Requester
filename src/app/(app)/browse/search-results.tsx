@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ArrPresenceMap, AvailabilityMap } from "@/lib/library";
 import { PosterWall } from "@/components/poster/poster-wall";
+import { RetryButton } from "@/components/ui/retry-button";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import type { SearchResult } from "@/server/metadata";
 
@@ -46,7 +47,14 @@ export function SearchResults({
             >
               Open integrations
             </Link>
-          ) : null}
+          ) : (
+            <Link
+              href="/browse"
+              className="mt-4 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
+            >
+              Back to browse
+            </Link>
+          )}
         </div>
       ) : state === "error" ? (
         <div className="mt-4 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
@@ -55,18 +63,36 @@ export function SearchResults({
             TMDB may be having a moment. Try again, or browse the lists instead.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            <Link
-              href={searchHref(query, page)}
-              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-            >
-              Try again
-            </Link>
+            <RetryButton />
             <Link
               href="/browse"
               className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
             >
               Browse the lists
             </Link>
+          </div>
+        </div>
+      ) : titles.length === 0 && page > 1 ? (
+        <div className="mt-4 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
+          <p className="text-sm text-foreground">No results on page {page}.</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            There aren’t this many pages for “{query}”.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              href={searchHref(query, 1)}
+              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+            >
+              Back to page 1
+            </Link>
+            {page - 1 > 1 ? (
+              <Link
+                href={searchHref(query, Math.min(page - 1, totalPages))}
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-4 text-sm font-medium text-foreground hover:bg-elevated"
+              >
+                <span aria-hidden="true">←</span>&nbsp;Previous
+              </Link>
+            ) : null}
           </div>
         </div>
       ) : titles.length === 0 ? (

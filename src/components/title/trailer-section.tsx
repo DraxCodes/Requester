@@ -67,11 +67,11 @@ function TrailerDisclosure({
     <details
       name={group}
       data-trailer={video.key}
-      className="group overflow-hidden rounded-[var(--radius)] border border-border bg-surface"
+      className="group rounded-[var(--radius)] border border-border bg-surface"
     >
       <summary
         aria-label={label}
-        className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-foreground hover:bg-elevated [&::-webkit-details-marker]:hidden"
+        className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-[var(--radius)] px-4 py-3 text-sm font-medium text-foreground hover:bg-elevated group-open:rounded-b-none [&::-webkit-details-marker]:hidden"
       >
         <span data-trailer-label="">{label}</span>
         <span
@@ -82,7 +82,7 @@ function TrailerDisclosure({
         </span>
       </summary>
 
-      <div className="border-t border-border p-3">
+      <div className="rounded-b-[var(--radius)] border-t border-border p-3">
         <div className="relative aspect-video overflow-hidden rounded-[calc(var(--radius)-0.25rem)] bg-black">
           <iframe
             src={`https://www.youtube-nocookie.com/embed/${video.key}`}

@@ -157,4 +157,18 @@ describe("the shelf's just-added rail", () => {
     expect(html).not.toContain("Just added");
     expect(html).toContain("Nothing matches");
   });
+
+  it("keeps the type filter and integrations CTA when only Just added is available", async () => {
+    sessionMock.mockResolvedValue({ ...USER, role: "admin" });
+    const plex = seedServer();
+    seedTitle(plex.id, "movie", 902, "Local Arrival", new Date(NOW - DAY));
+
+    const html = await render();
+
+    expect(html).toContain("Just added");
+    expect(html).toContain("Recently added to your library");
+    expect(html).not.toContain("Popular on TMDB this week");
+    expect(html).toContain('aria-label="Filter by type"');
+    expect(html).toContain("Open integrations");
+  });
 });

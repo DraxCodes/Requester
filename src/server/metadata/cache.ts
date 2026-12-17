@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import type { RunResult } from "better-sqlite3";
 import { getDb } from "@/server/db";
@@ -97,21 +97,24 @@ export function readRowSnapshot(rowId: RowId): ShelfSnapshot | null {
 
 /** Titles for a snapshot's keys, in the snapshot's order, skipping misses. */
 export function readCachedTitles(items: readonly ShelfKey[]): ShelfTitle[] {
+  if (items.length === 0) return [];
   const db = getDb();
-  return items.flatMap((item) => {
-    const row = db
-      .select()
-      .from(mediaCache)
-      .where(and(eq(mediaCache.tmdbId, item.tmdbId), eq(mediaCache.mediaType, item.mediaType)))
-      .get();
-    if (!row) return [];
+  const ids = [...new Set(items.map((item) => item.tmdbId))];
+  const rows = db.select().from(mediaCache).where(inArray(mediaCache.tmdbId, ids)).all();
 
+  const byKey = new Map<string, ShelfTitle>();
+  for (const row of rows) {
     try {
       const parsed: unknown = JSON.parse(row.payload);
-      return isShelfTitle(parsed) ? [parsed] : [];
+      if (isShelfTitle(parsed)) byKey.set(`${row.mediaType}:${row.tmdbId}`, parsed);
     } catch {
-      return [];
+      // Skip malformed rows.
     }
+  }
+
+  return items.flatMap((item) => {
+    const found = byKey.get(`${item.mediaType}:${item.tmdbId}`);
+    return found ? [found] : [];
   });
 }
 
@@ -272,11 +275,68 @@ function upsertTitle(tx: SqliteWriter, title: ShelfTitle, fetchedAt: Date): void
     .run();
 }
 
+function hasDetailFields(title: ShelfTitle): boolean {
+  return (
+    title.tagline !== undefined ||
+    title.runtimeMinutes !== undefined ||
+    title.seasonCount !== undefined ||
+    title.episodeCount !== undefined ||
+    title.seasons !== undefined ||
+    title.status !== undefined ||
+    title.genres !== undefined ||
+    title.cast !== undefined ||
+    title.director !== undefined ||
+    title.creators !== undefined ||
+    title.trailers !== undefined ||
+    title.externalIds !== undefined
+  );
+}
+
 /** Writes the list and its titles together, so a crash cannot leave half a wall. */
 export function writeRowSnapshot(rowId: RowId, titles: readonly ShelfTitle[], fetchedAt: Date): void {
   const db = getDb();
   db.transaction((tx) => {
-    for (const title of titles) upsertTitle(tx, title, fetchedAt);
+    const existingByKey = new Map<string, { title: ShelfTitle; fetchedAt: Date }>();
+    if (titles.length > 0) {
+      const ids = [...new Set(titles.map((title) => title.tmdbId))];
+      const existingRows = tx.select().from(mediaCache).where(inArray(mediaCache.tmdbId, ids)).all();
+      for (const row of existingRows) {
+        try {
+          const parsed: unknown = JSON.parse(row.payload);
+          if (isShelfTitle(parsed)) {
+            existingByKey.set(`${row.mediaType}:${row.tmdbId}`, {
+              title: parsed,
+              fetchedAt: row.fetchedAt,
+            });
+          }
+        } catch {
+          // Ignore malformed cached rows.
+        }
+      }
+    }
+
+    for (const title of titles) {
+      const existing = existingByKey.get(`${title.mediaType}:${title.tmdbId}`);
+      if (existing) {
+        const incomingHasDetail = hasDetailFields(title);
+        const existingHasDetail = hasDetailFields(existing.title);
+        // Preserve existing detail-only fields (and aligned detail genreIds) when
+        // a list-only payload lands over a cached detail row.
+        const incomingForMerge: Partial<ShelfTitle> =
+          existing.title.genres !== undefined && title.genres === undefined
+            ? { ...title, genreIds: undefined }
+            : title;
+        const merged = mergeTitlePayload(existing.title, incomingForMerge, {
+          tmdbId: title.tmdbId,
+          mediaType: title.mediaType,
+        });
+        const nextFetchedAt =
+          existingHasDetail && !incomingHasDetail ? existing.fetchedAt : fetchedAt;
+        upsertTitle(tx, merged, nextFetchedAt);
+      } else {
+        upsertTitle(tx, title, fetchedAt);
+      }
+    }
 
     const items = JSON.stringify(titles.map(({ tmdbId, mediaType }) => ({ tmdbId, mediaType })));
     tx.insert(shelf)

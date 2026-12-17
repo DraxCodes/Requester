@@ -5,6 +5,7 @@ import { posterUrl } from "@/lib/poster";
 import {
   episodeAvailability,
   episodeAvailabilityLabel,
+  librarySourceLabel,
   seasonSummaryLine,
   type EpisodeAvailability,
 } from "@/lib/library";
@@ -13,6 +14,7 @@ import { toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
 import { INTEGRATIONS_HINT, seasonNoticeLine } from "@/lib/request-copy";
 import { cn } from "@/lib/utils";
 import { RequestControl } from "@/components/request/request-control";
+import { RetryButton } from "@/components/ui/retry-button";
 import { getSessionUser } from "@/server/auth/session";
 import { getRequestState, toView } from "@/server/requests";
 import { getSeason, getTitleDetail, type Episode } from "@/server/metadata";
@@ -28,9 +30,20 @@ export async function generateMetadata({
 }: {
   params: Promise<{ mediaType: string; tmdbId: string; seasonNumber: string }>;
 }) {
-  const { seasonNumber: rawSeason } = await params;
+  const { mediaType: rawType, tmdbId: rawId, seasonNumber: rawSeason } = await params;
+  const mediaType = toMediaType(rawType);
+  const tmdbId = toTmdbId(rawId);
   const seasonNumber = toSeasonNumber(rawSeason);
-  return { title: `${seasonNumber === null ? "Season" : formatSeasonName(seasonNumber)} — Requester` };
+  if (mediaType !== "tv" || tmdbId === null || seasonNumber === null) {
+    return { title: `${seasonNumber === null ? "Season" : formatSeasonName(seasonNumber)} — Requester` };
+  }
+
+  const { title } = await detailFor(mediaType, tmdbId);
+  if (!title) return { title: `${formatSeasonName(seasonNumber)} — Requester` };
+
+  const listed = title.seasons?.find((season) => season.number === seasonNumber);
+  const seasonName = listed?.name ?? formatSeasonName(seasonNumber);
+  return { title: `${seasonName} — ${title.title} — Requester` };
 }
 
 /**
@@ -62,10 +75,45 @@ export default async function SeasonPage({
   if (mediaType !== "tv") notFound();
 
   const { title, state: titleState } = await detailFor(mediaType, tmdbId);
-  if (!title || titleState === "notfound") notFound();
+  if (titleState === "notfound") notFound();
 
-  const seasons = title.seasons ?? [];
-  const listed = seasons.find((season) => season.number === seasonNumber);
+  if (!title || title.seasons === undefined) {
+    // Outage, missing key, or a list-only stale cache without season metadata:
+    // render an honest recovery card instead of pretending the season does not exist.
+    const unconfigured = titleState === "unconfigured";
+    const current = await getSessionUser();
+    const isAdmin = current?.role === "admin";
+
+    return (
+      <SeasonShell tmdbId={tmdbId} seriesTitle={title?.title ?? "Series"}>
+        <div data-season-error="" className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5">
+          <p className="text-sm text-foreground">
+            {unconfigured ? "TMDB isn’t connected." : "We couldn’t load this season."}
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {unconfigured
+              ? isAdmin
+                ? INTEGRATIONS_HINT
+                : "Ask your admin to connect TMDB in Integrations."
+              : "TMDB didn’t answer. Try again in a moment."}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {unconfigured ? null : <RetryButton />}
+            {unconfigured && isAdmin ? (
+              <Link
+                href="/settings/integrations"
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+              >
+                Open integrations
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </SeasonShell>
+    );
+  }
+
+  const listed = title.seasons.find((season) => season.number === seasonNumber);
   if (!listed) notFound();
 
   const { season, state } = await getSeason({ tmdbId, seasonNumber });
@@ -91,14 +139,7 @@ export default async function SeasonPage({
               : "TMDB didn’t answer. Try again in a moment."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            {unconfigured ? null : (
-              <Link
-                href={`/browse/tv/${tmdbId}/season/${seasonNumber}`}
-                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-              >
-                Try again
-              </Link>
-            )}
+            {unconfigured ? null : <RetryButton />}
             {unconfigured && isAdmin ? (
               <Link
                 href="/settings/integrations"
@@ -137,7 +178,11 @@ export default async function SeasonPage({
       else counts.upcoming += 1;
     }
   }
-  const summary = availability.indexed ? seasonSummaryLine(counts, episodes.length) : null;
+  const sourceLabel =
+    requestState.sources.length === 1 ? librarySourceLabel(requestState.sources[0]!) : "Plex";
+  const summary = availability.indexed
+    ? seasonSummaryLine(counts, episodes.length, sourceLabel)
+    : null;
 
   return (
     <SeasonShell tmdbId={tmdbId} seriesTitle={title.title}>
@@ -207,9 +252,17 @@ export default async function SeasonPage({
         </div>
       </header>
 
-      {requestState.status === "requested" ||
-      requestState.status === "downloading" ||
-      requestState.status === "inArr" ? (
+      {requestState.status === "inArr" ? (
+        <p data-season-request="" className="mt-5 max-w-[58ch] text-sm leading-relaxed text-muted">
+          {title.title} is already tracked in Sonarr.{" "}
+          <Link
+            href={`/browse/tv/${tmdbId}`}
+            className="rounded text-foreground underline underline-offset-4 hover:text-accent"
+          >
+            Open the series
+          </Link>
+        </p>
+      ) : requestState.status === "requested" || requestState.status === "downloading" ? (
         // Asking again cannot add a season: the row is per series and arr has
         // already answered. Say what the request actually covers instead of
         // offering a button that quietly does nothing.
@@ -230,6 +283,7 @@ export default async function SeasonPage({
           initial={requestState}
           isAdmin={isAdmin}
           seasons={[seasonNumber]}
+          setupHref="/requests"
           className="mt-5"
         />
       )}
@@ -252,6 +306,7 @@ export default async function SeasonPage({
               episode={episode}
               today={today}
               status={statuses.get(episode.number) ?? null}
+              sourceLabel={sourceLabel}
             />
           ))}
         </ol>
@@ -259,7 +314,8 @@ export default async function SeasonPage({
 
       {state === "stale" ? (
         <p className="mt-8 text-sm text-muted">
-          Showing what we saved earlier — TMDB didn’t answer just now.
+          Showing what we saved earlier — TMDB didn’t answer just now.{" "}
+          <RetryButton variant="inline" />
         </p>
       ) : null}
     </SeasonShell>
@@ -308,14 +364,16 @@ function EpisodeRow({
   episode,
   today,
   status,
+  sourceLabel,
 }: {
   tmdbId: number;
   seasonNumber: number;
   episode: Episode;
   today: string;
   status: EpisodeAvailability | null;
+  sourceLabel: string;
 }) {
-  const unaired = episode.airDate !== null && episode.airDate > today;
+  const unaired = status !== "on-plex" && (episode.airDate === null || episode.airDate > today);
   const meta = [
     episode.airDate ? formatAirDate(episode.airDate) : "No date yet",
     episode.runtimeMinutes ? formatRuntime(episode.runtimeMinutes) : null,
@@ -370,7 +428,9 @@ function EpisodeRow({
             <p className={cn("text-sm font-medium", unaired ? "text-muted" : "text-foreground")}>
               {episode.name}
             </p>
-            {status ? <EpisodeStatusPill status={status} airDate={episode.airDate} /> : null}
+            {status ? (
+              <EpisodeStatusPill status={status} airDate={episode.airDate} sourceLabel={sourceLabel} />
+            ) : null}
           </div>
           <p className="mt-0.5 text-xs text-muted">{meta}</p>
           {excerpt ? (
@@ -394,9 +454,11 @@ function EpisodeRow({
 function EpisodeStatusPill({
   status,
   airDate,
+  sourceLabel,
 }: {
   status: EpisodeAvailability;
   airDate: string | null;
+  sourceLabel: string;
 }) {
   const dot =
     status === "on-plex" ? "bg-[#e5a00d]" : status === "missing" ? "bg-danger" : "bg-muted";
@@ -407,7 +469,7 @@ function EpisodeStatusPill({
       className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-background/90 px-2 py-0.5 text-[10px] font-medium leading-4 text-foreground shadow-sm"
     >
       <span aria-hidden="true" className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
-      {episodeAvailabilityLabel(status, airDate)}
+      {episodeAvailabilityLabel(status, airDate, sourceLabel)}
     </span>
   );
 }

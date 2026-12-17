@@ -226,6 +226,8 @@ export type BrowseSection = {
   label: string;
   titles: ShelfTitle[];
   state: ShelfState;
+  /** Optional destination for a preview rail (e.g. seasonal picks → full collection). */
+  href?: string;
 };
 
 /**

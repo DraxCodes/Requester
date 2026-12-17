@@ -1,4 +1,6 @@
+import Link from "next/link";
 import type { ArrPresenceMap, AvailabilityMap } from "@/lib/library";
+import { cn } from "@/lib/utils";
 import type { BrowseSection } from "@/server/metadata";
 import { ScrollRail } from "@/components/ui/scroll-rail";
 import { PosterCard } from "./poster-card";
@@ -8,7 +10,7 @@ import { PosterCard } from "./poster-card";
  * added" row. All three are a heading and one line of posters, which is why
  * one component draws them.
  */
-export type RailSection = Pick<BrowseSection, "label" | "titles" | "state"> & {
+export type RailSection = Pick<BrowseSection, "label" | "titles" | "state" | "href"> & {
   id: string;
 };
 
@@ -61,14 +63,25 @@ export function PosterRail({
   return (
     <section
       data-rail-section={section.id}
-      className={className ?? "mt-10 first:mt-0 sm:mt-12"}
+      className={cn("min-w-0", className ?? "mt-10 first:mt-0 sm:mt-12")}
     >
-      <h2
-        id={headingId}
-        className="text-lg font-semibold tracking-[-0.01em] text-foreground sm:text-xl"
-      >
-        {section.label}
-      </h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2
+          id={headingId}
+          className="text-lg font-semibold tracking-[-0.01em] text-foreground sm:text-xl"
+        >
+          {section.label}
+        </h2>
+        {section.href ? (
+          <Link
+            href={section.href}
+            aria-label={`See all ${section.label}`}
+            className="rounded text-sm font-medium text-muted underline-offset-4 hover:text-foreground hover:underline"
+          >
+            See all <span aria-hidden="true">→</span>
+          </Link>
+        ) : null}
+      </div>
 
       {note ? <p className="mt-2 text-sm text-muted">{note}</p> : null}
 

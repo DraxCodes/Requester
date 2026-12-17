@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { after } from "next/server";
+import { BrowseSearch } from "@/components/browse/browse-search";
 import { GenreFilter } from "@/components/browse/genre-filter";
 import { SeasonFilter } from "@/components/browse/season-filter";
 import { TypeFilter } from "@/components/browse/type-filter";
 import { PosterRails } from "@/components/poster/poster-rails";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { RetryButton } from "@/components/ui/retry-button";
 import {
   filterHref,
   parseBrowseFilter,
@@ -31,7 +31,21 @@ import { getBrowseSections, searchTitles } from "@/server/metadata";
 import { SearchResults } from "./search-results";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Browse — Requester" };
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; genre?: string; season?: string }>;
+}) {
+  const { q, genre: rawGenre, season: rawSeason } = await searchParams;
+  const query = (q ?? "").trim();
+  if (query) return { title: `Results for “${query}” — Requester` };
+  const seasonDef = seasonBySlug(parseBrowseSeason(rawSeason));
+  if (seasonDef) return { title: `${seasonDef.label} — Requester` };
+  const genreDef = genreBySlug(parseBrowseGenre(rawGenre));
+  if (genreDef) return { title: `${genreDef.label} — Requester` };
+  return { title: "Browse — Requester" };
+}
 
 /**
  * Browse: the shelf's rails, or a page of catalogue search results.
@@ -144,7 +158,7 @@ export default async function BrowsePage({
   // screen while the rails are gone told the user the page had not changed - the
   // gate named that as the first flaw holding lane 1 at 7.
   const resultPageLine =
-    search && search.state === "fresh" && search.totalPages > 1
+    search && search.state === "fresh" && search.totalPages > 1 && search.page <= search.totalPages
       ? `Page ${search.page} of ${search.totalPages}`
       : null;
 
@@ -187,28 +201,14 @@ export default async function BrowsePage({
         ) : null}
       </div>
 
-      <form
-        action="/browse"
-        method="get"
-        role="search"
-        className="mt-7 flex max-w-2xl flex-col gap-2 sm:mt-8 sm:flex-row"
-      >
-        <label htmlFor="q" className="sr-only">
-          Search films and shows
-        </label>
-        <Input
-          id="q"
-          name="q"
-          type="search"
-          defaultValue={query}
-          placeholder="Search films and shows"
-          autoComplete="off"
-          className="h-11 sm:flex-1"
-        />
-        <Button type="submit" size="lg" className="h-11 w-full sm:w-auto">
-          Search
-        </Button>
-      </form>
+      <BrowseSearch
+        key={query}
+        initialQuery={query}
+        filter={filter}
+        genre={genre}
+        sort={sort}
+        season={season}
+      />
 
       {search ? (
         <SearchResults search={search} isAdmin={isAdmin} availability={availability} arrPresence={arrPresence} />
@@ -236,10 +236,37 @@ export default async function BrowsePage({
         </div>
       ) : null}
 
-      {/* One panel for a page with no rails, rather than one note per heading:
-          three rails that reach the same dead endpoint are one cause, and three
-          identical sentences read as three failures. A genre with no counterpart
-          in this kind has its own panel below and must not borrow this voice. */}
+      {/* Offered after a failure too: when both rows of the current cut fail, the
+          chips are the way back to a cut that may still answer. Hidden only when
+          the page cannot be filtered at all (a search owns it, or no key). */}
+      {!search && !unconfigured ? (
+        <>
+          {!seasonOffSeason || inSeason.length > 0 ? (
+            <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 sm:mt-8">
+              {!seasonOffSeason ? (
+                <TypeFilter
+                  path="/browse"
+                  filter={filter}
+                  genre={genre}
+                  sort={sort}
+                  season={season}
+                  className="mt-0 sm:mt-0"
+                />
+              ) : null}
+              <SeasonFilter
+                filter={filter}
+                seasons={inSeason}
+                current={season}
+                className="mt-0 sm:mt-0"
+              />
+            </div>
+          ) : null}
+          <GenreFilter filter={filter} genre={definition} sort={sort} season={season} />
+        </>
+      ) : null}
+
+      {/* One panel for a page with no rails, positioned below the filter chips
+          consistently with the missing-kind and off-season panels. */}
       {!search && !unconfigured && !seasonOffSeason && !hasRails && !noGenreRows ? (
         <div className="mt-10 max-w-xl rounded-[var(--radius)] border border-dashed border-border p-5">
           <p className="text-sm text-foreground">
@@ -252,37 +279,23 @@ export default async function BrowsePage({
                 ? "Check the key in Integrations, then try again."
                 : "Try again in a moment. If it keeps happening, ask your admin to check the TMDB key."}
           </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            {/* A fresh, empty list answered: TMDB had nothing, so Settings is
-                the wrong door and a retry asks the same question again. The
-                search field above is the action this panel leaves you. */}
-            {fresh ? null : (
-              <Link
-                href={refreshHref}
-                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-              >
-                Try again
-              </Link>
-            )}
-          </div>
+          {/* A fresh, empty list answered: TMDB had nothing, so Settings is the
+              wrong door and a retry asks the same question again. */}
+          {fresh ? null : (
+            <div className="mt-4 flex flex-wrap gap-3">
+              {refresh === "1" ? (
+                <RetryButton />
+              ) : (
+                <Link
+                  href={refreshHref}
+                  className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+                >
+                  Try again
+                </Link>
+              )}
+            </div>
+          )}
         </div>
-      ) : null}
-
-      {/* Offered after a failure too: when both rows of the current cut fail, the
-          chips are the way back to a cut that may still answer. Hidden only when
-          the page cannot be filtered at all (a search owns it, or no key). */}
-      {!search && !unconfigured ? (
-        <>
-          <TypeFilter path="/browse" filter={filter} genre={genre} sort={sort} season={season} />
-          <SeasonFilter filter={filter} seasons={inSeason} current={season} />
-          <GenreFilter
-            filter={filter}
-            genre={definition}
-            sort={sort}
-            season={season}
-            showMenu={seasonDef === null}
-          />
-        </>
       ) : null}
 
       {seasonOffSeason && seasonDef ? (
@@ -341,12 +354,16 @@ export default async function BrowsePage({
       {!search && hasRails && retryable ? (
         <p className="mt-10 text-sm text-muted">
           Some lists may be out of date.{" "}
-          <Link
-            href={refreshHref}
-            className="font-medium text-foreground underline underline-offset-4"
-          >
-            Try again
-          </Link>
+          {refresh === "1" ? (
+            <RetryButton variant="inline" />
+          ) : (
+            <Link
+              href={refreshHref}
+              className="font-medium text-foreground underline underline-offset-4 hover:text-accent"
+            >
+              Try again
+            </Link>
+          )}
         </p>
       ) : null}
     </main>

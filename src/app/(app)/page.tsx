@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { TypeFilter } from "@/components/browse/type-filter";
 import type { RailSection } from "@/components/poster/poster-rail";
 import { PosterRails } from "@/components/poster/poster-rails";
+import { RetryButton } from "@/components/ui/retry-button";
 import { filterHref, parseBrowseFilter, subtitleFor, withRefresh, type BrowseFilter } from "@/lib/browse-filter";
 import { getSessionUser } from "@/server/auth/session";
 import { arrPresenceForTitles, ensureArrPresenceFresh } from "@/server/arr";
@@ -74,10 +75,17 @@ export default async function ShelfPage({
         }
       : null;
 
+  const hasTmdbLists = sections.some((section) => section.titles.length > 0);
+  const hasRecent = recent.titles.length > 0;
   // "Just added" leads: what arrived for us is why the page gets opened, and
-  // what is trending is what you read when nothing arrived.
-  const rails: RailSection[] = recentRail ? [recentRail, ...shown] : shown;
-  const matches = rails.reduce((total, section) => total + section.titles.length, 0);
+  // what is trending is what you read when nothing arrived. When TMDB has no
+  // lists at all (unconfigured or failed), omit empty TMDB shells so the single
+  // notice below speaks once instead of repeating per rail.
+  const tmdbRails = hasTmdbLists ? shown : [];
+  const rails: RailSection[] = recentRail ? [recentRail, ...tmdbRails] : tmdbRails;
+  const matches = new Set(
+    rails.flatMap((section) => section.titles.map((title) => `${title.mediaType}:${title.tmdbId}`)),
+  ).size;
   const hasRails = matches > 0;
   // One batch read for every card the page is about to draw. A card never asks
   // the library for itself.
@@ -89,22 +97,20 @@ export default async function ShelfPage({
   const arrPresence = arrPresenceForTitles(drawn);
   // Both follow-up reads happen after the response: the posters a first visit
   // could not draw (six at most) and the arr index. Neither may delay the page
-  // it was born from.
+  // it was born from, and a failure in one must not block the other.
   after(async () => {
-    await hydrateRecentAdditions(recent.missing);
-    await ensureArrPresenceFresh();
+    await Promise.allSettled([
+      hydrateRecentAdditions(recent.missing),
+      ensureArrPresenceFresh(),
+    ]);
   });
   const outlook = sectionsOutlook(sections);
-  // Two different questions, so two names: the subtitle describes lists that
-  // actually have titles, while the filter is offered whenever a cut other than
-  // All could answer — including a page whose current cut failed, where the chips
-  // are the way back to one that might not have.
-  const hasLists =
-    sections.some((section) => section.titles.length > 0) || recentTitles.length > 0;
-  const filterOffered = sections.some((section) => section.state !== "unconfigured");
+  const filterOffered =
+    hasRecent || filter !== "all" || sections.some((section) => section.state !== "unconfigured");
   const retryable = sections.some(
     (section) => section.state === "error" || section.state === "stale",
   );
+  const retryHref = withRefresh(filterHref({ path: "/", filter, q: query }));
 
   return (
     <main
@@ -115,11 +121,10 @@ export default async function ShelfPage({
           What are we watching next?
         </h1>
         <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-muted sm:max-w-[58ch]">
-          {/* The description belongs to the lists, not to the search result: a
-              query that matches nothing has not emptied the shelf, so it keeps
-              the sentence that says what the page holds. Only a page whose
-              lists are actually bare falls back to the thesis line. */}
-          {hasLists ? (
+          {/* The description belongs to TMDB's lists when present; when only the
+              library's "Just added" rail is available, describe it honestly
+              instead of promising TMDB lists that aren't loaded. */}
+          {hasTmdbLists ? (
             <>
               {subtitleFor(filter)}{" "}
               <Link
@@ -129,6 +134,12 @@ export default async function ShelfPage({
                 Browse all
               </Link>
             </>
+          ) : hasRecent ? (
+            outlook === "unconfigured" && isAdmin ? (
+              "Recently added to your library — connect TMDB to fill the discovery lists."
+            ) : (
+              "Recently added to your library."
+            )
           ) : (
             emptyLine(outlook, isAdmin)
           )}
@@ -172,24 +183,28 @@ export default async function ShelfPage({
         <PosterRails sections={rails} availability={availability} arrPresence={arrPresence} />
       ) : null}
 
-      {hasRails && retryable ? (
+      {hasTmdbLists && hasRails && retryable ? (
         <p className="mt-8 text-sm text-muted">
           Showing the lists we saved earlier — TMDB didn’t answer just now.{" "}
-          <Link
-            href={withRefresh(filterHref({ path: "/", filter }))}
-            className="font-medium text-foreground underline underline-offset-4"
-          >
-            Try again
-          </Link>
+          {refresh === "1" ? (
+            <RetryButton variant="inline" />
+          ) : (
+            <Link
+              href={retryHref}
+              className="font-medium text-foreground underline underline-offset-4 hover:text-accent"
+            >
+              Try again
+            </Link>
+          )}
         </p>
       ) : null}
 
       {/* A search that matches nothing is answered by the line above, not by a
-          second panel saying the lists are empty: the lists are not empty, this
-          query just does not meet them. This is the guard the wall had and the
-          rails lost. */}
-      {!hasRails && !query ? (
-        <EmptyShelfNotice state={outlook} isAdmin={isAdmin} filter={filter} />
+          second panel saying the lists are empty. When TMDB has no lists (even
+          if Plex "Just added" is present), keep the Integrations / retry notice
+          visible so the user can configure or retry TMDB. */}
+      {!hasTmdbLists && !query ? (
+        <EmptyShelfNotice state={outlook} isAdmin={isAdmin} filter={filter} isRefresh={refresh === "1"} />
       ) : null}
     </main>
   );
@@ -228,11 +243,13 @@ function EmptyShelfNotice({
   state,
   isAdmin,
   filter,
+  isRefresh = false,
 }: {
   state: "fresh" | "stale" | "unconfigured" | "error";
   isAdmin: boolean;
   /** A retry keeps the cut the person was looking at. */
   filter: BrowseFilter;
+  isRefresh?: boolean;
 }) {
   if (state === "unconfigured" && !isAdmin) return null;
 
@@ -284,12 +301,16 @@ function EmptyShelfNotice({
               : "Try again in a moment. If it keeps happening, ask your admin to check the TMDB key."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            <Link
-              href={withRefresh(filterHref({ path: "/", filter }))}
-              className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-            >
-              Try again
-            </Link>
+            {isRefresh ? (
+              <RetryButton />
+            ) : (
+              <Link
+                href={withRefresh(filterHref({ path: "/", filter }))}
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+              >
+                Try again
+              </Link>
+            )}
             {/* One dead endpoint is not a dead catalogue: the rows and the
                 search travel different URLs, so browse can still answer while
                 the shelf's lists do not. Without this, the only routes out of a

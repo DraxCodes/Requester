@@ -1,23 +1,48 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FocusEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+function navLinkClass(active: boolean, extra?: string): string {
+  return `shrink-0 rounded px-1 text-sm underline-offset-4 hover:text-foreground hover:underline ${
+    active
+      ? "font-medium text-foreground underline decoration-accent decoration-2"
+      : "text-muted"
+  }${extra ? ` ${extra}` : ""}`;
+}
+
 /**
- * The header's page links, and the account menu.
- *
- * Client-side for two reasons: "which page am I on" is a property of the URL,
- * and a native disclosure element does not close on Escape by itself — the
- * platform opens and closes it, but it leaves focus on the summary only by
- * accident. Twenty lines of effect buy the one behaviour a menu owes a keyboard:
- * Escape closes it and puts you back on the control that opened it.
- *
- * There is deliberately no Browse item here. Adding one at 375 measured the
- * account name down to 22px — the clipping the task-3 gate had just closed — so
- * the way into browse is on the shelf itself (`(app)/page.tsx`), where it costs
- * the header nothing. See lane 1's spec, D1.
- *
+ * Primary navigation links shown directly in the header at `sm:` and above,
+ * where there is ample room beside the wordmark and account menu. Narrow
+ * mobile screens keep these inside `AccountMenu` so the account name never clips.
+ */
+export function HeaderNavLinks() {
+  const pathname = usePathname();
+  const onBrowse = pathname === "/browse" || pathname.startsWith("/browse/");
+  const onRequests = pathname === "/requests" || pathname.startsWith("/requests/");
+
+  return (
+    <>
+      <Link
+        href="/browse"
+        aria-current={onBrowse ? "page" : undefined}
+        className={navLinkClass(onBrowse, "hidden sm:inline")}
+      >
+        Browse
+      </Link>
+      <Link
+        href="/requests"
+        aria-current={onRequests ? "page" : undefined}
+        className={navLinkClass(onRequests, "hidden sm:inline")}
+      >
+        Requests
+      </Link>
+    </>
+  );
+}
+
+/**
  * The admin link's label is "Admin" while its routes are `/settings*`: the word
  * is shorter than "Settings" at 375, the width the header was measured at, and
  * the panel's H1 is "Administration". The path is the only place the old noun
@@ -31,11 +56,7 @@ export function AdminNavLink() {
     <Link
       href="/settings"
       aria-current={active ? "page" : undefined}
-      className={`shrink-0 rounded px-1 text-sm underline-offset-4 hover:text-foreground hover:underline ${
-        active
-          ? "font-medium text-foreground underline decoration-accent decoration-2"
-          : "text-muted"
-      }`}
+      className={navLinkClass(active)}
     >
       Admin
     </Link>
@@ -45,12 +66,10 @@ export function AdminNavLink() {
 /**
  * The identity element is the menu.
  *
- * A second header link costs the account name its width — at 375 a plain
- * `Requests` link took it to zero, and keeping `Sign out` beside a menu needed
- * 343 of 343 available px. With `Sign out` inside the menu the header needs 324
- * and the name keeps 112, so this is the only arrangement of the three that
- * fits a phone. The `span[title]` stays exactly where it was, at the same
- * measured width, so the legibility assertion still tests the same thing.
+ * A second header link costs the account name its width at 375, so mobile
+ * screens reach Browse, Requests and Sign out through this menu while `sm:`+
+ * headers also expose Browse and Requests directly. Closes on Escape, pointer
+ * outside, focus-out, and route changes.
  */
 export function AccountMenu({
   name,
@@ -67,11 +86,18 @@ export function AccountMenu({
   const summaryRef = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
 
+  // Close the menu whenever navigation lands on a new route.
+  useEffect(() => {
+    if (detailsRef.current) detailsRef.current.open = false;
+    setOpen(false);
+  }, [pathname]);
+
   useEffect(() => {
     if (!open) return;
 
     function close() {
       if (detailsRef.current) detailsRef.current.open = false;
+      setOpen(false);
     }
 
     function onPointerDown(event: PointerEvent) {
@@ -94,10 +120,19 @@ export function AccountMenu({
     };
   }, [open]);
 
+  function handleBlur(event: FocusEvent<HTMLDetailsElement>) {
+    const next = event.relatedTarget as Node | null;
+    if (open && !detailsRef.current?.contains(next)) {
+      if (detailsRef.current) detailsRef.current.open = false;
+      setOpen(false);
+    }
+  }
+
   // The first name identifies the account on a shared phone; the whole name
   // stays on the element as its title and as the accessible name.
   const [firstName, ...restOfName] = name.trim().split(/\s+/);
   const rest = restOfName.join(" ");
+  const onBrowse = pathname === "/browse" || pathname.startsWith("/browse/");
   const onRequests = pathname === "/requests" || pathname.startsWith("/requests/");
 
   return (
@@ -105,6 +140,7 @@ export function AccountMenu({
       ref={detailsRef}
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
+      onBlur={handleBlur}
       className="relative shrink-0"
     >
       <summary
@@ -127,6 +163,16 @@ export function AccountMenu({
       </summary>
 
       <div className="absolute right-0 top-full z-20 mt-2 w-44 rounded-[var(--radius)] border border-border bg-elevated p-1 shadow-lg">
+        <Link
+          href="/browse"
+          aria-current={onBrowse ? "page" : undefined}
+          onClick={() => setOpen(false)}
+          className={`block rounded px-3 py-2 text-sm underline-offset-4 hover:bg-background hover:text-foreground ${
+            onBrowse ? "font-medium text-foreground" : "text-muted"
+          }`}
+        >
+          Browse
+        </Link>
         <Link
           href="/requests"
           aria-current={onRequests ? "page" : undefined}

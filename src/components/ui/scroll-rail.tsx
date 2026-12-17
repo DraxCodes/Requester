@@ -46,6 +46,8 @@ export function ScrollRail({
   children: ReactNode;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const prevRef = useRef<HTMLButtonElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
   const [state, setState] = useState<RailState>({ scrollable: false, atStart: true, atEnd: true });
 
   const sync = useCallback(() => {
@@ -57,6 +59,15 @@ export function ScrollRail({
       atStart: node.scrollLeft <= 1,
       atEnd: node.scrollLeft >= max - 1,
     };
+    // If the focused arrow button is about to disable, hand focus to the
+    // scroller itself before React disables it so keyboard focus is not lost.
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    if (
+      (next.atStart && active === prevRef.current) ||
+      (next.atEnd && active === nextRef.current)
+    ) {
+      node.focus({ preventScroll: true });
+    }
     // Scroll fires continuously; only re-render when an observable state moves.
     setState((previous) =>
       previous.scrollable === next.scrollable &&
@@ -103,11 +114,11 @@ export function ScrollRail({
         id={scrollerId}
         role="region"
         aria-labelledby={labelledBy}
-        tabIndex={0}
+        tabIndex={state.scrollable ? 0 : undefined}
         data-rail={railId}
         onScroll={sync}
         className={cn(
-          "snap-x snap-mandatory overflow-x-auto [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]",
+          "-mx-1 snap-x snap-mandatory overflow-x-auto px-1 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]",
           className,
         )}
       >
@@ -136,6 +147,7 @@ export function ScrollRail({
           />
 
           <button
+            ref={prevRef}
             type="button"
             data-rail-prev={railId}
             aria-controls={scrollerId}
@@ -147,6 +159,7 @@ export function ScrollRail({
             <Chevron direction="left" />
           </button>
           <button
+            ref={nextRef}
             type="button"
             data-rail-next={railId}
             aria-controls={scrollerId}

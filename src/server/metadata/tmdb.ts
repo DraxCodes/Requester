@@ -36,11 +36,13 @@ import type {
  * The origin every read uses. Fixed, with exactly one exception:
  *
  * `TMDB_API_ROOT` exists so `npm run capture` can point the app at a local stub
- * and photograph search and detail without a real key. It is operator
- * configuration read once at import, not request data, so no user can steer it —
- * the SSRF model is unchanged, and production never sets it.
+ * and photograph search and detail without a real key. Read lazily from operator
+ * configuration (never request data), so tests can override it without reloading
+ * the module and production never sets it.
  */
-const API_ROOT = (process.env.TMDB_API_ROOT ?? "https://api.themoviedb.org/3").replace(/\/+$/, "");
+function tmdbRoot(): string {
+  return (process.env.TMDB_API_ROOT ?? "https://api.themoviedb.org/3").replace(/\/+$/, "");
+}
 const TRENDING_PATH = "/trending/all/week";
 const LANGUAGE = "en-GB";
 const TIMEOUT_MS = 8000;
@@ -199,7 +201,7 @@ function buildUrl(
   params: Record<string, string | number>,
   credential: TmdbCredential,
 ): URL {
-  const url = new URL(`${API_ROOT}${path}`);
+  const url = new URL(`${tmdbRoot()}${path}`);
   url.searchParams.set("language", LANGUAGE);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
   if (credential.kind === "key") url.searchParams.set("api_key", credential.value);
@@ -565,10 +567,18 @@ export async function fetchSearch(
   );
 
   const results = Array.isArray(body.results) ? body.results : [];
-  const titles = results
-    .map((item) => toTitle(item))
-    .filter((title): title is ShelfTitle => title !== null)
-    .slice(0, SEARCH_PAGE_SIZE);
+  const fallbackType: MediaType | null = kind === "multi" ? null : kind;
+  const seen = new Set<string>();
+  const titles: ShelfTitle[] = [];
+  for (const item of results) {
+    const title = toTitle(item, fallbackType);
+    if (!title) continue;
+    const key = `${title.mediaType}:${title.tmdbId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    titles.push(title);
+    if (titles.length === SEARCH_PAGE_SIZE) break;
+  }
 
   const reportedTotal = asNumber(body.total_pages) ?? safePage;
   return {
@@ -646,7 +656,15 @@ function toTrailers(raw: unknown): Trailer[] | undefined {
       b.size - a.size,
   );
 
-  return ranked.slice(0, 3).map(({ key, name, type }) => ({ key, name, type }));
+  const seenKeys = new Set<string>();
+  const unique: Trailer[] = [];
+  for (const { key, name, type } of ranked) {
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    unique.push({ key, name, type });
+    if (unique.length === 3) break;
+  }
+  return unique;
 }
 
 /**
@@ -662,6 +680,7 @@ function toTrailers(raw: unknown): Trailer[] | undefined {
 function toSeasons(raw: unknown): Season[] | undefined {
   if (!Array.isArray(raw)) return undefined;
 
+  const seen = new Set<number>();
   const seasons: Season[] = [];
   for (const entry of raw) {
     if (!entry || typeof entry !== "object") continue;
@@ -670,6 +689,8 @@ function toSeasons(raw: unknown): Season[] | undefined {
     // cannot key a route or a cache row on, so it is dropped rather than fixed.
     const number = asNumber(season.season_number);
     if (number === null || !Number.isInteger(number) || number < 0) continue;
+    if (seen.has(number)) continue;
+    seen.add(number);
 
     const airDate = asString(season.air_date);
     seasons.push({
@@ -704,11 +725,14 @@ export function parseSeasonDetail(raw: unknown, seasonNumber: number): SeasonDet
   const item = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const rawEpisodes = Array.isArray(item.episodes) ? item.episodes : [];
 
+  const seen = new Set<number>();
   const episodes: Episode[] = [];
   for (const entry of rawEpisodes) {
     if (!isEpisode(entry)) continue;
     const number = asNumber(entry.episode_number);
-    if (number === null || !Number.isInteger(number) || number < 0) continue;
+    if (number === null || !Number.isInteger(number) || number < 1) continue;
+    if (seen.has(number)) continue;
+    seen.add(number);
 
     const airDate = asString(entry.air_date);
     episodes.push({

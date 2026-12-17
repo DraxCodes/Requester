@@ -28,10 +28,12 @@ export function SeasonList({
   tmdbId,
   seasons,
   ownership,
+  sourceLabel = "Plex",
 }: {
   tmdbId: number;
   seasons: Season[];
   ownership: Map<number, number> | null;
+  sourceLabel?: string;
 }) {
   if (seasons.length === 0) return null;
 
@@ -63,7 +65,8 @@ export function SeasonList({
             tmdbId={tmdbId}
             season={season}
             single={single}
-            owned={ownership?.get(season.number) ?? null}
+            owned={ownership ? (ownership.get(season.number) ?? 0) : null}
+            sourceLabel={sourceLabel}
           />
         ))}
       </ul>
@@ -83,24 +86,36 @@ function SeasonCard({
   season,
   single,
   owned,
+  sourceLabel,
 }: {
   tmdbId: number;
   season: Season;
   single: boolean;
   /** Owned episode numbers for this season, or null when the show is unindexed. */
   owned: number | null;
+  sourceLabel: string;
 }) {
   const full = posterUrl(season.posterPath, "w185");
   const retina = posterUrl(season.posterPath, "w342");
   const label = single ? "Episodes" : season.name;
-  const availability = owned === null ? null : seasonCardLine(owned, season.episodeCount);
+  const availability =
+    owned === null ? null : seasonCardLine(owned, season.episodeCount, sourceLabel);
+  const episodeLabel = `${season.episodeCount} ${season.episodeCount === 1 ? "episode" : "episodes"}`;
+  const accessibleName = [
+    label,
+    episodeLabel,
+    season.airYear ? String(season.airYear) : null,
+    availability,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <li className="flex min-w-0 flex-col">
       <Link
         href={`/browse/tv/${tmdbId}/season/${season.number}`}
         data-season-row={season.number}
-        aria-label={`${label}${season.airYear ? `, ${season.airYear}` : ""}${availability ? `, ${availability}` : ""}`}
+        aria-label={accessibleName}
         className="group flex min-w-0 flex-1 flex-col rounded-[var(--radius)]"
       >
         <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[var(--radius)] border border-border bg-elevated transition-colors group-hover:border-muted">
