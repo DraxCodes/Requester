@@ -118,7 +118,7 @@ export function ScrollRail({
         data-rail={railId}
         onScroll={sync}
         className={cn(
-          "-mx-1 snap-x snap-mandatory scroll-px-1 overflow-x-auto px-1 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]",
+          "-mx-1 snap-x snap-mandatory scroll-px-1 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           className,
         )}
       >
@@ -134,14 +134,14 @@ export function ScrollRail({
               // the edge, not to wash out a requestable title's name and meta.
               // `4.5rem` is the caption block at the `sm` card sizes (name up to
               // two lines, then one meta line, plus the list's vertical padding).
-              "pointer-events-none absolute bottom-[4.5rem] left-0 top-0 z-0 hidden w-14 bg-gradient-to-r from-background via-background/70 to-transparent transition-opacity sm:block",
+              "pointer-events-none absolute -left-1 bottom-[4.5rem] top-0 z-0 hidden w-16 bg-gradient-to-r from-background via-background/80 to-transparent transition-opacity sm:block",
               state.atStart && "opacity-0",
             )}
           />
           <div
             aria-hidden="true"
             className={cn(
-              "pointer-events-none absolute bottom-[4.5rem] right-0 top-0 z-0 hidden w-14 bg-gradient-to-l from-background via-background/70 to-transparent transition-opacity sm:block",
+              "pointer-events-none absolute -right-1 bottom-[4.5rem] top-0 z-0 hidden w-16 bg-gradient-to-l from-background via-background/80 to-transparent transition-opacity sm:block",
               state.atEnd && "opacity-0",
             )}
           />

@@ -114,7 +114,7 @@ export default async function ShelfPage({
 
   return (
     <main
-      className={`mx-auto w-full max-w-5xl px-4 pb-24 sm:px-6 ${hasRails ? "pt-12 sm:pt-16" : "pt-20 sm:pt-32"}`}
+      className={`mx-auto w-full max-w-7xl px-4 pb-24 sm:px-6 ${hasRails ? "pt-12 sm:pt-16" : "pt-20 sm:pt-32"}`}
     >
       <div className={hasRails ? "max-w-2xl" : "max-w-xl"}>
         <h1 className="text-balance text-[1.875rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.5rem] sm:leading-[1.1]">

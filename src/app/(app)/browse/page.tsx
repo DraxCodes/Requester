@@ -145,10 +145,6 @@ export default async function BrowsePage({
           ? genreSubtitle(definition, filter, sort)
           : subtitleFor(filter);
 
-  // A genre or seasonal page draws more than one rail; the paired desktop
-  // layout puts the lead full width and the siblings in two columns. A two-rail
-  // deep link (?sort=upcoming) keeps the simpler single column.
-  const paired = !search && (definition !== null || seasonDef !== null) && sections.length >= 3;
   const refreshHref = withRefresh(
     filterHref({ path: "/browse", filter, genre, sort, season }),
   );
@@ -163,7 +159,7 @@ export default async function BrowsePage({
       : null;
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-12 sm:px-6 sm:pt-16">
+    <main className="mx-auto w-full max-w-7xl px-4 pb-24 pt-12 sm:px-6 sm:pt-16">
       <div className="max-w-2xl">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h1
@@ -347,7 +343,6 @@ export default async function BrowsePage({
           sections={sections}
           availability={availability}
           arrPresence={arrPresence}
-          paired={paired}
         />
       ) : null}
 

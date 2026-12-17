@@ -148,7 +148,7 @@ export default async function TitlePage({
   after(() => ensureArrPresenceFresh());
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
+    <main className="mx-auto w-full max-w-7xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
       <Link
         href="/browse"
         className="inline-flex items-center gap-1.5 rounded text-sm text-muted hover:text-foreground"
