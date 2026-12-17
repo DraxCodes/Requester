@@ -1,10 +1,12 @@
-import { Fragment, cache } from "react";
+import { Fragment, Suspense, cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { posterUrl } from "@/lib/poster";
 import { formatRuntime } from "@/lib/format";
 import { genreHref } from "@/lib/browse-filter";
 import { titleGenres } from "@/lib/genres";
+import { librarySourceLabel } from "@/lib/library";
 import { toMediaType, toTmdbId } from "@/lib/media-route";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { RequestControl } from "@/components/request/request-control";
@@ -13,7 +15,8 @@ import { CastRail } from "@/components/title/cast-rail";
 import { SeasonList } from "@/components/title/season-list";
 import { TitleRails } from "@/components/title/title-rails";
 import { TrailerSection } from "@/components/title/trailer-section";
-import { arrPresenceForTitles } from "@/server/arr";
+import { RetryButton } from "@/components/ui/retry-button";
+import { arrPresenceForTitles, ensureArrPresenceFresh } from "@/server/arr";
 import { getSessionUser } from "@/server/auth/session";
 import { getTitleDetail, getTitleRails, type MediaType, type ShelfTitle } from "@/server/metadata";
 import { availabilityForTitles, seasonOwnership } from "@/server/library";
@@ -112,14 +115,7 @@ export default async function TitlePage({
               : "TMDB didn’t answer. Try again in a moment."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            {unconfigured ? null : (
-              <Link
-                href={`/browse/${mediaType}/${tmdbId}`}
-                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-              >
-                Try again
-              </Link>
-            )}
+            {unconfigured ? null : <RetryButton />}
             {unconfigured && isAdmin ? (
               <Link
                 href="/settings/integrations"
@@ -147,13 +143,9 @@ export default async function TitlePage({
   // One read for the whole season grid, and only when there is a grid to draw.
   // Null means the show has no episode index, so a card claims nothing.
   const seasonCounts = mediaType === "tv" && seasons.length > 0 ? seasonOwnership(tmdbId) : null;
-  // Discovery comes after the page's own facts, seasons and trailer: what the
-  // title is first, what to watch next second. The rails resolve from their own
-  // cached rows, and the two tags are one SQLite read each over the drawn cards.
-  const rails = await getTitleRails(title);
-  const drawn = rails.flatMap((rail) => rail.titles);
-  const availability = availabilityForTitles(drawn);
-  const arrPresence = arrPresenceForTitles(drawn);
+  const sourceLabel =
+    requestState.sources.length === 1 ? librarySourceLabel(requestState.sources[0]!) : "Plex";
+  after(() => ensureArrPresenceFresh());
 
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
@@ -261,15 +253,37 @@ export default async function TitlePage({
           answered what this title is. Each block is absent when the payload has
           nothing to show. */}
       <CastRail cast={cast} />
-      <SeasonList tmdbId={tmdbId} seasons={seasons} ownership={seasonCounts} />
+      <SeasonList
+        tmdbId={tmdbId}
+        seasons={seasons}
+        ownership={seasonCounts}
+        sourceLabel={sourceLabel}
+      />
       <TrailerSection trailers={trailers} />
-      <TitleRails rails={rails} availability={availability} arrPresence={arrPresence} />
+      <Suspense fallback={null}>
+        <DeferredTitleRails title={title} />
+      </Suspense>
 
       {state === "stale" ? (
         <p className="mt-10 text-sm text-muted">
-          Showing what we saved earlier — TMDB didn’t answer just now.
+          Showing what we saved earlier — TMDB didn’t answer just now.{" "}
+          <RetryButton variant="inline" />
         </p>
       ) : null}
     </main>
   );
+}
+
+/**
+ * Discovery rails streamed behind `<Suspense>` so cold title pages paint the
+ * hero, cast, seasons and trailer immediately without waiting on similar/credit
+ * TMDB calls.
+ */
+async function DeferredTitleRails({ title }: { title: ShelfTitle }) {
+  const rails = await getTitleRails(title);
+  if (rails.length === 0) return null;
+  const drawn = rails.flatMap((rail) => rail.titles);
+  const availability = availabilityForTitles(drawn);
+  const arrPresence = arrPresenceForTitles(drawn);
+  return <TitleRails rails={rails} availability={availability} arrPresence={arrPresence} />;
 }

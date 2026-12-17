@@ -55,12 +55,55 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
 
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("image/")) {
+    await response.body?.cancel().catch(() => {});
     return reject(502, "The image source did not return an image.");
   }
 
-  const body = await response.arrayBuffer();
-  if (body.byteLength === 0 || body.byteLength > MAX_BYTES) {
+  const declaredLength = response.headers.get("content-length");
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_BYTES) {
+      await response.body?.cancel().catch(() => {});
+      return reject(502, "The image is not available.");
+    }
+  }
+
+  if (!response.body) {
     return reject(502, "The image is not available.");
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_BYTES) {
+        await reader.cancel().catch(() => {});
+        return reject(502, "The image is not available.");
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => {});
+    return reject(502, "The image source did not answer.");
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (totalBytes === 0) {
+    return reject(502, "The image is not available.");
+  }
+
+  const body = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
   }
 
   return new Response(body, {
@@ -71,7 +114,7 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
       // first-visit cost rather than a per-render one. `private`, because the
       // route is session-gated: a shared cache serving it would undo that.
       "cache-control": "private, max-age=31536000, immutable",
-      "content-length": String(body.byteLength),
+      "content-length": String(totalBytes),
       "x-content-type-options": "nosniff",
     },
   });

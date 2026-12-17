@@ -88,10 +88,11 @@ export function episodeAvailability(
 export function episodeAvailabilityLabel(
   status: EpisodeAvailability,
   airDate: string | null,
+  sourceLabel = "Plex",
 ): string {
   switch (status) {
     case "on-plex":
-      return "On Plex";
+      return `On ${sourceLabel}`;
     case "missing":
       return "Missing";
     case "upcoming":
@@ -109,15 +110,16 @@ export function episodeAvailabilityLabel(
 export function seasonSummaryLine(
   counts: { owned: number; missing: number; upcoming: number },
   total: number,
+  sourceLabel = "Plex",
 ): string | null {
   if (total <= 0) return null;
 
   const head =
     counts.owned >= total
-      ? `All ${total} on Plex`
+      ? `All ${total} on ${sourceLabel}`
       : counts.owned === 0
-        ? "None on Plex"
-        : `${counts.owned} of ${total} on Plex`;
+        ? `None on ${sourceLabel}`
+        : `${counts.owned} of ${total} on ${sourceLabel}`;
 
   const rest = [
     counts.missing > 0 ? `${counts.missing} missing` : null,
@@ -135,9 +137,13 @@ export function seasonSummaryLine(
  * listed. Null means there is no episode index for the show, so the card says
  * nothing rather than claiming every episode is absent.
  */
-export function seasonCardLine(owned: number, total: number): string | null {
+export function seasonCardLine(
+  owned: number,
+  total: number,
+  sourceLabel = "Plex",
+): string | null {
   if (total <= 0) return null;
-  if (owned <= 0) return "None on Plex";
-  if (owned >= total) return "On Plex";
-  return `${owned} of ${total} on Plex`;
+  if (owned <= 0) return `None on ${sourceLabel}`;
+  if (owned >= total) return `On ${sourceLabel}`;
+  return `${owned} of ${total} on ${sourceLabel}`;
 }

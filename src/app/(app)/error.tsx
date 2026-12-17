@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -17,6 +19,9 @@ export default function AppError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -31,10 +36,27 @@ export default function AppError({
           Something went wrong on this screen. Try again — if it keeps happening, the
           container log will say why.
         </p>
-        <div className="mt-7 sm:mt-8">
-          <Button type="button" size="lg" className="h-11 w-full sm:w-auto" onClick={() => reset()}>
-            Try again
+        <div className="mt-7 flex flex-wrap items-center gap-3 sm:mt-8">
+          <Button
+            type="button"
+            size="lg"
+            disabled={pending}
+            className="h-11 w-full sm:w-auto"
+            onClick={() => {
+              startTransition(() => {
+                router.refresh();
+                reset();
+              });
+            }}
+          >
+            {pending ? "Trying again…" : "Try again"}
           </Button>
+          <Link
+            href="/"
+            className="inline-flex h-11 w-full items-center justify-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-5 text-base font-medium text-foreground hover:bg-elevated sm:w-auto"
+          >
+            Back to the shelf
+          </Link>
         </div>
       </div>
     </main>

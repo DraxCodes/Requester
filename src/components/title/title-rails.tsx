@@ -20,11 +20,25 @@ export function TitleRails({
   availability?: AvailabilityMap;
   arrPresence?: ArrPresenceMap;
 }) {
-  if (rails.length === 0) return null;
+  // Deduplicate across sibling rails in draw order so the same poster never
+  // repeats if a caller passes raw rails directly.
+  const seen = new Set<string>();
+  const deduped: TitleRail[] = [];
+  for (const rail of rails) {
+    const titles = rail.titles.filter((candidate) => {
+      const key = `${candidate.mediaType}:${candidate.tmdbId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (titles.length > 0) deduped.push({ ...rail, titles });
+  }
+
+  if (deduped.length === 0) return null;
 
   return (
     <div data-title-rails="" className="mt-12 sm:mt-14">
-      {rails.map((rail) => (
+      {deduped.map((rail) => (
         <PosterRail
           key={rail.id}
           section={rail}

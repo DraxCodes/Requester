@@ -103,20 +103,37 @@ describe("searchTitles", () => {
     saveTmdbCredential(V3_KEY);
     const fetchMock = vi.fn(async (input: URL) => {
       const path = input.toString();
-      if (path.includes("/search/movie")) return jsonResponse({ results: [movie(3, "Dune")], total_pages: 1 });
-      if (path.includes("/search/tv")) return jsonResponse({ results: [{ ...movie(4, "Dune: Prophecy"), media_type: "tv" }], total_pages: 1 });
+      // Real `/search/movie` and `/search/tv` responses omit `media_type`.
+      if (path.includes("/search/movie")) {
+        return jsonResponse({
+          results: [
+            { id: 3, title: "Dune", release_date: "2021-09-15", poster_path: "/p.jpg" },
+            { id: 3, title: "Dune", release_date: "2021-09-15", poster_path: "/p.jpg" },
+          ],
+          total_pages: 1,
+        });
+      }
+      if (path.includes("/search/tv")) {
+        return jsonResponse({
+          results: [{ id: 4, name: "Dune: Prophecy", first_air_date: "2024-11-17", poster_path: "/p.jpg" }],
+          total_pages: 1,
+        });
+      }
       return jsonResponse({ results: [], total_pages: 0 });
     });
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await searchTitles({ query: "Dune" });
 
-    expect(result.titles.map((title) => title.title)).toEqual(["Dune", "Dune: Prophecy"]);
+    expect(result.titles.map((title) => `${title.mediaType}:${title.tmdbId}:${title.title}`)).toEqual([
+      "movie:3:Dune",
+      "tv:4:Dune: Prophecy",
+    ]);
     // The multi call, then the two catalogues — never more.
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it("does not re-ask while somebody is paging", async () => {
+  it("does not re-ask while somebody is paging a multi-page query", async () => {
     saveTmdbCredential(V3_KEY);
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ results: [], total_pages: 3 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -124,5 +141,31 @@ describe("searchTitles", () => {
     await searchTitles({ query: "The Batman", page: 2 });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the relaxed query on page 2+ when the original query had no results", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ results: [], total_pages: 0 }))
+      .mockResolvedValueOnce(jsonResponse({ results: [movie(2, "Batman Returns")], total_pages: 4 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await searchTitles({ query: "The Batman", page: 2 });
+
+    expect(result.page).toBe(2);
+    expect(result.totalPages).toBe(4);
+    expect(result.titles.map((title) => title.title)).toEqual(["Batman Returns"]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserves the requested page number when search fails", async () => {
+    saveTmdbCredential(V3_KEY);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+
+    const result = await searchTitles({ query: "Dune", page: 3 });
+
+    expect(result.state).toBe("error");
+    expect(result.page).toBe(3);
   });
 });

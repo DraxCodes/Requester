@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { filterHref, type BrowseFilter } from "@/lib/browse-filter";
@@ -10,8 +10,8 @@ import { filterHref, type BrowseFilter } from "@/lib/browse-filter";
  * The shelf's search control.
  *
  * Still a real GET form (`action` and `method` are set), so it works with
- * JavaScript unavailable; the client adds the pending state and swallows a
- * second submit while one navigation is in flight.
+ * JavaScript unavailable; the client adds a transition pending state and
+ * swallows a second submit while one navigation is in flight.
  *
  * The pending label keeps the accent background at full opacity on purpose: a
  * half-faded primary action reads as broken rather than busy at 375.
@@ -19,7 +19,7 @@ import { filterHref, type BrowseFilter } from "@/lib/browse-filter";
 export function ShelfSearch({ initialQuery, filter }: { initialQuery: string; filter: BrowseFilter }) {
   const router = useRouter();
   const [value, setValue] = useState(initialQuery);
-  const [pending, setPending] = useState(false);
+  const [pending, startTransition] = useTransition();
 
   // The filter is part of the page, so a search keeps it: "series, no search"
   // and "series, searching dune" are both pages, and typing in the field must
@@ -35,8 +35,9 @@ export function ShelfSearch({ initialQuery, filter }: { initialQuery: string; fi
     // pretend there is one.
     if (hrefFor(next) === hrefFor(initialQuery)) return;
 
-    setPending(true);
-    router.replace(hrefFor(next));
+    startTransition(() => {
+      router.push(hrefFor(next));
+    });
   }
 
   return (
@@ -48,7 +49,7 @@ export function ShelfSearch({ initialQuery, filter }: { initialQuery: string; fi
       className="flex flex-col gap-2 sm:flex-row"
     >
       <label htmlFor="q" className="sr-only">
-        Search films and shows
+        Filter these lists
       </label>
       {/* A GET form replaces its action's query string with the fields it
           submits, so the filter travels as a field rather than in the action:
@@ -61,7 +62,7 @@ export function ShelfSearch({ initialQuery, filter }: { initialQuery: string; fi
         type="search"
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        placeholder="Search films and shows"
+        placeholder="Filter these lists"
         autoComplete="off"
         aria-busy={pending || undefined}
         className="h-11 sm:flex-1"

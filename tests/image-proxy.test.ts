@@ -31,13 +31,17 @@ describe("the TMDB image allowlist", () => {
     expect(tmdbImageUrl(["t", "p", "w500", "abc123.jpg"])).toBe(
       "https://image.tmdb.org/t/p/w500/abc123.jpg",
     );
-    expect(tmdbImageUrl(["t", "p", "original", "abc_123-4.webp"])).toBe(
-      "https://image.tmdb.org/t/p/original/abc_123-4.webp",
+    expect(tmdbImageUrl(["t", "p", "w780", "abc_123-4.webp"])).toBe(
+      "https://image.tmdb.org/t/p/w780/abc_123-4.webp",
     );
     // Profile photos use TMDB's height-based 2x size.
     expect(tmdbImageUrl(["t", "p", "h632", "abc123.jpg"])).toBe(
       "https://image.tmdb.org/t/p/h632/abc123.jpg",
     );
+  });
+
+  it("rejects the unbounded original size", () => {
+    expect(tmdbImageUrl(["t", "p", "original", "abc_123-4.webp"])).toBeNull();
   });
 
   it("rejects a URL smuggled in as a segment or as the wrong shape", () => {
@@ -141,5 +145,68 @@ describe("GET /api/img/[...path]", () => {
 
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("network down")));
     expect((await callRoute(["t", "p", "w500", "a.jpg"])).status).toBe(502);
+  });
+
+  it("rejects oversized content-length early without reading the body", async () => {
+    let pulled = false;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          pulled = true;
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "image/jpeg", "content-length": String(9_000_000) },
+        }),
+      ),
+    );
+
+    const response = await callRoute(["t", "p", "w500", "huge.jpg"]);
+    expect(response.status).toBe(502);
+    expect(pulled).toBe(false);
+    expect(cancelled).toBe(true);
+  });
+
+  it("cancels and rejects an upstream stream that exceeds the byte cap", async () => {
+    let chunksSent = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(3_000_000);
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          chunksSent += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "image/jpeg" },
+        }),
+      ),
+    );
+
+    const response = await callRoute(["t", "p", "w500", "streamed.jpg"]);
+    expect(response.status).toBe(502);
+    expect(cancelled).toBe(true);
+    // 3 chunks = 9 MB > 8 MB cap, stopped immediately without reading forever.
+    expect(chunksSent).toBe(3);
   });
 });

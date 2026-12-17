@@ -35,26 +35,23 @@ export function GenreFilter({
   genre,
   sort,
   season,
-  showMenu = true,
 }: {
   filter: BrowseFilter;
   genre: GenreDef | null;
   sort: GenreSort;
-  /** A genre chosen inside a season keeps the season on its links. */
+  /** Active season slug, when browsing a seasonal collection. */
   season?: string | null;
-  /** A seasonal or active-season preview page steps aside for the seasonal menu. */
-  showMenu?: boolean;
 }) {
   const others = GENRES.filter((candidate) => !FEATURED_GENRES.includes(candidate.slug));
-  if (!showMenu) return null;
+  const isOtherActive = genre !== null && others.some((candidate) => candidate.slug === genre.slug);
 
   return (
     <nav aria-label="Filter by genre" className="mt-3 sm:mt-4">
       <ul role="list" className="flex flex-wrap items-center gap-2">
         <li>
           <GenreChip
-            href={filterHref({ path: "/browse", filter, season })}
-            active={genre === null}
+            href={filterHref({ path: "/browse", filter })}
+            active={genre === null && !season}
             label="All genres"
           />
         </li>
@@ -64,7 +61,7 @@ export function GenreFilter({
           return (
             <li key={slug}>
               <GenreChip
-                href={filterHref({ path: "/browse", filter, genre: slug, sort, season })}
+                href={filterHref({ path: "/browse", filter, genre: slug })}
                 active={genre?.slug === slug}
                 label={definition.label}
               />
@@ -73,9 +70,21 @@ export function GenreFilter({
         })}
       </ul>
 
-      <details className="mt-3 text-sm">
+      {genre && sort === "upcoming" ? (
+        <p className="mt-2.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+          <span>Showing coming soon only.</span>
+          <Link
+            href={filterHref({ path: "/browse", filter, genre: genre.slug })}
+            className="rounded font-medium text-foreground underline underline-offset-4 hover:text-accent"
+          >
+            All cuts
+          </Link>
+        </p>
+      ) : null}
+
+      <details open={isOtherActive} className="mt-3 text-sm">
         <summary className="cursor-pointer rounded text-muted hover:text-foreground">
-          More genres
+          {isOtherActive && genre ? `More genres · ${genre.label}` : "More genres"}
         </summary>
         <ul role="list" className="mt-2 flex flex-wrap gap-x-3 gap-y-2">
           {others.map((definition) => (
@@ -85,8 +94,6 @@ export function GenreFilter({
                   path: "/browse",
                   filter,
                   genre: definition.slug,
-                  sort,
-                  season,
                 })}
                 aria-current={genre?.slug === definition.slug ? "true" : undefined}
                 className={cn(

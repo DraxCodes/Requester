@@ -19,7 +19,7 @@ export default function TitleNotFound() {
       </p>
       <Link
         href="/browse"
-        className="mt-6 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground"
+        className="mt-6 inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
       >
         Back to browse
       </Link>

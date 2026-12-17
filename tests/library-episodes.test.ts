@@ -145,4 +145,17 @@ describe("the season card line", () => {
   it("says nothing when there is no count to compare", () => {
     expect(seasonCardLine(0, 0)).toBeNull();
   });
+
+  it("supports an explicit server label such as Jellyfin", () => {
+    expect(episodeAvailabilityLabel("on-plex", "2020-01-01", "Jellyfin")).toBe("On Jellyfin");
+    expect(seasonSummaryLine({ owned: 6, missing: 0, upcoming: 0 }, 6, "Jellyfin")).toBe(
+      "All 6 on Jellyfin",
+    );
+    expect(seasonSummaryLine({ owned: 0, missing: 2, upcoming: 0 }, 2, "Jellyfin")).toBe(
+      "None on Jellyfin · 2 missing",
+    );
+    expect(seasonCardLine(0, 6, "Jellyfin")).toBe("None on Jellyfin");
+    expect(seasonCardLine(3, 6, "Jellyfin")).toBe("3 of 6 on Jellyfin");
+    expect(seasonCardLine(6, 6, "Jellyfin")).toBe("On Jellyfin");
+  });
 });

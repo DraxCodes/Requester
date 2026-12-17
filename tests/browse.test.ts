@@ -1832,6 +1832,15 @@ describe("the row synopsis excerpt", () => {
   it("still truncates a single unbroken word rather than overflowing", () => {
     expect(synopsisExcerpt("abcdefghijklmnop", 5)).toBe("abcde…");
   });
+
+  it("strips trailing punctuation before appending the ellipsis", () => {
+    expect(synopsisExcerpt("alpha beta gamma delta, epsilon zeta eta theta", 25)).toBe(
+      "alpha beta gamma delta…",
+    );
+    expect(synopsisExcerpt("alpha beta gamma delta — epsilon zeta eta theta", 25)).toBe(
+      "alpha beta gamma delta…",
+    );
+  });
 });
 
 /**
@@ -1840,14 +1849,16 @@ describe("the row synopsis excerpt", () => {
  * own list - is the page's, and the capture drives it end to end.
  */
 describe("the season route guard", () => {
-  it("accepts only a small non-negative integer", () => {
+  it("accepts only a non-negative integer up to four digits", () => {
     expect(toSeasonNumber("0")).toBe(0);
     expect(toSeasonNumber("1")).toBe(1);
     expect(toSeasonNumber("999")).toBe(999);
+    expect(toSeasonNumber("1000")).toBe(1000);
+    expect(toSeasonNumber("2024")).toBe(2024);
     expect(toSeasonNumber("abc")).toBeNull();
     expect(toSeasonNumber("-1")).toBeNull();
     expect(toSeasonNumber("1e3")).toBeNull();
-    expect(toSeasonNumber("1000")).toBeNull();
+    expect(toSeasonNumber("10000")).toBeNull();
     expect(toSeasonNumber("")).toBeNull();
   });
 });
@@ -1886,5 +1897,174 @@ describe("the new log lines", () => {
     expect(log).toContain("TMDB title fetch failed");
     expect(log).not.toContain("dune");
     expect(log).not.toContain(V3_KEY);
+  });
+});
+
+describe("cache, dedupe and transport hardening", () => {
+  it("preserves cached detail fields when writeRowSnapshot writes a list-only payload", async () => {
+    const detailFetchedAt = new Date(Date.now() - 60_000);
+    writeTitle(
+      {
+        ...cardPayload,
+        tagline: "Beyond fear, destiny awaits.",
+        runtimeMinutes: 155,
+        status: "Released",
+        genres: ["Science Fiction"],
+        genreIds: [878],
+        cast: [{ id: 1190668, name: "Timothée Chalamet", character: "Paul" }],
+        director: { id: 137427, name: "Denis Villeneuve" },
+        trailers: [{ key: "JfVOs4VSpmA", name: "Official Trailer", type: "Trailer" }],
+        externalIds: { tvdbId: 4242 },
+      },
+      detailFetchedAt,
+    );
+
+    // List refresh writes a card-only payload for the same title.
+    writeRowSnapshot("trending-week", [{ ...cardPayload, voteAverage: 8.5, genreIds: [12, 878] }], new Date());
+
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const detail = await getTitleDetail({ mediaType: "movie", tmdbId: 438631 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(detail.state).toBe("fresh");
+    expect(detail.title).toMatchObject({
+      voteAverage: 8.5,
+      tagline: "Beyond fear, destiny awaits.",
+      runtimeMinutes: 155,
+      genres: ["Science Fiction"],
+      genreIds: [878],
+      director: { id: 137427, name: "Denis Villeneuve" },
+      externalIds: { tvdbId: 4242 },
+    });
+    expect(detail.title?.trailers).toHaveLength(1);
+  });
+
+  it("deduplicates trailers by key, episodes by number, and drops episode 0", () => {
+    const detail = parseTitleDetail(
+      {
+        videos: {
+          results: [
+            { key: "trailer1080", name: "Dup Unofficial", site: "YouTube", type: "Trailer", official: false, size: 720 },
+            { key: "trailer1080", name: "Official Trailer", site: "YouTube", type: "Trailer", official: true, size: 1080 },
+            { key: "teaser1080a", name: "Official Teaser", site: "YouTube", type: "Teaser", official: true, size: 1080 },
+          ],
+        },
+        seasons: [
+          { season_number: 1, name: "Season 1", episode_count: 8 },
+          { season_number: 1, name: "Duplicate Season 1", episode_count: 8 },
+        ],
+      },
+      "tv",
+      10,
+    );
+
+    expect(detail.trailers).toEqual([
+      { key: "trailer1080", name: "Official Trailer", type: "Trailer" },
+      { key: "teaser1080a", name: "Official Teaser", type: "Teaser" },
+    ]);
+    expect(detail.seasons).toHaveLength(1);
+
+    const season = parseSeasonDetail(
+      {
+        name: "Season 1",
+        episodes: [
+          { episode_number: 0, name: "Zero Special" },
+          { episode_number: 1, name: "Pilot" },
+          { episode_number: 1, name: "Pilot Duplicate" },
+          { episode_number: 2, name: "Second" },
+        ],
+      },
+      1,
+    );
+    expect(season.episodes.map((ep) => ep.number)).toEqual([1, 2]);
+  });
+
+  it("caches confirmed empty rows when allowEmpty is true and deduplicates concurrent cold fetches", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn(async () => jsonResponse({ results: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const [a, b] = await Promise.all([
+      getBrowseSections({ genre: "western", sort: "upcoming" }),
+      getBrowseSections({ genre: "western", sort: "upcoming" }),
+    ]);
+
+    expect(a.every((s) => s.state === "fresh" && s.titles.length === 0)).toBe(true);
+    expect(b.every((s) => s.state === "fresh" && s.titles.length === 0)).toBe(true);
+    // Two rails (movie + tv upcoming), deduplicated across the two concurrent calls.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Subsequent call is served from the cached empty snapshot with zero fetches.
+    await getBrowseSections({ genre: "western", sort: "upcoming" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("deduplicates title rails across sibling rails in draw order", async () => {
+    saveTmdbCredential(V3_KEY);
+    const self: ShelfTitle = { ...cardPayload, tmdbId: 634649, title: "Spider-Man" };
+    const shared: ShelfTitle = { ...cardPayload, tmdbId: 284053, title: "Thor: Ragnarok" };
+    const unique: ShelfTitle = { ...cardPayload, tmdbId: 580489, title: "Venom" };
+
+    writeRowSnapshot(similarRowId("movie", 634649), [shared], new Date());
+    writeRowSnapshot(personRowId(1136406, "cast"), [shared, unique], new Date());
+    writeRowSnapshot(personRowId(1168051, "crew"), [shared], new Date());
+
+    const rails = await getTitleRails({
+      ...self,
+      cast: [{ id: 1136406, name: "Tom Holland", character: "Peter" }],
+      director: { id: 1168051, name: "Jon Watts" },
+    });
+
+    expect(rails.map((r) => r.id)).toEqual(["similar", "filmography"]);
+    expect(rails[0]?.titles.map((t) => t.title)).toEqual(["Thor: Ragnarok"]);
+    expect(rails[1]?.titles.map((t) => t.title)).toEqual(["Venom"]);
+  });
+
+  it("sets href on season-preview and deduplicates its titles against fixed rails", async () => {
+    saveTmdbCredential(V3_KEY);
+    const fetchMock = vi.fn(async (input: URL) => {
+      const url = new URL(input.toString());
+      if (url.pathname.includes("/discover/movie")) {
+        return jsonResponse({
+          results: [
+            listBody.results[0], // id 438631 — already in trending!
+            { ...listBody.results[0], id: 9001, title: "Christmas Exclusive" },
+          ],
+        });
+      }
+      if (url.pathname.includes("/trending/all/week")) return jsonResponse(listBody);
+      if (url.pathname.includes("/movie/upcoming")) return jsonResponse(listBody);
+      if (url.pathname.includes("/tv/on_the_air")) return jsonResponse(tvListBody);
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sections = await getBrowseSections({
+      withSeasonPreview: true,
+      now: new Date("2026-12-16T12:00:00Z"),
+    });
+    const preview = sections.find((s) => s.id === "season-preview");
+    expect(preview?.href).toBe("/browse?season=christmas");
+    expect(preview?.titles.map((t) => t.title)).toEqual(["Christmas Exclusive"]);
+  });
+
+  it("reads TMDB_API_ROOT lazily on each request", async () => {
+    const previous = process.env.TMDB_API_ROOT;
+    try {
+      process.env.TMDB_API_ROOT = "http://127.0.0.1:41234/stub";
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse(searchBody));
+      await fetchSearch(
+        { value: V3_KEY, kind: "key", source: "settings" },
+        { query: "dune", page: 1 },
+        fetchMock,
+      );
+      const [url] = fetchMock.mock.calls[0] as [URL];
+      expect(url.toString()).toContain("http://127.0.0.1:41234/stub/search/multi");
+    } finally {
+      if (previous === undefined) delete process.env.TMDB_API_ROOT;
+      else process.env.TMDB_API_ROOT = previous;
+    }
   });
 });

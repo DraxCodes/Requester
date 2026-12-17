@@ -1,4 +1,4 @@
-import type { BrowseFilter } from "@/lib/browse-filter";
+import { filterHref, type BrowseFilter } from "@/lib/browse-filter";
 import { todayIso } from "@/lib/format";
 import { searchVariants } from "@/lib/search";
 import {
@@ -40,6 +40,7 @@ import {
   fetchSearch,
   fetchSeason,
   fetchTitleDetail,
+  MAX_SEARCH_PAGE,
   personRowId,
   similarRowId,
   TmdbRequestError,
@@ -116,6 +117,9 @@ function describeFailure(error: unknown): string {
       : "unknown error";
 }
 
+/** Deduplicates concurrent cold fetches for the same row across parallel renders. */
+const inFlightRows = new Map<string, Promise<ShelfResult>>();
+
 /**
  * One list, from cache when it is fresh, from TMDB when it is not.
  *
@@ -129,7 +133,10 @@ export async function getRow(
 ): Promise<ShelfResult> {
   const snapshot = readRowSnapshot(rowId);
   const cached = snapshot ? readCachedTitles(snapshot.items) : [];
-  const complete = snapshot !== null && cached.length === snapshot.items.length && cached.length > 0;
+  const complete =
+    snapshot !== null &&
+    cached.length === snapshot.items.length &&
+    (allowEmpty || cached.length > 0);
   const fresh =
     snapshot !== null && complete && Date.now() - snapshot.fetchedAt.getTime() < SHELF_TTL_MS;
 
@@ -144,30 +151,45 @@ export async function getRow(
       : { titles: [], fetchedAt: snapshot?.fetchedAt ?? null, state: "unconfigured" };
   }
 
-  try {
-    const titles = await fetchRow(credential, rowId);
-    if (titles.length === 0) {
-      // A required row treats an empty answer as a failed fetch; an optional
-      // rail (top rated, hidden gems, a seasonal cut) treats it as an honest
-      // "nothing here", which the page drops rather than rendering as an error.
-      if (allowEmpty) return { titles: [], fetchedAt: new Date(), state: "fresh" };
-      throw new Error("TMDB returned no usable titles");
+  const flightKey = `${rowId}:${allowEmpty ? "1" : "0"}`;
+  const existing = inFlightRows.get(flightKey);
+  if (existing) return existing;
+
+  const pending = (async (): Promise<ShelfResult> => {
+    try {
+      const titles = await fetchRow(credential, rowId);
+      if (titles.length === 0) {
+        // A required row treats an empty answer as a failed fetch; an optional
+        // or empty-allowed rail caches the confirmed empty snapshot so it is not
+        // refetched on every render.
+        if (allowEmpty) {
+          const fetchedAt = new Date();
+          writeRowSnapshot(rowId, [], fetchedAt);
+          return { titles: [], fetchedAt, state: "fresh" };
+        }
+        throw new Error("TMDB returned no usable titles");
+      }
+
+      const fetchedAt = new Date();
+      writeRowSnapshot(rowId, titles, fetchedAt);
+      return { titles, fetchedAt, state: "fresh" };
+    } catch (error) {
+      process.stderr.write(
+        `[requester] TMDB fetch failed (${rowId}, ${describeFailure(error)}); ${
+          cached.length > 0 ? "showing the last saved list" : "the list is empty"
+        }.\n`,
+      );
+
+      return cached.length > 0
+        ? { titles: cached, fetchedAt: snapshot?.fetchedAt ?? null, state: "stale" }
+        : { titles: [], fetchedAt: snapshot?.fetchedAt ?? null, state: "error" };
     }
+  })().finally(() => {
+    if (inFlightRows.get(flightKey) === pending) inFlightRows.delete(flightKey);
+  });
 
-    const fetchedAt = new Date();
-    writeRowSnapshot(rowId, titles, fetchedAt);
-    return { titles, fetchedAt, state: "fresh" };
-  } catch (error) {
-    process.stderr.write(
-      `[requester] TMDB fetch failed (${rowId}, ${describeFailure(error)}); ${
-        cached.length > 0 ? "showing the last saved list" : "the list is empty"
-      }.\n`,
-    );
-
-    return cached.length > 0
-      ? { titles: cached, fetchedAt: snapshot?.fetchedAt ?? null, state: "stale" }
-      : { titles: [], fetchedAt: snapshot?.fetchedAt ?? null, state: "error" };
-  }
+  inFlightRows.set(flightKey, pending);
+  return pending;
 }
 
 /**
@@ -177,8 +199,17 @@ export async function getRow(
  * `optional` marks a rail whose emptiness is an answer rather than a failure:
  * the seam asks TMDB without turning an empty result into an error, and drops
  * an empty or thin rail when its neighbours have something to show.
+ * `allowEmpty` lets a row cache a confirmed empty answer without treating it as
+ * a TMDB error (e.g. `upcoming` genre rails and seasonal rails).
  */
-type SectionSpec = { id: BrowseSection["id"]; rowId: RowId; label: string; optional?: boolean };
+type SectionSpec = {
+  id: BrowseSection["id"];
+  rowId: RowId;
+  label: string;
+  optional?: boolean;
+  allowEmpty?: boolean;
+  href?: string;
+};
 
 /**
  * The rails each kind filter shows, in the order they are drawn.
@@ -252,6 +283,7 @@ export async function getBrowseSections({
       rowId: seasonRowId(seasonDef.slug, mediaType, cut),
       label: seasonRailLabel(seasonDef, mediaType, cut),
       optional: cut === "top-rated",
+      allowEmpty: true,
     }));
     return resolveSections(specs, force, { dropOptional: true });
   }
@@ -265,15 +297,13 @@ export async function getBrowseSections({
       rowId: genreRowId(mediaType, genreKindFor(definition, mediaType)!.id, cut),
       label: genreRailLabel(definition, mediaType, cut),
       optional: cut !== "popular" && cut !== "upcoming",
+      allowEmpty: cut !== "popular",
     }));
     return resolveSections(specs, force, { dropOptional: true });
   }
 
-  const fixed = await resolveSections(BROWSE_SECTIONS[filter], force);
-  if (!withSeasonPreview) return fixed;
-
-  const previewSeason = activeSeasons(now)[0];
-  if (!previewSeason) return fixed;
+  const previewSeason = withSeasonPreview ? activeSeasons(now)[0] : undefined;
+  if (!previewSeason) return resolveSections(BROWSE_SECTIONS[filter], force);
 
   const mediaType: SeasonMedia = filter === "series" ? "tv" : "movie";
   const preview: SectionSpec = {
@@ -281,9 +311,26 @@ export async function getBrowseSections({
     rowId: seasonRowId(previewSeason.slug, mediaType, "popular"),
     label: seasonPreviewLabel(previewSeason, filter),
     optional: true,
+    allowEmpty: true,
+    href: filterHref({ path: "/browse", filter, season: previewSeason.slug }),
   };
-  const resolved = await resolveSections([preview], force, { dropOptional: true });
-  return resolved[0] && resolved[0].titles.length > 0 ? [...fixed, ...resolved] : fixed;
+
+  const [fixed, resolved] = await Promise.all([
+    resolveSections(BROWSE_SECTIONS[filter], force),
+    resolveSections([preview], force, { dropOptional: true }),
+  ]);
+  const previewSection = resolved[0];
+  if (!previewSection || previewSection.titles.length === 0) return fixed;
+
+  const fixedKeys = new Set(
+    fixed.flatMap((section) => section.titles.map((title) => `${title.mediaType}:${title.tmdbId}`)),
+  );
+  const previewTitles = previewSection.titles.filter(
+    (title) => !fixedKeys.has(`${title.mediaType}:${title.tmdbId}`),
+  );
+  if (previewTitles.length === 0) return fixed;
+
+  return [...fixed, { ...previewSection, titles: previewTitles }];
 }
 
 /** A rail with fewer titles than this is "thin" and yields to fuller roommates. */
@@ -297,7 +344,10 @@ async function resolveSections(
 ): Promise<BrowseSection[]> {
   const resolved = await Promise.all(
     specs.map(async (section) => {
-      const result = await getRow(section.rowId, { force, allowEmpty: section.optional === true });
+      const result = await getRow(section.rowId, {
+        force,
+        allowEmpty: section.allowEmpty ?? section.optional === true,
+      });
       return {
         section,
         value: {
@@ -305,6 +355,7 @@ async function resolveSections(
           label: section.label,
           titles: result.titles,
           state: result.state,
+          ...(section.href ? { href: section.href } : {}),
         } satisfies BrowseSection,
       };
     }),
@@ -389,8 +440,9 @@ export async function searchTitles({
     return { query: trimmed, page: 1, totalPages: 0, titles: [], state: "unconfigured" };
   }
 
+  const safePage = Math.min(Math.max(1, Math.trunc(page)), MAX_SEARCH_PAGE);
   try {
-    const result = await searchWithFallback(credential, trimmed, page);
+    const result = await searchWithFallback(credential, trimmed, safePage);
     return {
       query: trimmed,
       page: result.page,
@@ -400,7 +452,7 @@ export async function searchTitles({
     };
   } catch (error) {
     process.stderr.write(`[requester] TMDB search failed (${describeFailure(error)}).\n`);
-    return { query: trimmed, page: 1, totalPages: 0, titles: [], state: "error" };
+    return { query: trimmed, page: safePage, totalPages: 0, titles: [], state: "error" };
   }
 }
 
@@ -408,12 +460,11 @@ export async function searchTitles({
  * A search that is allowed to be wrong about spelling, not about the film.
  *
  * One request when the words are good. When they are not, the relaxed variant
- * ("The Batman" → "Batman") gets one try, and a still-empty page 1 finally asks
- * the two typed catalogues directly, because `/search/multi` ranks people and
- * companies into the same list and can starve a real title out of the first
- * page. Paging past the first page never re-asks: the person is walking through
- * results they already have, and quietly changing the query under them is worse
- * than an empty page.
+ * ("The Batman" → "Batman") gets one try — including on page 2+ when the
+ * original query had no pages of its own — and a still-empty page 1 finally
+ * asks the two typed catalogues directly, because `/search/multi` ranks people
+ * and companies into the same list and can starve a real title out of the first
+ * page. Paging a query that already had multiple pages never switches query.
  *
  * The worst case is four requests, and only for a query that found nothing.
  */
@@ -426,12 +477,15 @@ async function searchWithFallback(
   const first = variants[0] ?? query;
 
   let result = await fetchSearch(credential, { query: first, page });
-  if (result.titles.length > 0 || page > 1) return result;
+  if (result.titles.length > 0) return result;
+  if (page > 1 && result.totalPages > 1) return result;
 
   for (const variant of variants.slice(1)) {
     result = await fetchSearch(credential, { query: variant, page });
     if (result.titles.length > 0) return result;
   }
+
+  if (page > 1) return result;
 
   const relaxed = variants[variants.length - 1] ?? first;
   const [movies, series] = await Promise.all([
@@ -567,18 +621,26 @@ export async function getTitleRails(title: ShelfTitle): Promise<TitleRail[]> {
 
   const rails = await Promise.all(
     specs.map(async (spec) => {
-      const result = await getRow(spec.rowId);
-      // The page you are on never recommends itself. The actor and director
-      // rails otherwise stay mixed-kind: "more with" and "more from" are about
-      // the person, and a lead's series is as fair a suggestion as their films.
-      const titles = result.titles.filter(
-        (candidate) => !(candidate.mediaType === title.mediaType && candidate.tmdbId === title.tmdbId),
-      );
-      return { id: spec.id, label: spec.label, titles, state: result.state } satisfies TitleRail;
+      const result = await getRow(spec.rowId, { allowEmpty: true });
+      return { id: spec.id, label: spec.label, titles: result.titles, state: result.state } satisfies TitleRail;
     }),
   );
 
-  return rails.filter((rail) => rail.titles.length > 0);
+  // The page you are on never recommends itself, and sibling rails deduplicate
+  // in draw order so the same poster never repeats across "More like this",
+  // "More with …" and "More from …".
+  const seen = new Set<string>([`${title.mediaType}:${title.tmdbId}`]);
+  const deduped: TitleRail[] = [];
+  for (const rail of rails) {
+    const titles = rail.titles.filter((candidate) => {
+      const key = `${candidate.mediaType}:${candidate.tmdbId}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (titles.length > 0) deduped.push({ ...rail, titles });
+  }
+  return deduped;
 }
 
 /**
@@ -607,8 +669,22 @@ export async function getTitleRails(title: ShelfTitle): Promise<TitleRail[]> {
  * cost one upstream call on every visit, forever.
  */
 export const SYNOPSIS_RECHECK_MS = 15 * 60 * 1000;
+const MAX_SYNOPSIS_ATTEMPTS = 500;
 
 const synopsisAttempts = new Map<string, number>();
+
+function recordSynopsisAttempt(key: string, now: number): void {
+  for (const [entryKey, timestamp] of synopsisAttempts) {
+    if (now - timestamp >= SYNOPSIS_RECHECK_MS) synopsisAttempts.delete(entryKey);
+  }
+  synopsisAttempts.delete(key);
+  while (synopsisAttempts.size >= MAX_SYNOPSIS_ATTEMPTS) {
+    const oldest = synopsisAttempts.keys().next().value;
+    if (oldest === undefined) break;
+    synopsisAttempts.delete(oldest);
+  }
+  synopsisAttempts.set(key, now);
+}
 
 export function needsSynopsisRecheck(
   season: SeasonDetail,
@@ -648,7 +724,7 @@ export async function getSeason({
     cached !== null && needsSynopsisRecheck(cached.season, cached.fetchedAt, todayIso(new Date(now)));
   const lastAttempt = synopsisAttempts.get(key) ?? 0;
   const recheck = recheckDue && now - lastAttempt >= SYNOPSIS_RECHECK_MS;
-  if (recheck) synopsisAttempts.set(key, now);
+  if (recheck) recordSynopsisAttempt(key, now);
 
   const age = cached === null ? Number.POSITIVE_INFINITY : now - cached.fetchedAt.getTime();
   const fresh = cached !== null && age < SEASON_TTL_MS && !recheck;

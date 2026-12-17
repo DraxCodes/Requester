@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { AccountMenu, AdminNavLink } from "@/components/app-nav";
+import { AccountMenu, AdminNavLink, HeaderNavLinks } from "@/components/app-nav";
 import { setupRequired } from "@/server/auth/bootstrap";
 import { devAutoLoginEnabled } from "@/server/auth/dev-login";
 import { requireUser } from "@/server/auth/session";
@@ -47,6 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Requester
           </Link>
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <HeaderNavLinks />
             {current.role === "admin" ? <AdminNavLink /> : null}
             {/* Identity, not a third control competing with Admin: one size
                 down and a weight heavier than the links beside it, and the menu

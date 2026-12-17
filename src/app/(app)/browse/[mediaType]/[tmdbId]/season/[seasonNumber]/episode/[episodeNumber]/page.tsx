@@ -2,9 +2,10 @@ import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { posterUrl } from "@/lib/poster";
-import { formatAirDate, formatRuntime } from "@/lib/format";
+import { formatAirDate, formatRuntime, formatSeasonName } from "@/lib/format";
 import { toEpisodeNumber, toMediaType, toSeasonNumber, toTmdbId } from "@/lib/media-route";
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
+import { RetryButton } from "@/components/ui/retry-button";
 import { getSessionUser } from "@/server/auth/session";
 import { getSeason, getTitleDetail } from "@/server/metadata";
 
@@ -72,9 +73,50 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
   }
 
   const { title, state: titleState } = await detailFor(mediaType, tmdbId);
-  if (!title || titleState === "notfound") notFound();
+  if (titleState === "notfound") notFound();
 
-  const listed = (title.seasons ?? []).find((season) => season.number === seasonNumber);
+  if (!title || title.seasons === undefined) {
+    const unconfigured = titleState === "unconfigured";
+    const current = await getSessionUser();
+    const isAdmin = current?.role === "admin";
+
+    return (
+      <EpisodeShell
+        tmdbId={tmdbId}
+        seasonNumber={seasonNumber}
+        seasonName={formatSeasonName(seasonNumber)}
+      >
+        <div
+          data-episode-error=""
+          className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5"
+        >
+          <p className="text-sm text-foreground">
+            {unconfigured ? "TMDB isn’t connected." : "We couldn’t load this episode."}
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {unconfigured
+              ? isAdmin
+                ? INTEGRATIONS_HINT
+                : "Ask your admin to connect TMDB in Integrations."
+              : "TMDB didn’t answer. Try again in a moment."}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {unconfigured ? null : <RetryButton />}
+            {unconfigured && isAdmin ? (
+              <Link
+                href="/settings/integrations"
+                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
+              >
+                Open integrations
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      </EpisodeShell>
+    );
+  }
+
+  const listed = title.seasons.find((season) => season.number === seasonNumber);
   if (!listed) notFound();
 
   const { season, state: seasonState } = await seasonFor(tmdbId, seasonNumber);
@@ -102,14 +144,7 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
               : "TMDB didn’t answer. Try again in a moment."}
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
-            {unconfigured ? null : (
-              <Link
-                href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${episodeNumber}`}
-                className="inline-flex h-10 items-center justify-center rounded-[calc(var(--radius)-0.25rem)] bg-accent px-4 text-sm font-medium text-accent-foreground hover:opacity-90"
-              >
-                Try again
-              </Link>
-            )}
+            {unconfigured ? null : <RetryButton />}
             {unconfigured && isAdmin ? (
               <Link
                 href="/settings/integrations"
@@ -177,34 +212,43 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
         </p>
       </article>
 
-      <nav aria-label="Episodes" className="mt-10 flex flex-wrap items-start justify-between gap-4 border-t border-border pt-5">
-        {previous ? (
-          <Link
-            href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${previous.number}`}
-            data-episode-prev=""
-            className="group max-w-[45%] rounded text-muted hover:text-foreground"
-          >
-            <span className="block text-[10px] uppercase tracking-[0.12em] text-muted">Previous</span>
-            <span className="block truncate text-sm">
-              <span aria-hidden="true">←</span> {previous.name}
-            </span>
-          </Link>
-        ) : (
-          <span />
-        )}
-        {next ? (
-          <Link
-            href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${next.number}`}
-            data-episode-next=""
-            className="group ml-auto max-w-[45%] rounded text-right text-muted hover:text-foreground"
-          >
-            <span className="block text-[10px] uppercase tracking-[0.12em] text-muted">Next</span>
-            <span className="block truncate text-sm">
-              {next.name} <span aria-hidden="true">→</span>
-            </span>
-          </Link>
-        ) : null}
-      </nav>
+      {previous || next ? (
+        <nav aria-label="Episodes" className="mt-10 flex flex-wrap items-start justify-between gap-4 border-t border-border pt-5">
+          {previous ? (
+            <Link
+              href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${previous.number}`}
+              data-episode-prev=""
+              className="group max-w-[45%] rounded text-muted hover:text-foreground"
+            >
+              <span className="block text-[10px] uppercase tracking-[0.12em] text-muted">Previous</span>
+              <span className="block truncate text-sm">
+                <span aria-hidden="true">←</span> {previous.name}
+              </span>
+            </Link>
+          ) : (
+            <span />
+          )}
+          {next ? (
+            <Link
+              href={`/browse/tv/${tmdbId}/season/${seasonNumber}/episode/${next.number}`}
+              data-episode-next=""
+              className="group ml-auto max-w-[45%] rounded text-right text-muted hover:text-foreground"
+            >
+              <span className="block text-[10px] uppercase tracking-[0.12em] text-muted">Next</span>
+              <span className="block truncate text-sm">
+                {next.name} <span aria-hidden="true">→</span>
+              </span>
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
+
+      {seasonState === "stale" ? (
+        <p className="mt-8 text-sm text-muted">
+          Showing what we saved earlier — TMDB didn’t answer just now.{" "}
+          <RetryButton variant="inline" />
+        </p>
+      ) : null}
     </EpisodeShell>
   );
 }

@@ -47,7 +47,13 @@ export function PosterRails({
     );
   }
 
-  const [lead, ...rest] = sections;
+  // Even counts (e.g. 4 or 6 paired Films/Series rails) pair directly in two
+  // columns without shifting pairs off-by-1 or stranding an orphan at the end.
+  // Odd counts lead with one full-width rail, leaving an even set below it.
+  const hasLead = sections.length % 2 === 1;
+  const lead = hasLead ? sections[0] : null;
+  const gridSections = hasLead ? sections.slice(1) : sections;
+
   return (
     <div className="mt-10 sm:mt-12">
       {lead ? (
@@ -58,16 +64,27 @@ export function PosterRails({
           arrPresence={arrPresence}
         />
       ) : null}
-      <div className="mt-10 grid grid-cols-1 gap-x-8 gap-y-10 sm:mt-12 md:grid-cols-2 md:gap-y-12">
-        {rest.map((section) => (
-          <PosterRail
-            key={section.id}
-            section={section}
-            className="mt-0"
-            availability={availability}
-            arrPresence={arrPresence}
-          />
-        ))}
+      <div
+        className={
+          lead
+            ? "mt-10 grid grid-cols-1 gap-x-8 gap-y-10 sm:mt-12 lg:grid-cols-2 lg:gap-y-12"
+            : "grid grid-cols-1 gap-x-8 gap-y-10 lg:grid-cols-2 lg:gap-y-12"
+        }
+      >
+        {gridSections.map((section, index) => {
+          const trailingOdd =
+            gridSections.length % 2 === 1 && index === gridSections.length - 1;
+          return (
+            <PosterRail
+              key={section.id}
+              section={section}
+              priority={!lead && index < 2}
+              className={trailingOdd ? "mt-0 lg:col-span-2" : "mt-0"}
+              availability={availability}
+              arrPresence={arrPresence}
+            />
+          );
+        })}
       </div>
     </div>
   );

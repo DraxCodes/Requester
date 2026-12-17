@@ -130,7 +130,8 @@ export function synopsisExcerpt(text: string | null | undefined, max = 90): stri
     words.pop();
   }
 
-  return `${words.join(" ")}…`;
+  const trimmed = words.join(" ").replace(/[\s,.;:—–-]+$/, "");
+  return `${trimmed}…`;
 }
 
 /**

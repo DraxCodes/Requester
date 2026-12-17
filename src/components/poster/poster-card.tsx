@@ -94,9 +94,9 @@ export function PosterCard({
           <AvailabilityTag sources={sources} arrType={arrType} />
         </div>
 
-        <h2 className="mt-2 line-clamp-2 min-h-[2lh] text-sm font-medium leading-snug text-foreground group-hover:underline group-hover:underline-offset-4">
+        <p className="mt-2 line-clamp-2 min-h-[2lh] text-sm font-medium leading-snug text-foreground group-hover:underline group-hover:underline-offset-4">
           {title.title}
-        </h2>
+        </p>
         <p className="mt-auto line-clamp-1 pt-0.5 text-xs text-muted">{meta}</p>
       </Link>
     </li>
