@@ -69,15 +69,25 @@ export function readNotifyTarget(): NotifyTarget | null {
 
 export function notifySummary(): { configured: boolean; masked: string; source: "settings" | "env" | null; readable: boolean } {
   const stored = readSetting(NOTIFY_WEBHOOK_KEY);
+  const storedUnreadable = stored !== null && safeDecrypt(stored) === null;
   const target = readNotifyTarget();
-  if (!target) return { configured: false, masked: "not set", source: null, readable: true };
+  if (!target) {
+    if (storedUnreadable) {
+      return {
+        configured: true,
+        masked: "unreadable — paste it again",
+        source: "settings",
+        readable: false,
+      };
+    }
+    return { configured: false, masked: "not set", source: null, readable: true };
+  }
 
-  const readable = target.source === "env" || (stored !== null && safeDecrypt(stored) !== null);
   return {
     configured: true,
-    masked: readable ? maskSecret(target.url) : "unreadable — paste it again",
+    masked: maskSecret(target.url),
     source: target.source,
-    readable,
+    readable: true,
   };
 }
 
@@ -115,6 +125,19 @@ export function readyText({ title, year, mediaType }: ReadyMessage): string {
   return `${name} is ready to watch.`;
 }
 
+/** Whether a webhook URL targets an ntfy topic endpoint rather than a JSON webhook. */
+export function isNtfyUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const ntfyHost =
+      host === "ntfy.sh" || host.endsWith(".ntfy.sh") || host === "ntfy" || host.startsWith("ntfy.");
+    return ntfyHost && parsed.pathname.length > 1;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Post one message. Never throws, never logs the URL: the caller gets an enum.
  *
@@ -126,13 +149,34 @@ export async function sendWebhook(
   body: Record<string, unknown>,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true } | { ok: false; failure: NotifyFailure }> {
+  const ntfy = isNtfyUrl(url);
+  const headers: Record<string, string> = ntfy
+    ? {
+        "content-type": "text/plain; charset=utf-8",
+        title: typeof body.title === "string" && body.title ? body.title : "Requester",
+        ...(typeof body.click === "string" && body.click ? { click: body.click } : {}),
+      }
+    : { "content-type": "application/json" };
+  const payload = ntfy
+    ? typeof body.text === "string"
+      ? body.text
+      : typeof body.message === "string"
+        ? body.message
+        : typeof body.content === "string"
+          ? body.content
+          : JSON.stringify(body)
+    : JSON.stringify(body);
+
   try {
     const response = await fetchImpl(url, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      headers,
+      body: payload,
+      redirect: "error",
+      cache: "no-store",
       signal: AbortSignal.timeout(4000),
     });
+    await response.body?.cancel().catch(() => undefined);
     return response.ok ? { ok: true } : { ok: false, failure: "refused" };
   } catch {
     return { ok: false, failure: "unreachable" };

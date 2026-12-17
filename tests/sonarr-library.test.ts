@@ -232,4 +232,36 @@ describe("the Sonarr snapshot", () => {
     expect(result.series).toHaveLength(2);
     expect(result.episodes).toHaveLength(1);
   });
+
+  it("keeps episodes airing earlier the same UTC day visible in readSonarrSnapshot", async () => {
+    configureSonarr();
+    const earlierToday = new Date(Date.UTC(2026, 10, 28, 2, 0, 0)).toISOString();
+    const { fetchImpl } = stub(SERIES, [
+      {
+        seasonNumber: 1,
+        episodeNumber: 3,
+        title: "Aired Earlier Today",
+        airDateUtc: earlierToday,
+        series: { tvdbId: 81797, tmdbId: 37854, title: "One Piece" },
+      },
+    ]);
+
+    await syncSonarrLibrary({ fetchImpl, now: () => NOW });
+    const snapshot = readSonarrSnapshot(NOW);
+    expect(snapshot.nextEpisodes).toHaveLength(1);
+    expect(snapshot.nextEpisodes[0]?.title).toBe("Aired Earlier Today");
+  });
+
+  it("rejects non-array HTTP 200 responses without wiping the Sonarr snapshot", async () => {
+    configureSonarr();
+    const good = stub(SERIES, CALENDAR);
+    await syncSonarrLibrary({ fetchImpl: good.fetchImpl, now: () => NOW });
+
+    const htmlFetch = (async () =>
+      new Response("<html>Proxy Login</html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch;
+    const result = await syncSonarrLibrary({ fetchImpl: htmlFetch, now: () => NOW + 60_000 });
+
+    expect(result).toEqual({ ok: false, failure: "rejected" });
+    expect(getDb().select().from(arrSeries).all()).toHaveLength(2);
+  });
 });

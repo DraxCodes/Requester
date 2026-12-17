@@ -1,7 +1,7 @@
 import type { MediaType, ShelfTitle } from "@/server/metadata";
 import { getTitleDetail } from "@/server/metadata";
 import { readCachedTitles, type ShelfKey } from "@/server/metadata/cache";
-import { listMediaServers, recentlyAdded } from "./store";
+import { hasMediaServer, recentlyAdded } from "./store";
 
 /**
  * The "Just added" rail, as one read.
@@ -47,7 +47,7 @@ export function recentAdditionsForShelf({
   limit?: number;
   mediaType?: MediaType;
 } = {}): RecentShelf {
-  if (listMediaServers().length === 0) {
+  if (!hasMediaServer()) {
     // No server, no rail: the shelf already carries the one "connect something"
     // panel, and a second would read as a failure where there is only a setup.
     return { configured: false, titles: [], missing: [] };
@@ -99,6 +99,8 @@ export function recentAdditionsForShelf({
  *
  * Returns how many titles the cache can now draw, for the caller's log line.
  */
+const hydratingKeys = new Set<string>();
+
 export async function hydrateRecentAdditions(
   keys: readonly ShelfKey[],
   { limit = HYDRATE_LIMIT }: { limit?: number } = {},
@@ -106,9 +108,16 @@ export async function hydrateRecentAdditions(
   let filled = 0;
 
   for (const key of keys.slice(0, limit)) {
-    const result = await getTitleDetail(key);
-    if (result.state === "unconfigured") break;
-    if (result.title) filled += 1;
+    const dedupeKey = `${key.mediaType}:${key.tmdbId}`;
+    if (hydratingKeys.has(dedupeKey)) continue;
+    hydratingKeys.add(dedupeKey);
+    try {
+      const result = await getTitleDetail(key);
+      if (result.state === "unconfigured") break;
+      if (result.title) filled += 1;
+    } finally {
+      hydratingKeys.delete(dedupeKey);
+    }
   }
 
   return filled;

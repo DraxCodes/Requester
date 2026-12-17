@@ -5,6 +5,7 @@ import {
   episodeCountsBySeason,
   episodesForSeason,
   hasEpisodeIndex,
+  hasMediaServer,
   listMediaServers,
   ownedForTitles,
   ownedTitle,
@@ -36,7 +37,7 @@ import type {
  * duplicate request is worth one sync.
  */
 
-export { listMediaServers, ownedForTitles, ownedTitle, readMediaCheck, saveMediaServer, writeMediaCheck, clearMediaCheck };
+export { hasMediaServer, listMediaServers, ownedForTitles, ownedTitle, readMediaCheck, saveMediaServer, writeMediaCheck, clearMediaCheck };
 export {
   genreCounts,
   libraryCounts,
@@ -186,6 +187,16 @@ export function plexConfigured(): boolean {
   return server !== null && server.readable;
 }
 
+const FAILED_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+let plexRefreshInFlight: Promise<void> | null = null;
+const failedSyncAt = new Map<string, number>();
+
+/** Test seam: clear in-flight Plex refresh and failure cooldown state. */
+export function resetPlexFreshState(): void {
+  plexRefreshInFlight = null;
+  failedSyncAt.clear();
+}
+
 /**
  * Refresh the index before a request decides.
  *
@@ -193,18 +204,41 @@ export function plexConfigured(): boolean {
  * Plex already has is the duplicate the lane exists to prevent. A failed sync
  * is not an error the person sees: the previous index is still the best answer
  * we have, and arr remains the fallback.
+ *
+ * Uses an in-flight singleton promise so concurrent requests share one sync,
+ * and a failure cooldown so an offline Plex server is not hammered on every tap.
  */
-export async function ensurePlexFresh(deps: LibraryDeps = {}): Promise<void> {
+export function ensurePlexFresh(deps: LibraryDeps = {}): Promise<void> {
+  if (plexRefreshInFlight) return plexRefreshInFlight;
+
   const server = readMediaServer("plex");
-  if (!server || !server.readable) return;
+  if (!server || !server.readable) return Promise.resolve();
 
   const now = deps.now?.() ?? Date.now();
   const last = server.lastSyncedAt?.getTime() ?? 0;
-  if (now - last < SYNC_TTL_MS) return;
+  if (now - last < SYNC_TTL_MS) return Promise.resolve();
+
+  const lastFailed = failedSyncAt.get(server.id);
+  if (lastFailed !== undefined && now >= lastFailed && now - lastFailed < FAILED_SYNC_COOLDOWN_MS) {
+    return Promise.resolve();
+  }
 
   // Titles only. The request path must not decide to sweep a non-admin's
   // playback history; the admin's Refresh is where that half belongs.
-  await syncPlex(deps, { withHistory: false });
+  const promise = syncPlex(deps, { withHistory: false })
+    .then((outcome) => {
+      if (outcome.ok) failedSyncAt.delete(server.id);
+      else failedSyncAt.set(server.id, deps.now?.() ?? now);
+    })
+    .catch(() => {
+      failedSyncAt.set(server.id, deps.now?.() ?? now);
+    })
+    .finally(() => {
+      if (plexRefreshInFlight === promise) plexRefreshInFlight = null;
+    });
+
+  plexRefreshInFlight = promise;
+  return promise;
 }
 
 /** `1,234 titles` — the count is an inventory, so it reads as one. */
@@ -251,7 +285,7 @@ export function mediaCheckLine(summary: MediaServerSummary | null, check: { ok: 
 
 /** A Test result, in a sentence. The token never appears. */
 export function mediaTestMessage(
-  result: ({ ok: true; sections: number } | { ok: false; failure: LibraryFailure }) & {
+  result: ({ ok: true; sections: number } | { ok: false; failure: LibraryFailure; error?: string }) & {
     attempted?: boolean;
   },
   kind: "plex" | "jellyfin" = "plex",
@@ -262,6 +296,8 @@ export function mediaTestMessage(
       ? `${name} answered. One library can be read.`
       : `${name} answered. ${result.sections} libraries can be read.`;
   }
+
+  if (result.error) return result.error;
 
   switch (result.failure) {
     case "unconfigured":

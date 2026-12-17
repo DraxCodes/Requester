@@ -358,4 +358,63 @@ describe("a series limit set apart from the film limit", () => {
     expect(state.status).toBe("requested");
     expect(writes).toHaveLength(1);
   });
+
+  it("still enforces fixed capGb even when /diskspace fails", async () => {
+    saveApprovalSettings({ capGb: 10, percentOfFree: 0, autoMovie: true, autoTv: false });
+    const base = radarr({ freeGb: 900 });
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/diskspace")) return jsonResponse({ error: "down" }, 500);
+      return base.fetchImpl(input, init);
+    }) as typeof fetch;
+
+    const state = await createRequest(ASK, null, { fetchImpl });
+    expect(state.status).toBe("pending");
+    expect(base.writes).toEqual([]);
+  });
+
+  it("refreshes immediately when approving a pending request already in Arr's library", async () => {
+    saveApprovalSettings({ capGb: 10, percentOfFree: 0, autoMovie: true, autoTv: false });
+    await createRequest(ASK, null, { fetchImpl: radarr({ freeGb: 900 }).fetchImpl });
+
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/movie?tmdbId=42")) return jsonResponse([{ id: 88, tmdbId: 42, hasFile: true }]);
+      if (url.includes("/movie/88")) return jsonResponse({ id: 88, hasFile: true });
+      if (url.includes("/queue")) return jsonResponse({ totalRecords: 0, records: [] });
+      if (url.includes("/diskspace")) return jsonResponse([{ path: "/storage", freeSpace: 500 * GB, totalSpace: 1000 * GB }]);
+      if (url.includes("/qualityprofile")) return jsonResponse(PROFILES);
+      if (url.includes("/qualitydefinition")) return jsonResponse([]);
+      return jsonResponse({}, 404);
+    }) as typeof fetch;
+
+    const approved = await approveRequest(ASK, ADMIN, { fetchImpl });
+    expect(approved.status).toBe("ready");
+  });
+
+  it("scales TV lesser-profile options consistently with sampled estimates and avoids looping", async () => {
+    saveApprovalSettings({ capGb: 0, percentOfFree: 0, tvCapGb: 0, tvPercentOfFree: 0, autoMovie: true, autoTv: true });
+    saveStorageFloorGb(100);
+    saveIntegration({ type: "sonarr", label: "Sonarr", baseUrl: "http://sonarr.test:8989", secret: "sonarr-key-1234567890abcd" });
+    getDb().update(integration).set({ qualityProfileId: 7, rootFolder: "/storage/Tv" }).run();
+
+    // Disk has 250 GB free, floor is 100 GB.
+    // Profile 7 (120 MB/min) sampled at 300 GB -> leaves -50 GB (under 100 GB floor -> warns).
+    // Profile 5 (40 MB/min, 1/3 of 120) scales sampled estimate to 100 GB -> leaves 150 GB (>= 100 GB floor -> proceeds!).
+    const first = radarr({ freeGb: 250, series: [SHOW_ON_DISK], draft: SIZED_DRAFT });
+    const warned = await createRequest({ mediaType: "tv", tmdbId: 280619, tvdbId: 280619 }, null, { fetchImpl: first.fetchImpl });
+    expect(warned.warning).not.toBeNull();
+    const lesser = warned.warning!.lessers.find((o) => o.qualityProfileId === 5);
+    expect(lesser?.estimateBytes).toBe(100 * GB);
+
+    const second = radarr({ freeGb: 250, series: [SHOW_ON_DISK], draft: SIZED_DRAFT });
+    const chosen = await createRequest(
+      { mediaType: "tv", tmdbId: 280619, tvdbId: 280619, qualityProfileId: 5 },
+      null,
+      { fetchImpl: second.fetchImpl },
+    );
+    expect(chosen.warning).toBeNull();
+    expect(chosen.status).toBe("requested");
+    expect(second.writes).toHaveLength(1);
+    expect(second.writes[0]!.body.qualityProfileId).toBe(5);
+  });
 });

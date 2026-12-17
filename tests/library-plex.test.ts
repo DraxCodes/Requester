@@ -310,6 +310,68 @@ describe("test connection", () => {
     expect(result).toMatchObject({ ok: false, failure: "unconfigured", attempted: false });
     expect(calls).toHaveLength(0);
   });
+
+  it("refuses to send the stored token to a different address when secret is blank", async () => {
+    configurePlex();
+    const { fetchImpl, calls } = stub({
+      "/library/sections": () => ({ status: 200, body: sections([]) }),
+    });
+
+    const result = await testPlex({ baseUrl: "http://attacker.example:32400" }, { fetchImpl });
+    expect(result).toMatchObject({ ok: false, failure: "unconfigured", attempted: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects an HTTP 200 HTML proxy page instead of passing as 0 libraries", async () => {
+    const fetchImpl = (async () =>
+      new Response("<html><body>Sign in</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      })) as typeof fetch;
+
+    const result = await testPlex({ baseUrl: PLEX_BASE, secret: "typed-token" }, { fetchImpl });
+    expect(result).toEqual({ ok: false, failure: "rejected", attempted: true });
+  });
+
+  it("omits includeGuids=1 when sweeping episodes and merges duplicates across sections", async () => {
+    configurePlex();
+    const { fetchImpl, calls } = stub({
+      "/library/sections": () => ({
+        status: 200,
+        body: sections([
+          { key: "1", type: "movie", title: "Movies" },
+          { key: "2", type: "movie", title: "4K Movies" },
+          { key: "3", type: "show", title: "TV" },
+        ]),
+      }),
+      "/library/sections/1/all": () => ({
+        status: 200,
+        body: page([
+          { ...movie("m1", 603, "The Matrix"), Genre: [{ tag: "Sci-Fi" }], addedAt: 1_700_000_000 },
+        ]),
+      }),
+      "/library/sections/2/all": () => ({
+        status: 200,
+        body: page([
+          { ...movie("m2", 603, "The Matrix"), Genre: [{ tag: "Action" }], addedAt: 1_700_100_000 },
+        ]),
+      }),
+      "/library/sections/3/all": (url) => ({
+        status: 200,
+        body: page(url.searchParams.get("type") === "4" ? [] : [show("s1", 1399, 10)]),
+      }),
+    });
+
+    const result = await syncPlex({ fetchImpl }, { withHistory: false });
+    expect(result.ok).toBe(true);
+
+    const episodeCall = calls.find((call) => call.path.includes("type=4"));
+    expect(episodeCall).toBeDefined();
+    expect(episodeCall?.path).not.toContain("includeGuids=1");
+
+    const row = getDb().select().from(libraryItem).all().find((r) => r.tmdbId === 603);
+    expect(row?.addedAt?.getTime()).toBe(1_700_100_000_000);
+  });
 });
 const HISTORY_MAPS = {
   movies: new Map([["1", 603]]),

@@ -1,4 +1,5 @@
 import type { MediaType } from "@/server/metadata";
+import { formatBytes } from "@/lib/request-copy";
 import { arrRequest, asArray, asRecord, numberField, type ArrDeps } from "./client";
 
 /**
@@ -35,20 +36,27 @@ function parseDiskspace(body: unknown): DiskEntry[] {
   });
 }
 
-/** The entry that answers for `rootFolder`, or the busiest obvious one. */
+function normalizeMountPath(raw: string): string {
+  const slashed = raw.replace(/\\/g, "/");
+  const trimmed = slashed === "/" ? "/" : slashed.replace(/\/+$/, "");
+  return /^[A-Za-z]:(?:\/|$)/.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+}
+
+/** The entry that answers for `rootFolder`, or `null` when an explicit folder matches no mount. */
 export function pickDisk(entries: readonly DiskEntry[], rootFolder: string | null): DiskEntry | null {
   if (entries.length === 0) return null;
   if (!rootFolder) return entries[0] ?? null;
 
-  const normalised = rootFolder.replace(/\/+$/, "");
+  const normalised = normalizeMountPath(rootFolder);
   const matching = entries
-    .filter((entry) => {
-      const path = entry.path.replace(/\/+$/, "");
+    .map((entry) => ({ entry, path: normalizeMountPath(entry.path) }))
+    .filter(({ path }) => {
+      if (path === "/") return normalised.startsWith("/");
       return path === normalised || normalised.startsWith(`${path}/`);
     })
     .sort((a, b) => b.path.length - a.path.length);
 
-  return matching[0] ?? entries[0] ?? null;
+  return matching[0]?.entry ?? null;
 }
 
 export async function readDiskspace(
@@ -69,16 +77,5 @@ export function diskspaceLine(diskspace: Diskspace | null): string {
   return `${formatBytes(diskspace.freeBytes)} free of ${formatBytes(diskspace.totalBytes)}`;
 }
 
-/** Binary units, because every storage screen a person compares this to uses them. */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "—";
-  const units = ["B", "KB", "MB", "GB", "TB", "PB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  const rounded = value >= 100 || unit === 0 ? Math.round(value) : Math.round(value * 10) / 10;
-  return `${rounded} ${units[unit]}`;
-}
+/** Binary units, re-exported from request-copy so client and server share one formatter. */
+export { formatBytes };

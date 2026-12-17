@@ -100,6 +100,6 @@ export function approximate(bytes: number | null): string {
 
 /** How many like this fit, floored — "room for 5 more" is not "room for 5.7". */
 export function howManyFit(freeBytes: number | null, eachBytes: number | null): number | null {
-  if (freeBytes === null || eachBytes === null || eachBytes <= 0 || freeBytes <= 0) return null;
+  if (freeBytes === null || eachBytes === null || eachBytes <= 0 || freeBytes < 0) return null;
   return Math.floor(freeBytes / eachBytes);
 }

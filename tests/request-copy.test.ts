@@ -3,6 +3,7 @@ import {
   approxSize,
   askedLabel,
   checkedLabel,
+  decisionLine,
   exactSize,
   failureSentence,
   integrationFor,
@@ -143,6 +144,17 @@ describe("the storage warning", () => {
     // One sentence, no jargon, and every number the server measured.
     expect(sentence).toBe(
       "≈ 11.7 GB would leave 18.3 GB free on /storage, under the 20 GB this app keeps free.",
+    );
+  });
+
+  it("formats negative freeAfterBytes cleanly instead of printing raw negative bytes", () => {
+    expect(approxSize(-16 * GB)).toBe("≈ -16 GB");
+    expect(exactSize(-15.5 * GB)).toBe("-15.5 GB");
+  });
+
+  it("reports 0 B free on a 100% full disk in decisionLine", () => {
+    expect(decisionLine({ estimateBytes: 5 * GB, freeBytes: 0, path: "/storage" })).toBe(
+      "≈ 5 GB · 0 B free on /storage",
     );
   });
 });

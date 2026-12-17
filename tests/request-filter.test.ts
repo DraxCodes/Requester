@@ -24,7 +24,8 @@ describe("parseView / parseSort", () => {
 });
 
 describe("matchesView", () => {
-  it("counts both in-flight words as still coming", () => {
+  it("counts pending and in-flight words as still coming", () => {
+    expect(matchesView({ status: "pending", requestedBy: "Dev" }, "waiting", null)).toBe(true);
     expect(matchesView({ status: "requested", requestedBy: "Dev" }, "waiting", null)).toBe(true);
     expect(matchesView({ status: "downloading", requestedBy: "Dev" }, "waiting", null)).toBe(true);
     expect(matchesView({ status: "ready", requestedBy: "Dev" }, "waiting", null)).toBe(false);
@@ -35,10 +36,13 @@ describe("matchesView", () => {
     expect(matchesView({ status: "cancelled", requestedBy: null }, "ready", null)).toBe(false);
   });
 
-  it("matches mine by the first name the row prints", () => {
+  it("matches mine by requestedById when available, distinguishing shared first names", () => {
+    expect(matchesView({ status: "ready", requestedBy: "Alex", requestedById: "u1" }, "mine", "u1")).toBe(true);
+    expect(matchesView({ status: "ready", requestedBy: "Alex", requestedById: "u2" }, "mine", "u1")).toBe(false);
+    expect(matchesView({ status: "ready", requestedBy: "Alex", requestedById: null }, "mine", "u1")).toBe(false);
+    // Fallback when requestedById is omitted
     expect(matchesView({ status: "ready", requestedBy: "Drax" }, "mine", "Drax")).toBe(true);
     expect(matchesView({ status: "ready", requestedBy: "Dev" }, "mine", "Drax")).toBe(false);
-    // Nobody signed in, or a row nobody claimed: not mine.
     expect(matchesView({ status: "ready", requestedBy: "Drax" }, "mine", null)).toBe(false);
     expect(matchesView({ status: "ready", requestedBy: null }, "mine", "Drax")).toBe(false);
   });

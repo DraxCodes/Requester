@@ -180,6 +180,65 @@ describe("refreshing the index", () => {
     );
   });
 
+  it("ignores cancelled, declined, and failed request rows in arrPresenceForTitles", () => {
+    const now = new Date(NOW);
+    for (const [id, tmdbId, status] of [
+      ["r-cancelled", 201, "cancelled"],
+      ["r-declined", 202, "declined"],
+      ["r-failed", 203, "failed"],
+    ] as const) {
+      getDb()
+        .insert(request)
+        .values({
+          id,
+          mediaType: "movie",
+          tmdbId,
+          arrId: 10,
+          status,
+          requestedBy: null,
+          origin: "asked",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    expect(
+      arrPresenceForTitles([
+        { mediaType: "movie", tmdbId: 201 },
+        { mediaType: "movie", tmdbId: 202 },
+        { mediaType: "movie", tmdbId: 203 },
+      ]),
+    ).toEqual(new Set());
+  });
+
+  it("rejects non-array HTTP 200 responses without wiping existing presence rows", async () => {
+    configureRadarr();
+    const good = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 10, tmdbId: 100 }] }),
+    });
+    await syncArrPresence("radarr", { fetchImpl: good.fetchImpl, now: () => NOW });
+
+    const htmlFetch = (async () =>
+      new Response("<html>Login</html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch;
+    expect(await syncArrPresence("radarr", { fetchImpl: htmlFetch, now: () => NOW + 1_000 })).toEqual({
+      ok: false,
+      failure: "rejected",
+    });
+
+    const objectFetch = (async () =>
+      new Response(JSON.stringify({ error: "auth" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    expect(await syncArrPresence("radarr", { fetchImpl: objectFetch, now: () => NOW + 2_000 })).toEqual({
+      ok: false,
+      failure: "rejected",
+    });
+
+    expect(arrPresenceForTitles([{ mediaType: "movie", tmdbId: 100 }])).toEqual(new Set(["movie:100"]));
+  });
+
   it("does nothing, and opens no socket, when the app has no integration", async () => {
     const { fetchImpl, calls } = stub({});
     const result = await syncArrPresence("radarr", { fetchImpl, now: () => NOW });

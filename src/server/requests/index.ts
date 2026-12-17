@@ -1,9 +1,9 @@
-import { eq } from "drizzle-orm";
-import { user } from "@/server/db/schema";
+import { and, eq, inArray } from "drizzle-orm";
+import { mediaCache, user } from "@/server/db/schema";
 import { getDb } from "@/server/db";
 import type { SessionUser } from "@/server/auth/session";
 import type { LibrarySource, OwnedTitle } from "@/server/library";
-import { ensurePlexFresh, ownedTitle } from "@/server/library";
+import { ensurePlexFresh, ownedForTitles, ownedTitle, seasonOwnership } from "@/server/library";
 import { loadEnv } from "@/server/env";
 import { notifyReady, readNotifyTarget } from "@/server/notify";
 import { readCachedTitle, type MediaType, type ShelfTitle } from "@/server/metadata";
@@ -20,13 +20,24 @@ import {
   readTitleStatus,
   removeTitle,
   resolveDefaults,
+  seriesHasFiles,
   setupBlock,
   STATUS_TTL_MS,
   storedDefaults,
   type ArrDeps,
   type DownloadProgress,
 } from "@/server/arr";
-import { listRequestRows, readRequest, recordApproval, recordDecision, recordPending, recordRequest, recordStatus, type RequestRow } from "./store";
+import {
+  listRequestRows,
+  readRequest,
+  recordApproval,
+  recordDecision,
+  recordPending,
+  recordRequest,
+  recordStatus,
+  transitionToReady,
+  type RequestRow,
+} from "./store";
 
 /**
  * The requests seam.
@@ -66,7 +77,11 @@ export type RequestState = {
    * cheaper profile.
    */
   warning: RequestWarning | null;
+  /** Whether the signed-in caller is allowed to cancel/withdraw this request. */
+  canCancel: boolean;
 };
+
+export type RequestActor = Pick<SessionUser, "id" | "role">;
 
 export type RequestListItem = RequestState & {
   id: string;
@@ -77,6 +92,8 @@ export type RequestListItem = RequestState & {
   posterPath: string | null;
   /** From lane 1's cache, so a retry from this page can still match the series exactly. */
   tvdbId: number | null;
+  /** User id of the requester, for exact "Mine" matching. */
+  requestedById: string | null;
   requestedBy: string | null;
   /** `asked` for a tap, `arr` for a title the probe found already tracked. */
   origin: "asked" | "arr";
@@ -96,12 +113,31 @@ function shownStatus(row: RequestRow): RequestWord {
   return row.origin === "arr" && row.status === "requested" ? "inArr" : row.status;
 }
 
+function isCancellableStatus(status: RequestRow["status"]): boolean {
+  return status === "pending" || status === "requested" || status === "downloading";
+}
+
+function canCancelRow(row: RequestRow | null, actor?: RequestActor | null): boolean {
+  if (!row || !actor) return false;
+  if (row.origin !== "asked" || !isCancellableStatus(row.status)) return false;
+  return actor.role === "admin" || (row.requestedBy !== null && row.requestedBy === actor.id);
+}
+
+function isReaskable(row: RequestRow | null): boolean {
+  return !row || row.status === "failed" || row.status === "cancelled" || row.status === "declined";
+}
+
+function reaskableBlock(mediaType: MediaType, row: RequestRow | null): "unconfigured" | "unset" | null {
+  return isReaskable(row) ? setupBlock(mediaType) : null;
+}
+
 function stateFor(
   row: RequestRow | null,
   blocked: "unconfigured" | "unset" | null,
   sources: LibrarySource[] = [],
   progress: DownloadProgress | null = null,
   warning: RequestWarning | null = null,
+  actor: RequestActor | null = null,
 ): RequestState {
   if (!row) {
     return {
@@ -114,6 +150,7 @@ function stateFor(
       progress,
       seasons: null,
       warning,
+      canCancel: false,
     };
   }
   return {
@@ -121,11 +158,12 @@ function stateFor(
     checkedAt: row.statusCheckedAt,
     stale: row.statusStale,
     failure: (row.lastError as RequestFailure | null) ?? null,
-    blocked: null,
+    blocked,
     sources,
     progress,
     seasons: parseSeasonScope(row.seasonScope),
     warning,
+    canCancel: canCancelRow(row, actor),
   };
 }
 
@@ -166,18 +204,46 @@ function ownedState(owned: OwnedTitle): RequestState {
     // The media server holds the title, not a request: nobody asked for a season.
     seasons: null,
     warning: null,
+    canCancel: false,
   };
 }
 
+/**
+ * Check whether the media server owns the title for the requested scope.
+ *
+ * For TV requests with explicit `seasons`, inspect the episode index per season
+ * so owning Season 1 on Plex does not falsely block or complete a Season 2 ask.
+ */
+function ownedForScope(
+  mediaType: MediaType,
+  tmdbId: number,
+  seasons?: readonly number[] | null,
+): OwnedTitle | null {
+  const owned = ownedTitle(mediaType, tmdbId);
+  if (!owned) return null;
+  if (mediaType !== "tv" || !seasons || seasons.length === 0) return owned;
+
+  const bySeason = seasonOwnership(tmdbId);
+  if (!bySeason) return owned;
+
+  return seasons.every((season) => (bySeason.get(season) ?? 0) > 0) ? owned : null;
+}
+
 /** SQLite only. Safe to call while a server component renders. */
-export function getRequestState(mediaType: MediaType, tmdbId: number): RequestState {
+export function getRequestState(
+  mediaType: MediaType,
+  tmdbId: number,
+  options: { actor?: RequestActor | null; seasons?: readonly number[] | null } = {},
+): RequestState {
+  const row = readRequest(mediaType, tmdbId);
+  const scope = options.seasons ?? (row ? parseSeasonScope(row.seasonScope) : null);
+
   // Ownership is a stronger fact than a request row, and it works when arr is
   // not configured at all: the title is watchable because it is already here.
-  const owned = ownedTitle(mediaType, tmdbId);
+  const owned = ownedForScope(mediaType, tmdbId, scope);
   if (owned) return ownedState(owned);
 
-  const row = readRequest(mediaType, tmdbId);
-  return stateFor(row, row ? null : setupBlock(mediaType));
+  return stateFor(row, reaskableBlock(mediaType, row), [], null, null, options.actor ?? null);
 }
 
 /**
@@ -203,30 +269,55 @@ export function hasSeenTitle(mediaType: MediaType, tmdbId: number): boolean {
 export async function refreshRequest(
   { mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number },
   deps: ArrDeps = {},
+  actor: RequestActor | null = null,
+  options: { announce?: boolean } = {},
 ): Promise<RequestState> {
-  const owned = ownedTitle(mediaType, tmdbId);
+  const row = readRequest(mediaType, tmdbId);
+  const scope = row ? parseSeasonScope(row.seasonScope) : null;
+
+  const owned = ownedForScope(mediaType, tmdbId, scope);
   if (owned) return ownedState(owned);
 
-  const row = readRequest(mediaType, tmdbId);
-  if (!row) return stateFor(null, setupBlock(mediaType));
+  if (!row) return stateFor(null, setupBlock(mediaType), [], null, null, actor);
 
   const last = row.statusCheckedAt?.getTime() ?? 0;
   const now = deps.now?.() ?? Date.now();
   if (row.arrId === null || now - last < STATUS_TTL_MS) {
-    return stateFor(row, null);
+    return stateFor(row, reaskableBlock(mediaType, row), [], null, null, actor);
   }
 
-  const result = await readTitleStatus({ mediaType, arrId: row.arrId }, deps);
+  const result = await readTitleStatus({ mediaType, arrId: row.arrId, seasonScope: scope }, deps);
   if (result.ok) {
-    if (result.status === "ready" && row.status !== "ready") await announceReady({ mediaType, tmdbId });
-    recordStatus({ id: row.id, status: result.status, checkedAt: new Date(now), stale: false, lastError: null });
+    const checkedAt = new Date(now);
+    if (result.status === "ready") {
+      const transitioned = transitionToReady({ id: row.id, checkedAt });
+      if (!transitioned) {
+        recordStatus({ id: row.id, status: "ready", checkedAt, stale: false, lastError: null });
+      } else if (options.announce !== false && row.origin === "asked") {
+        await announceReady({ mediaType, tmdbId });
+      }
+    } else {
+      const nextStatus =
+        !result.queueOk && row.status === "downloading" && result.status === "requested"
+          ? "downloading"
+          : result.status;
+      recordStatus({ id: row.id, status: nextStatus, checkedAt, stale: false, lastError: null });
+    }
   } else {
     recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: result.failure });
   }
 
   // Progress rides on this answer and on nothing else: it is true for as long as
   // the queue row is, and a failed read has nothing honest to say about it.
-  return stateFor(readRequest(mediaType, tmdbId), null, [], result.ok ? result.progress : null);
+  const updated = readRequest(mediaType, tmdbId);
+  return stateFor(
+    updated,
+    reaskableBlock(mediaType, updated),
+    [],
+    result.ok ? result.progress : null,
+    null,
+    actor,
+  );
 }
 
 /**
@@ -293,8 +384,28 @@ export async function reconcileInFlight(deps: ArrDeps = {}): Promise<number> {
   if (due.length === 0) return 0;
 
   let changed = 0;
+  const checkedAt = new Date(now);
+  const remaining: RequestRow[] = [];
+
+  // Run the local media-server ownership check first so titles already on Plex
+  // flip to Ready even when Radarr/Sonarr is unreachable.
+  for (const row of due) {
+    const scope = parseSeasonScope(row.seasonScope);
+    if (ownedForScope(row.mediaType, row.tmdbId, scope)) {
+      const transitioned = transitionToReady({ id: row.id, checkedAt });
+      if (transitioned) {
+        changed += 1;
+        if (row.origin === "asked") await announceReady(row);
+      } else {
+        recordStatus({ id: row.id, status: "ready", checkedAt, stale: false, lastError: null });
+      }
+      continue;
+    }
+    remaining.push(row);
+  }
+
   for (const mediaType of ["movie", "tv"] as const) {
-    const group = due.filter((row) => row.mediaType === mediaType);
+    const group = remaining.filter((row) => row.mediaType === mediaType);
     if (group.length === 0) continue;
 
     const snapshot = await snapshotFor(mediaType, now, deps);
@@ -303,26 +414,34 @@ export async function reconcileInFlight(deps: ArrDeps = {}): Promise<number> {
     for (const row of group) {
       if (row.arrId === null) continue;
 
-      // The media server is the household's own answer, and it is a local query:
-      // no socket, and it wins over a library that has not imported yet.
-      if (ownedTitle(row.mediaType, row.tmdbId)) {
-        if (row.status !== "ready") {
-          changed += 1;
-          await announceReady(row);
-        }
-        recordStatus({ id: row.id, status: "ready", checkedAt: new Date(now), stale: false, lastError: null });
+      if (!snapshot.inLibrary.has(row.arrId)) {
+        // The title is no longer in arr's library; mark stale instead of
+        // pretending it is freshly `inLibrary: true`.
+        recordStatus({ id: row.id, checkedAt, stale: true, lastError: "notfound" });
         continue;
       }
 
-      const status = deriveStatus(
-        { inLibrary: true, hasFile: snapshot.files.get(row.arrId) ?? false },
-        snapshot.queued.has(row.arrId),
-      );
-      if (status !== row.status) {
-        changed += 1;
-        if (status === "ready") await announceReady(row);
+      const scope = parseSeasonScope(row.seasonScope);
+      const seriesRecord = mediaType === "tv" ? snapshot.seriesRecords.get(row.arrId) : undefined;
+      const hasFile =
+        mediaType === "tv" && scope && seriesRecord
+          ? seriesHasFiles(seriesRecord, scope)
+          : (snapshot.files.get(row.arrId) ?? false);
+      const queued = snapshot.queueOk ? snapshot.queued.has(row.arrId) : row.status === "downloading";
+
+      const status = deriveStatus({ inLibrary: true, hasFile }, queued);
+      if (status === "ready") {
+        const transitioned = transitionToReady({ id: row.id, checkedAt });
+        if (transitioned) {
+          changed += 1;
+          if (row.origin === "asked") await announceReady(row);
+        } else {
+          recordStatus({ id: row.id, status: "ready", checkedAt, stale: false, lastError: null });
+        }
+      } else {
+        if (status !== row.status) changed += 1;
+        recordStatus({ id: row.id, status, checkedAt, stale: false, lastError: null });
       }
-      recordStatus({ id: row.id, status, checkedAt: new Date(now), stale: false, lastError: null });
     }
   }
 
@@ -343,22 +462,47 @@ export async function reconcileInFlight(deps: ArrDeps = {}): Promise<number> {
  */
 export async function cancelRequest(
   { mediaType, tmdbId }: { mediaType: MediaType; tmdbId: number },
+  actor: RequestActor | null = null,
   deps: ArrDeps = {},
-): Promise<RequestState> {
+): Promise<RequestState & { forbidden?: boolean }> {
   const row = readRequest(mediaType, tmdbId);
-  if (!row) return stateFor(null, setupBlock(mediaType));
+  if (!row) return stateFor(null, setupBlock(mediaType), [], null, null, actor);
+
+  const authorized =
+    actor !== null &&
+    (actor.role === "admin" || (row.requestedBy !== null && row.requestedBy === actor.id));
+  if (!authorized || row.origin !== "asked") {
+    return {
+      ...stateFor(row, reaskableBlock(mediaType, row), [], null, null, actor),
+      forbidden: true,
+    };
+  }
+
+  if (!isCancellableStatus(row.status)) {
+    return stateFor(row, reaskableBlock(mediaType, row), [], null, null, actor);
+  }
 
   const now = deps.now?.() ?? Date.now();
-  if (row.arrId !== null) {
+  // Pending requests have never been sent to arr: withdraw locally without calling removeTitle.
+  if (row.status !== "pending" && row.arrId !== null) {
     const removed = await removeTitle({ mediaType, arrId: row.arrId }, deps);
     if (!removed.ok) {
       recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: removed.failure });
-      return stateFor(readRequest(mediaType, tmdbId), null);
+      const current = readRequest(mediaType, tmdbId);
+      return stateFor(current, reaskableBlock(mediaType, current), [], null, null, actor);
     }
   }
 
-  recordStatus({ id: row.id, status: "cancelled", checkedAt: new Date(now), stale: false, lastError: null });
-  return stateFor(readRequest(mediaType, tmdbId), null);
+  recordStatus({
+    id: row.id,
+    arrId: null,
+    status: "cancelled",
+    checkedAt: new Date(now),
+    stale: false,
+    lastError: null,
+  });
+  const updated = readRequest(mediaType, tmdbId);
+  return stateFor(updated, reaskableBlock(mediaType, updated), [], null, null, actor);
 }
 
 /**
@@ -384,14 +528,14 @@ export async function approveRequest(
   if (!row) return stateFor(null, setupBlock(mediaType));
   // Only a waiting row can be approved: an admin double-tap, or a page left open,
   // must not add a title a second time.
-  if (row.status !== "pending") return stateFor(row, null);
+  if (row.status !== "pending") return stateFor(row, reaskableBlock(mediaType, row), [], null, null, actor);
 
   const blocked = setupBlock(mediaType);
-  if (blocked) return stateFor(row, blocked);
+  if (blocked) return stateFor(row, blocked, [], null, null, actor);
 
   const type = integrationFor(mediaType);
   const defaults = await resolveDefaults(type, deps);
-  if (!defaults) return stateFor(row, "unset");
+  if (!defaults) return stateFor(row, "unset", [], null, null, actor);
 
   const now = deps.now?.() ?? Date.now();
   // The profile the asker chose, not the one setup happens to say today.
@@ -404,11 +548,11 @@ export async function approveRequest(
   const lookup = await lookupTitle({ mediaType, tmdbId, tvdbId }, deps);
   if (!lookup.ok) {
     recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: lookup.failure });
-    return stateFor(readRequest(mediaType, tmdbId), null);
+    return stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor);
   }
   if (lookup.lookup.kind === "absent") {
     recordStatus({ id: row.id, checkedAt: new Date(now), stale: true, lastError: "notfound" });
-    return stateFor(readRequest(mediaType, tmdbId), null);
+    return stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor);
   }
 
   const scope = parseSeasonScope(row.seasonScope);
@@ -418,6 +562,7 @@ export async function approveRequest(
       mediaType,
       rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
       qualityProfileId: profileId,
+      baselineQualityProfileId: defaults.qualityProfileId,
       runtimeMinutes: lookup.lookup.kind === "new" ? draftRuntimeMinutes(lookup.lookup.draft) : null,
       episodes,
     },
@@ -425,15 +570,22 @@ export async function approveRequest(
   );
   if (!confirm) {
     const warning = warningFromFacts(facts);
-    if (warning) return stateFor(row, null, [], null, warning);
+    if (warning) return stateFor(row, null, [], null, warning, actor);
   }
 
   const decidedAt = new Date(now);
   const decidedBy = actor?.id ?? null;
 
   if (lookup.lookup.kind === "inLibrary") {
-    recordApproval({ id: row.id, arrId: lookup.lookup.arrId, decidedBy, decidedAt });
-    return refreshRequest({ mediaType, tmdbId }, deps);
+    const approved = recordApproval({
+      id: row.id,
+      arrId: lookup.lookup.arrId,
+      decidedBy,
+      decidedAt,
+      statusCheckedAt: null,
+    });
+    if (!approved) return stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor);
+    return refreshRequest({ mediaType, tmdbId }, deps, actor, { announce: false });
   }
 
   // The same body the ask path would have sent, from the profile and scope the
@@ -453,11 +605,11 @@ export async function approveRequest(
 
   if (!added.ok) {
     recordStatus({ id: row.id, checkedAt: decidedAt, stale: true, lastError: added.failure });
-    return stateFor(readRequest(mediaType, tmdbId), null);
+    return stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor);
   }
 
   recordApproval({ id: row.id, arrId: added.arrId, decidedBy, decidedAt });
-  return stateFor(readRequest(mediaType, tmdbId), null);
+  return stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor);
 }
 
 /**
@@ -475,7 +627,7 @@ export async function declineRequest(
 ): Promise<RequestState> {
   const row = readRequest(mediaType, tmdbId);
   if (!row) return stateFor(null, setupBlock(mediaType));
-  if (row.status !== "pending") return stateFor(row, null);
+  if (row.status !== "pending") return stateFor(row, reaskableBlock(mediaType, row), [], null, null, actor);
 
   recordDecision({
     id: row.id,
@@ -483,7 +635,8 @@ export async function declineRequest(
     decidedBy: actor?.id ?? null,
     decidedAt: new Date(deps.now?.() ?? Date.now()),
   });
-  return stateFor(readRequest(mediaType, tmdbId), null);
+  const updated = readRequest(mediaType, tmdbId);
+  return stateFor(updated, reaskableBlock(mediaType, updated), [], null, null, actor);
 }
 
 function draftRuntimeMinutes(draft: Record<string, unknown>): number | null {
@@ -506,6 +659,8 @@ function draftRuntimeMinutes(draft: Record<string, unknown>): number | null {
  * give me the smaller file". Absent both, a warning is a refusal and nothing is
  * written.
  */
+const PLEX_WAIT_MS = 1_500;
+
 export async function createRequest(
   {
     mediaType,
@@ -526,13 +681,20 @@ export async function createRequest(
   },
   actor: SessionUser | null,
   deps: ArrDeps = {},
-): Promise<RequestState> {
-  // The index is refreshed before the decision, not on every render. If Plex is
-  // down `ensurePlexFresh` keeps the previous snapshot and this falls through to
-  // arr, so a media-server outage cannot make requests impossible.
-  await ensurePlexFresh(deps);
+): Promise<RequestState & { invalidQualityProfile?: boolean }> {
+  // Wait briefly for a fresh Plex sync; if Plex is offline/hanging, fall through
+  // with the last snapshot instead of blocking a tap for the full 5s socket timeout.
+  const fresh = ensurePlexFresh(deps);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    fresh,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, PLEX_WAIT_MS);
+    }),
+  ]);
+  if (timer !== undefined) clearTimeout(timer);
 
-  const owned = ownedTitle(mediaType, tmdbId);
+  const owned = ownedForScope(mediaType, tmdbId, seasons);
   if (owned) return ownedState(owned);
 
   // A row that arr already answered for is not re-added under a narrower scope:
@@ -542,17 +704,23 @@ export async function createRequest(
   const settled = readRequest(mediaType, tmdbId);
   // A row already waiting is waiting. The second tap neither re-decides nor
   // re-writes: it reads back the answer the queue already holds.
-  if (settled?.status === "pending") return stateFor(settled, null);
-  if (settled && settled.arrId !== null && settled.status !== "failed" && settled.status !== "cancelled") {
-    return stateFor(settled, null);
+  if (settled?.status === "pending") return stateFor(settled, null, [], null, null, actor);
+  if (
+    settled &&
+    settled.arrId !== null &&
+    settled.status !== "failed" &&
+    settled.status !== "cancelled" &&
+    settled.status !== "declined"
+  ) {
+    return stateFor(settled, null, [], null, null, actor);
   }
 
   const blocked = setupBlock(mediaType);
-  if (blocked) return stateFor(readRequest(mediaType, tmdbId), blocked);
+  if (blocked) return stateFor(readRequest(mediaType, tmdbId), blocked, [], null, null, actor);
 
   const type = integrationFor(mediaType);
   const defaults = await resolveDefaults(type, deps);
-  if (!defaults) return stateFor(readRequest(mediaType, tmdbId), "unset");
+  if (!defaults) return stateFor(readRequest(mediaType, tmdbId), "unset", [], null, null, actor);
 
   const lookup = await lookupTitle({ mediaType, tmdbId, tvdbId }, deps);
   if (!lookup.ok) return failRequest({ mediaType, tmdbId, actor, failure: lookup.failure, deps });
@@ -563,7 +731,8 @@ export async function createRequest(
 
   if (lookup.lookup.kind === "inLibrary") {
     // Already there. Adopt it and read its state now, so a film someone owns
-    // before asking reads "Ready to watch" rather than a promise to fetch it.
+    // before asking reads "Ready to watch" rather than a promise to fetch it,
+    // without firing a completion webhook for a file that already existed.
     recordRequest({
       mediaType,
       tmdbId,
@@ -574,37 +743,36 @@ export async function createRequest(
       origin: "asked",
       seasonScope: seasons ?? null,
     });
-    return refreshRequest({ mediaType, tmdbId }, deps);
+    return refreshRequest({ mediaType, tmdbId }, deps, actor, { announce: false });
   }
 
-  // The chosen profile is measured like any other: picking a smaller file is a
-  // decision about which copy, not permission to fill the disk. So both gates
-  // run on whatever profile would actually be added.
-  //
-  // There are two, and they answer different questions. The floor is the
-  // person's — "this would leave you with nothing, are you sure" — and `confirm`
-  // answers it. The approval gate is the household's — "this is more than we
-  // agreed to spend" — and nothing the asker taps answers it. One read of arr's
-  // numbers feeds both, so they cannot disagree about the same ask.
   const chosenProfileId = qualityProfileId ?? defaults.qualityProfileId;
-  // A series is priced by its episodes, and the draft's own season statistics are
-  // the only count the app has before anything is added: Sonarr has no episode
-  // rows for a show it does not track yet.
   const scope = seasons ?? null;
   const episodes = mediaType === "tv" ? episodesForScope(lookup.lookup.draft, scope) : null;
   const facts = await readAskFacts(
     {
       mediaType,
-      // The folder the admin set is where the bytes land; the defaults object
-      // is the same row, but spelled out here so a future defaults change
-      // cannot silently point the estimate at a different disk.
       rootFolder: storedDefaults(type)?.rootFolder ?? defaults.rootFolder,
       qualityProfileId: chosenProfileId,
+      baselineQualityProfileId: defaults.qualityProfileId,
       runtimeMinutes: draftRuntimeMinutes(lookup.lookup.draft),
       episodes,
     },
     deps,
   );
+
+  // A non-admin may only override the default quality profile with one of the
+  // computed lesser quality options for that default profile.
+  if (chosenProfileId !== defaults.qualityProfileId && actor?.role !== "admin") {
+    if (!facts || facts.allowedByBaseline !== true) {
+      return {
+        ...stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor),
+        failure: "rejected",
+        invalidQualityProfile: true,
+      };
+    }
+  }
+
   const decision = decideAsk({
     mediaType,
     estimateBytes: facts?.estimateBytes ?? null,
@@ -616,7 +784,7 @@ export async function createRequest(
     // `needsApproval` travels with the warning so the sentence can say both
     // facts at once: confirming the floor is not the asker's way past a queue.
     const warning = warningFromFacts(facts, decision.pending);
-    if (warning) return stateFor(readRequest(mediaType, tmdbId), null, [], null, warning);
+    if (warning) return stateFor(readRequest(mediaType, tmdbId), null, [], null, warning, actor);
   }
 
   if (decision.pending) {
@@ -630,7 +798,7 @@ export async function createRequest(
       qualityProfileId: chosenProfileId,
       seasonScope: seasons ?? null,
     });
-    return stateFor(readRequest(mediaType, tmdbId), null);
+    return stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor);
   }
 
   const added = await addTitle(
@@ -663,7 +831,7 @@ export async function createRequest(
     origin: "asked",
   });
 
-  return stateFor(readRequest(mediaType, tmdbId), null);
+  return stateFor(readRequest(mediaType, tmdbId), null, [], null, null, actor);
 }
 
 /**
@@ -682,17 +850,19 @@ export async function createRequest(
 export async function probeRequest(
   { mediaType, tmdbId, tvdbId }: { mediaType: MediaType; tmdbId: number; tvdbId?: number | null },
   deps: ArrDeps = {},
+  actor: RequestActor | null = null,
 ): Promise<RequestState> {
-  const owned = ownedTitle(mediaType, tmdbId);
+  const existing = readRequest(mediaType, tmdbId);
+  const scope = existing ? parseSeasonScope(existing.seasonScope) : null;
+  const owned = ownedForScope(mediaType, tmdbId, scope);
   if (owned) return ownedState(owned);
 
   // A row is already a definite answer. Probing again would be a socket spent
   // to learn something the chip is already showing.
-  const existing = readRequest(mediaType, tmdbId);
-  if (existing) return stateFor(existing, null);
+  if (existing) return stateFor(existing, reaskableBlock(mediaType, existing), [], null, null, actor);
 
   const blocked = setupBlock(mediaType);
-  if (blocked) return stateFor(null, blocked);
+  if (blocked) return stateFor(null, blocked, [], null, null, actor);
 
   const probe = await probeTitle({ mediaType, tmdbId, tvdbId }, deps);
   if (!probe.ok || probe.arrId === null) {
@@ -706,6 +876,7 @@ export async function probeRequest(
       progress: null,
       seasons: null,
       warning: null,
+      canCancel: false,
     };
   }
 
@@ -720,8 +891,8 @@ export async function probeRequest(
   });
 
   // checkedAt is null, so this reads the title and queue now and settles on
-  // Ready to watch / Downloading / Already in arr.
-  return refreshRequest({ mediaType, tmdbId }, deps);
+  // Ready to watch / Downloading / Already in arr, never firing a webhook.
+  return refreshRequest({ mediaType, tmdbId }, deps, actor, { announce: false });
 }
 
 /**
@@ -755,8 +926,8 @@ function failRequest({
       stale: true,
       lastError: failure,
     });
-    void actor;
-    return stateFor(readRequest(mediaType, tmdbId), null);
+    const updated = readRequest(mediaType, tmdbId);
+    return stateFor(updated, reaskableBlock(mediaType, updated), [], null, null, actor);
   }
 
   return {
@@ -769,27 +940,105 @@ function failRequest({
     progress: null,
     seasons: null,
     warning: null,
+    canCancel: false,
   };
 }
 
+function parseCachedPayload(raw: string): ShelfTitle | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<ShelfTitle> | null;
+    if (!parsed || typeof parsed !== "object" || typeof parsed.title !== "string") return null;
+    return parsed as ShelfTitle;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Every request, newest first, resolved from SQLite alone.
- *
- * The title comes from lane 1's cache by `(tmdbId, mediaType)`; a title that was
- * never cached renders the same initial-letter box the title page uses. The list
- * deliberately does not refresh any row: twenty rows would be twenty arr calls,
- * and the chip on a title page is where freshness is worth a socket.
+ * Every request, newest first, resolved from SQLite alone in batched queries.
  */
-export function listRequests(): RequestListItem[] {
+export function listRequests(actor: RequestActor | null = null): RequestListItem[] {
+  const rows = listRequestRows();
+  if (rows.length === 0) return [];
+
   const db = getDb();
-  return listRequestRows().map((row) => {
-    const cached: ShelfTitle | null = readCachedTitle(row.mediaType, row.tmdbId);
-    const requestedBy = row.requestedBy
-      ? (db.select().from(user).where(eq(user.id, row.requestedBy)).get()?.name ?? null)
-      : null;
+
+  // Batch-fetch requester names once.
+  const userIds = Array.from(
+    new Set(rows.map((row) => row.requestedBy).filter((id): id is string => id !== null)),
+  );
+  const userNames = new Map<string, string>();
+  if (userIds.length > 0) {
+    for (const entry of db
+      .select({ id: user.id, name: user.name })
+      .from(user)
+      .where(inArray(user.id, userIds))
+      .all()) {
+      userNames.set(entry.id, entry.name);
+    }
+  }
+
+  // Batch-fetch media_cache payloads grouped by mediaType.
+  const cachedByKey = new Map<string, ShelfTitle>();
+  for (const mediaType of ["movie", "tv"] as const) {
+    const ids = Array.from(
+      new Set(rows.filter((row) => row.mediaType === mediaType).map((row) => row.tmdbId)),
+    );
+    if (ids.length === 0) continue;
+    for (const entry of db
+      .select({ tmdbId: mediaCache.tmdbId, payload: mediaCache.payload })
+      .from(mediaCache)
+      .where(and(eq(mediaCache.mediaType, mediaType), inArray(mediaCache.tmdbId, ids)))
+      .all()) {
+      const parsed = parseCachedPayload(entry.payload);
+      if (parsed) cachedByKey.set(`${mediaType}:${entry.tmdbId}`, parsed);
+    }
+  }
+
+  // Batch-fetch Plex/media-server ownership.
+  const ownedMap = ownedForTitles(rows.map((row) => ({ mediaType: row.mediaType, tmdbId: row.tmdbId })));
+  const blockByType: Record<MediaType, "unconfigured" | "unset" | null> = {
+    movie: setupBlock("movie"),
+    tv: setupBlock("tv"),
+  };
+
+  return rows.map((row) => {
+    const key = `${row.mediaType}:${row.tmdbId}`;
+    const cached = cachedByKey.get(key) ?? null;
+    const fullName = row.requestedBy ? (userNames.get(row.requestedBy) ?? null) : null;
+    const scope = parseSeasonScope(row.seasonScope);
+
+    let owned = ownedMap.get(key) ?? null;
+    if (owned && row.mediaType === "tv" && scope && scope.length > 0) {
+      const bySeason = seasonOwnership(row.tmdbId);
+      if (bySeason && !scope.every((season) => (bySeason.get(season) ?? 0) > 0)) {
+        owned = null;
+      }
+    }
+
+    const activeOrReady =
+      row.status === "requested" || row.status === "downloading" || row.status === "ready";
+    const baseState = stateFor(
+      row,
+      isReaskable(row) ? blockByType[row.mediaType] : null,
+      owned && activeOrReady ? owned.sources : [],
+      null,
+      null,
+      actor,
+    );
+    const state: RequestState =
+      owned && activeOrReady
+        ? {
+            ...baseState,
+            status: "ready",
+            stale: false,
+            failure: null,
+            canCancel: false,
+          }
+        : baseState;
 
     return {
-      ...stateFor(row, null),
+      ...state,
       id: row.id,
       mediaType: row.mediaType,
       tmdbId: row.tmdbId,
@@ -797,7 +1046,8 @@ export function listRequests(): RequestListItem[] {
       year: cached?.year ?? null,
       posterPath: cached?.posterPath ?? null,
       tvdbId: cached?.externalIds?.tvdbId ?? null,
-      requestedBy: requestedBy ? (requestedBy.trim().split(/\s+/)[0] ?? null) : null,
+      requestedById: row.requestedBy,
+      requestedBy: fullName ? (fullName.trim().split(/\s+/)[0] ?? null) : null,
       origin: row.origin,
       estimatedBytes: row.estimatedBytes,
       createdAt: row.createdAt,
@@ -823,5 +1073,6 @@ export function toView(state: RequestState): RequestStateView {
     progress: state.progress,
     seasons: state.seasons,
     warning: state.warning,
+    canCancel: state.canCancel ?? false,
   };
 }

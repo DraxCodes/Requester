@@ -50,23 +50,27 @@ export function parseSort(raw: string | undefined | null): RequestSort {
 type Filterable = {
   status: string;
   requestedBy: string | null;
+  requestedById?: string | null;
 };
 
 /**
- * `mine` compares first names because that is all the row carries — the same
- * string the row prints. A household with two Alexes is a problem for a later
- * lane; guessing at identities here would be worse than the ambiguity.
+ * `mine` matches by user ID when `requestedById` is carried on the item,
+ * falling back to first-name equality only for callers that omit `requestedById`.
  */
 export function matchesView(item: Filterable, view: RequestView, me: string | null): boolean {
   switch (view) {
     case "all":
       return true;
     case "waiting":
-      return item.status === "requested" || item.status === "downloading";
+      return item.status === "pending" || item.status === "requested" || item.status === "downloading";
     case "ready":
       return item.status === "ready";
     case "mine":
-      return me !== null && item.requestedBy !== null && item.requestedBy === me;
+      if (me === null) return false;
+      if (item.requestedById !== undefined) {
+        return item.requestedById !== null && item.requestedById === me;
+      }
+      return item.requestedBy !== null && item.requestedBy === me;
   }
 }
 

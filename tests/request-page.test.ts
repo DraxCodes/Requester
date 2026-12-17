@@ -13,6 +13,8 @@ vi.mock("@/server/auth/session", async () => {
 });
 
 import { getSessionUser } from "@/server/auth/session";
+import { RequestStatusChip } from "@/components/request/request-chip";
+import { STALE_FRESHNESS } from "@/lib/request-copy";
 import RequestsPage from "@/app/(app)/requests/page";
 
 const sessionMock = vi.mocked(getSessionUser);
@@ -108,5 +110,19 @@ describe("the approval queue", () => {
     const html = renderToStaticMarkup(await RequestsPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).not.toContain("data-approval-queue");
+  });
+
+  it("renders joined sub-labels and stale freshness independently on RequestStatusChip", () => {
+    const html = renderToStaticMarkup(
+      createElement(RequestStatusChip, {
+        status: "downloading",
+        seasons: [2],
+        progress: { percent: 45, etaSeconds: 600 },
+        stale: true,
+      }),
+    );
+
+    expect(html).toContain("Season 2 · ~10 minutes left");
+    expect(html).toContain(STALE_FRESHNESS);
   });
 });

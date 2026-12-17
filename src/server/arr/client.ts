@@ -55,13 +55,13 @@ function failureForStatus(status: number): ArrFailure {
   return "rejected";
 }
 
-async function readJson(response: Response): Promise<unknown> {
+async function readJson(response: Response): Promise<{ ok: true; value: unknown } | { ok: false }> {
   const text = await response.text();
-  if (!text) return null;
+  if (!text.trim()) return { ok: true, value: null };
   try {
-    return JSON.parse(text);
+    return { ok: true, value: JSON.parse(text) };
   } catch {
-    return null;
+    return { ok: false };
   }
 }
 
@@ -100,17 +100,24 @@ export async function arrRequest<T>(
     return { ok: false, failure: "unreachable", body: timeout ? "timeout" : undefined };
   }
 
-  const body = await readJson(response);
-  if (response.ok) return { ok: true, status: response.status, body: body as T };
+  const parsed = await readJson(response);
+  if (!response.ok) {
+    return {
+      ok: false,
+      failure: failureForStatus(response.status),
+      status: response.status,
+      // Kept only so a caller can recognise arr's own "already added" validation;
+      // it is never rendered and never logged.
+      body: parsed.ok ? parsed.value : null,
+    };
+  }
 
-  return {
-    ok: false,
-    failure: failureForStatus(response.status),
-    status: response.status,
-    // Kept only so a caller can recognise arr's own "already added" validation;
-    // it is never rendered and never logged.
-    body,
-  };
+  // An HTTP 200 HTML login/proxy page or empty GET body must never pass as valid JSON.
+  if (!parsed.ok || (method === "GET" && parsed.value === null)) {
+    return { ok: false, failure: "rejected", status: response.status };
+  }
+
+  return { ok: true, status: response.status, body: parsed.value as T };
 }
 
 /**
@@ -142,7 +149,10 @@ export async function clearQueue(
 
   for (const entry of asArray(asRecord(query.body)?.records) ?? []) {
     const record = asRecord(entry);
-    const queueId = record ? numberField(record, "id") : null;
+    if (!record) continue;
+    // Older Radarr/Sonarr versions ignore movieIds/seriesIds and return the full queue.
+    if (numberField(record, idField) !== arrId) continue;
+    const queueId = numberField(record, "id");
     if (queueId === null) continue;
     await arrRequest<unknown>(
       type,

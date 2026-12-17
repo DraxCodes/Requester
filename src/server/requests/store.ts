@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, ne } from "drizzle-orm";
 import { getDb } from "@/server/db";
 import { request } from "@/server/db/schema";
 import type { MediaType } from "@/server/metadata";
@@ -78,9 +78,19 @@ export function recordRequest({
         statusStale: false,
         lastError: null,
         seasonScope: seasonScope && seasonScope.length > 0 ? JSON.stringify([...seasonScope].sort((a, b) => a - b)) : null,
-        // A person's tap upgrades a probe's discovery; a probe never downgrades
-        // a row somebody asked for.
-        ...(origin === "asked" ? { origin } : {}),
+        // A person's tap upgrades a probe's discovery and clears stale withdrawal/decision
+        // fields; a probe never downgrades a row somebody asked for.
+        ...(origin === "asked"
+          ? {
+              origin,
+              requestedBy,
+              createdAt: now,
+              decidedBy: null,
+              decidedAt: null,
+              estimatedBytes: null,
+              qualityProfileId: null,
+            }
+          : {}),
         updatedAt: now,
       },
     })
@@ -94,12 +104,14 @@ export function recordRequest({
 /** Record a read of arr's state, with or without a socket having answered. */
 export function recordStatus({
   id,
+  arrId,
   status,
   checkedAt,
   stale,
   lastError,
 }: {
   id: string;
+  arrId?: number | null;
   status?: RequestStatus;
   checkedAt: Date;
   stale: boolean;
@@ -107,9 +119,43 @@ export function recordStatus({
 }): void {
   getDb()
     .update(request)
-    .set({ ...(status ? { status } : {}), statusCheckedAt: checkedAt, statusStale: stale, lastError, updatedAt: new Date() })
+    .set({
+      ...(arrId !== undefined ? { arrId } : {}),
+      ...(status ? { status } : {}),
+      statusCheckedAt: checkedAt,
+      statusStale: stale,
+      lastError,
+      updatedAt: new Date(),
+    })
     .where(eq(request.id, id))
     .run();
+}
+
+/**
+ * Atomically mark a row `ready` if it is not already `ready`.
+ *
+ * Returns true only for the single caller that performed the transition, which
+ * prevents duplicate webhook notifications under concurrent refreshes.
+ */
+export function transitionToReady({
+  id,
+  checkedAt,
+}: {
+  id: string;
+  checkedAt: Date;
+}): boolean {
+  const result = getDb()
+    .update(request)
+    .set({
+      status: "ready",
+      statusCheckedAt: checkedAt,
+      statusStale: false,
+      lastError: null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(request.id, id), ne(request.status, "ready")))
+    .run();
+  return result.changes === 1;
 }
 
 /**
@@ -180,6 +226,7 @@ export function recordPending({
         qualityProfileId,
         decidedBy: null,
         decidedAt: null,
+        createdAt: now,
         updatedAt: now,
       },
     })
@@ -207,47 +254,51 @@ export function recordDecision({
   status: "requested" | "declined";
   decidedBy: string | null;
   decidedAt: Date;
-}): void {
-  getDb()
+}): boolean {
+  const result = getDb()
     .update(request)
     .set({ status, decidedBy, decidedAt, updatedAt: decidedAt })
-    .where(eq(request.id, id))
+    .where(and(eq(request.id, id), eq(request.status, "pending")))
     .run();
+  return result.changes > 0;
 }
 
 /**
  * An approved ask, after arr answered with an id.
  *
  * One write, so there is no instant where the row is approved but has no arr id
- * or has an id but still says pending. `status_checked_at` is the decision time
- * because arr has just answered; the word itself still comes from `requested`,
- * which is the only claim a 201 supports.
+ * or has an id but still says pending. Guarded by `status = 'pending'` so
+ * concurrent approve/decline calls cannot overwrite each other.
  */
 export function recordApproval({
   id,
   arrId,
   decidedBy,
   decidedAt,
+  statusCheckedAt = decidedAt,
 }: {
   id: string;
   arrId: number;
   decidedBy: string | null;
   decidedAt: Date;
-}): void {
-  getDb()
+  /** Pass `null` when adopting an existing library title so an immediate refresh is not TTL-blocked. */
+  statusCheckedAt?: Date | null;
+}): boolean {
+  const result = getDb()
     .update(request)
     .set({
       arrId,
       status: "requested",
-      statusCheckedAt: decidedAt,
+      statusCheckedAt,
       statusStale: false,
       lastError: null,
       decidedBy,
       decidedAt,
       updatedAt: decidedAt,
     })
-    .where(eq(request.id, id))
+    .where(and(eq(request.id, id), eq(request.status, "pending")))
     .run();
+  return result.changes > 0;
 }
 
 /** Newest first: the list is ordered by when somebody asked. */

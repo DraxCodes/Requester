@@ -53,16 +53,24 @@ export function seriesAddBody(
   // would keep whatever the lookup marked, which for a fresh series is every
   // season, and that is the 100 GB the household did not ask for.
   const scope = seasons && seasons.length > 0 ? new Set(seasons) : null;
-  const draftSeasons = Array.isArray(draft.seasons) ? draft.seasons : null;
-  const seasons_ = scope && draftSeasons
-    ? draftSeasons.flatMap((entry) => {
-        if (!entry || typeof entry !== "object") return [];
-        const season = entry as Record<string, unknown>;
-        const number = typeof season.seasonNumber === "number" ? season.seasonNumber : null;
-        if (number === null) return [];
-        return [{ ...season, monitored: scope.has(number) }];
-      })
-    : undefined;
+  let seasons_: Record<string, unknown>[] | undefined;
+  if (scope) {
+    const draftSeasons = Array.isArray(draft.seasons) ? draft.seasons : null;
+    if (!draftSeasons || draftSeasons.length === 0) {
+      throw new Error("Series draft has no seasons to match the requested season scope.");
+    }
+    const mapped = draftSeasons.flatMap((entry) => {
+      if (!entry || typeof entry !== "object") return [];
+      const season = entry as Record<string, unknown>;
+      const number = typeof season.seasonNumber === "number" ? season.seasonNumber : null;
+      if (number === null) return [];
+      return [{ ...season, monitored: scope.has(number) }];
+    });
+    if (mapped.length === 0 || !mapped.some((entry) => entry.monitored === true)) {
+      throw new Error("Requested seasons could not be mapped onto the series draft.");
+    }
+    seasons_ = mapped;
+  }
 
   return {
     ...draft,
@@ -73,9 +81,9 @@ export function seriesAddBody(
     seasonFolder: true,
     monitored: true,
     addOptions: {
-      // `none` because the per-season flags above are the decision; the add-level
-      // monitor would otherwise re-mark seasons the person left out.
-      monitor: seasons_ ? "none" : "all",
+      // Omit `monitor` for partial-season requests so Sonarr honors `seasons[].monitored`
+      // instead of unmonitoring everything with `monitor: "none"`.
+      ...(seasons_ ? {} : { monitor: "all" }),
       ignoreEpisodesWithFiles: true,
       ignoreEpisodesWithoutFiles: false,
       searchForMissingEpisodes: true,

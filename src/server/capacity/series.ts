@@ -103,13 +103,19 @@ export function requestedEpisodeCount(
   if (!seasons || seasons.length === 0) return null;
 
   const wanted = seasons.filter((season) => {
-    if (season.seasonNumber === 0) return false;
-    return scope === null || scope.includes(season.seasonNumber);
+    if (scope === null) return season.seasonNumber !== 0;
+    return scope.includes(season.seasonNumber);
   });
   if (wanted.length === 0) return null;
 
   let total = 0;
+  let counted = 0;
   for (const season of wanted) {
+    // Announced 0-episode seasons (e.g. a newly renewed season) are skipped
+    // rather than returning null for the whole show when other seasons have episodes.
+    if (season.totalEpisodeCount === 0 && (season.episodeCount === null || season.episodeCount === 0)) {
+      continue;
+    }
     const count =
       season.totalEpisodeCount !== null && season.totalEpisodeCount > 0
         ? season.totalEpisodeCount
@@ -118,7 +124,8 @@ export function requestedEpisodeCount(
           : null;
     if (count === null) return null;
     total += count;
+    counted += 1;
   }
 
-  return total;
+  return counted > 0 ? total : null;
 }

@@ -51,6 +51,35 @@ describe("profileMegabytesPerMinute", () => {
     expect(profileMegabytesPerMinute(profile, new Map([[7, 200]]))).toBe(150);
   });
 
+  it("recurses into allowed quality groups and returns null when an allowed quality is unlimited", () => {
+    const definitions = qualityDefinitionSizes([
+      { quality: { id: 3 }, maxSize: 80 },
+      { quality: { id: 12 }, maxSize: 60 },
+      { quality: { id: 31 }, maxSize: 0 },
+    ]);
+    const grouped = {
+      items: [
+        {
+          name: "WEB 1080p",
+          allowed: true,
+          items: [
+            { quality: { id: 3, name: "WEBDL-1080p" }, allowed: false },
+            { quality: { id: 12, name: "WEBRip-1080p" }, allowed: false },
+          ],
+        },
+      ],
+    };
+    expect(profileMegabytesPerMinute(grouped, definitions)).toBe(80);
+
+    const withUnlimited = {
+      items: [
+        { quality: { id: 3, name: "WEBDL-1080p" }, allowed: true },
+        { quality: { id: 31, name: "Remux-2160p" }, allowed: true },
+      ],
+    };
+    expect(profileMegabytesPerMinute(withUnlimited, definitions)).toBeNull();
+  });
+
   it("is null when nothing is allowed", () => {
     expect(profileMegabytesPerMinute({ items: [{ allowed: false, maxSize: 120 }] })).toBeNull();
     expect(profileMegabytesPerMinute(null)).toBeNull();
@@ -101,6 +130,21 @@ describe("readCapacity", () => {
     );
     expect(capacity.estimateBytes).toBeNull();
     expect(capacity.fits).toBeNull();
+  });
+
+  it("returns early without extra arr calls when diskspace is unavailable", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      calls.push(String(input));
+      return jsonResponse({}, 500);
+    }) as unknown as typeof fetch;
+    const capacity = await readCapacity(
+      { mediaType: "movie", rootFolder: "/storage", qualityProfileId: 7 },
+      { fetchImpl },
+    );
+    expect(capacity).toEqual({ disk: null, estimateBytes: null, fits: null });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("/diskspace");
   });
 
   it("does not guess for television yet", async () => {

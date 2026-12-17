@@ -51,17 +51,17 @@ export const PRESETS: readonly Preset[] = [
   {
     id: "720p-efficient",
     name: "720p · efficient",
-    qualities: ["WEBDL-720p", "WEBRip-720p", "Bluray-720p"],
+    qualities: ["WEBRip-720p", "WEBDL-720p", "Bluray-720p"],
   },
   {
     id: "1080p-efficient",
     name: "1080p · efficient",
-    qualities: ["WEBDL-1080p", "WEBRip-1080p"],
+    qualities: ["WEBRip-1080p", "WEBDL-1080p"],
   },
   {
     id: "1080p-best",
     name: "1080p · best",
-    qualities: ["WEBDL-1080p", "WEBRip-1080p", "Bluray-1080p"],
+    qualities: ["WEBRip-1080p", "WEBDL-1080p", "Bluray-1080p"],
   },
 ];
 
@@ -71,6 +71,8 @@ export type PresetBody = {
   /** The best allowed quality: what arr stops upgrading at. */
   cutoff: number;
   items: { quality: { id: number }; allowed: boolean }[];
+  /** Radarr v5 requires a `language` object on created quality profiles. */
+  language?: Record<string, unknown>;
 };
 
 /**
@@ -82,7 +84,11 @@ export type PresetBody = {
  * preset's qualities — a 720p preset on an instance that only defines 1080p —
  * and the caller skips it rather than posting an empty profile.
  */
-export function presetBody(preset: Preset, catalogue: readonly QualityEntry[]): PresetBody | null {
+export function presetBody(
+  preset: Preset,
+  catalogue: readonly QualityEntry[],
+  extra?: { language?: Record<string, unknown> },
+): PresetBody | null {
   const byName = new Map(catalogue.map((quality) => [quality.name.toLowerCase(), quality.id]));
 
   const allowed: number[] = [];
@@ -97,6 +103,7 @@ export function presetBody(preset: Preset, catalogue: readonly QualityEntry[]): 
     upgradeAllowed: true,
     cutoff: allowed[allowed.length - 1]!,
     items: catalogue.map((quality) => ({ quality: { id: quality.id }, allowed: allowed.includes(quality.id) })),
+    ...(extra?.language ? { language: extra.language } : {}),
   };
 }
 
@@ -147,25 +154,48 @@ export async function provisionQualityPresets(
   type: IntegrationType,
   deps: ArrDeps = {},
 ): Promise<PresetResult | { ok: false; failure: ArrFailure }> {
-  const [definitions, profiles] = await Promise.all([
+  const [definitions, profiles, schema] = await Promise.all([
     arrRequest<unknown>(type, "/qualitydefinition", {}, deps),
     arrRequest<unknown>(type, "/qualityprofile", {}, deps),
+    type === "radarr"
+      ? arrRequest<unknown>(type, "/qualityprofile/schema", {}, deps)
+      : Promise.resolve({ ok: false as const, failure: "notfound" as const }),
   ]);
   if (!definitions.ok) return { ok: false, failure: definitions.failure };
   if (!profiles.ok) return { ok: false, failure: profiles.failure };
 
-  const names = (asArray(profiles.body) ?? []).flatMap((raw) => {
+  const existingProfiles = asArray(profiles.body) ?? [];
+  const names = existingProfiles.flatMap((raw) => {
     const record = asRecord(raw);
     const name = record && typeof record.name === "string" ? record.name : null;
     return name ? [name] : [];
   });
+
+  // Radarr v5 requires a `language` object on POST /qualityprofile. Prefer
+  // `/qualityprofile/schema`, falling back to copying `language` from an existing profile.
+  let language: Record<string, unknown> | undefined;
+  if (type === "radarr") {
+    const schemaLanguage = schema.ok ? asRecord(asRecord(schema.body)?.language) : null;
+    if (schemaLanguage) {
+      language = schemaLanguage;
+    } else {
+      for (const raw of existingProfiles) {
+        const candidate = asRecord(asRecord(raw)?.language);
+        if (candidate) {
+          language = candidate;
+          break;
+        }
+      }
+    }
+  }
 
   const plan = planPresets(names, qualityEntries(definitions.body));
 
   const created: string[] = [];
   const failed: { name: string; failure: ArrFailure }[] = [];
   for (const { preset, body } of plan.create) {
-    const reply = await arrRequest(type, "/qualityprofile", { method: "POST", body }, deps);
+    const postBody = language ? { ...body, language } : body;
+    const reply = await arrRequest(type, "/qualityprofile", { method: "POST", body: postBody }, deps);
     if (reply.ok) created.push(preset.name);
     else failed.push({ name: preset.name, failure: reply.failure });
   }

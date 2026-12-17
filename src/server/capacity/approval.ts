@@ -176,7 +176,7 @@ export function decideAsk({
       percentOfFree > 0 &&
       freeBytes !== null &&
       Number.isFinite(freeBytes) &&
-      freeBytes > 0 &&
+      freeBytes >= 0 &&
       estimateBytes > (freeBytes * percentOfFree) / 100
     ) {
       return { pending: true, reason: "share" };

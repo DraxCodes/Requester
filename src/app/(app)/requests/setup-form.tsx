@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { integrationLabel, type IntegrationType } from "@/lib/integration";
+import { formatBytes } from "@/lib/request-copy";
 import { saveRequestDefaults, type SetupState } from "./actions";
 
 /**
@@ -34,12 +35,6 @@ export type SetupRow = {
 };
 
 const initial: SetupState = null;
-
-function gigabytes(bytes: number): string {
-  const gb = bytes / 1024 ** 3;
-  if (gb >= 100) return `${Math.round(gb)} GB`;
-  return `${gb.toFixed(1)} GB`;
-}
 
 function SetupCard({ row }: { row: SetupRow }) {
   const [state, action, pending] = useActionState(saveRequestDefaults, initial);
@@ -96,7 +91,7 @@ function SetupCard({ row }: { row: SetupRow }) {
                 </option>
                 {row.rootFolders.map((folder) => (
                   <option key={folder.path} value={folder.path}>
-                    {folder.path} · {gigabytes(folder.freeSpace)} free
+                    {folder.path} · {formatBytes(folder.freeSpace)} free
                   </option>
                 ))}
               </Select>

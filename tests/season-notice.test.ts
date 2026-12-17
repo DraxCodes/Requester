@@ -32,4 +32,11 @@ describe("seasonNoticeLine", () => {
   it("does not need a title to make sense", () => {
     expect(seasonNoticeLine([2], 3, null)).toContain("This series was asked for as season 2.");
   });
+
+  it("calls season 0 Specials and adjusts copy for inArr status", () => {
+    expect(seasonNoticeLine([0], 0, "Andor")).toBe("Specials is already on its way.");
+    expect(seasonNoticeLine([1], 0, "Andor")).toContain("Specials is not part of that request");
+    expect(seasonNoticeLine(null, 2, "Andor", "inArr")).toContain("already in Sonarr");
+    expect(seasonNoticeLine([2], 2, "Andor", "inArr")).toBe("Season 2 is already tracked in Sonarr.");
+  });
 });

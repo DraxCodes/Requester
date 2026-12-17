@@ -162,6 +162,7 @@ export async function fetchSonarrLibrary(
 
   const seriesReply = await arrRequest<unknown>("sonarr", "/series", {}, deps);
   if (!seriesReply.ok) return { ok: false, failure: seriesReply.failure };
+  if (!Array.isArray(seriesReply.body)) return { ok: false, failure: "rejected" };
 
   const calendarReply = await arrRequest<unknown>(
     "sonarr",
@@ -170,6 +171,7 @@ export async function fetchSonarrLibrary(
     deps,
   );
   if (!calendarReply.ok) return { ok: false, failure: calendarReply.failure };
+  if (!Array.isArray(calendarReply.body)) return { ok: false, failure: "rejected" };
 
   const episodes = parseSonarrCalendar(calendarReply.body).filter(
     (episode) => episode.airDate.getTime() >= from && episode.airDate.getTime() <= to,
@@ -319,7 +321,7 @@ export function readSonarrSnapshot(now: number = Date.now(), limit = 6): SonarrS
     })
     .from(arrEpisode)
     .where(
-      and(eq(arrEpisode.integrationId, summary.id), gte(arrEpisode.airDate, new Date(now))),
+      and(eq(arrEpisode.integrationId, summary.id), gte(arrEpisode.airDate, new Date(startOfUtcDay(now)))),
     )
     .orderBy(asc(arrEpisode.airDate))
     .limit(limit)

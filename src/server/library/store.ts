@@ -125,6 +125,17 @@ export function listMediaServers(): MediaServerSummary[] {
   return getDb().select().from(mediaServer).all().map(toSummary);
 }
 
+/** Lightweight existence check without decrypting tokens or counting rows. */
+export function hasMediaServer(): boolean {
+  return (
+    getDb()
+      .select({ id: mediaServer.id })
+      .from(mediaServer)
+      .limit(1)
+      .all().length > 0
+  );
+}
+
 /** A stored origin, for the client. Null means "not configured" or "unreadable". */
 export function readMediaServer(kind: MediaServerKind): MediaServerLocation | null {
   const row = getDb().select().from(mediaServer).where(eq(mediaServer.kind, kind)).get();
@@ -443,27 +454,30 @@ function mergeInto(map: Map<string, OwnedTitle>, row: OwnedRow): void {
 export function ownedForTitles(
   titles: Array<{ mediaType: "movie" | "tv"; tmdbId: number }>,
 ): Map<string, OwnedTitle> {
-  const wanted = new Set(titles.map((title) => `${title.mediaType}:${title.tmdbId}`));
-  if (wanted.size === 0) return new Map();
-
-  const ids = Array.from(new Set(titles.map((title) => title.tmdbId)));
-  const rows = getDb()
-    .select({
-      kind: mediaServer.kind,
-      mediaType: libraryItem.mediaType,
-      tmdbId: libraryItem.tmdbId,
-      seenAt: libraryItem.seenAt,
-      episodeCount: libraryItem.episodeCount,
-    })
-    .from(libraryItem)
-    .innerJoin(mediaServer, eq(libraryItem.mediaServerId, mediaServer.id))
-    .where(inArray(libraryItem.tmdbId, ids))
-    .all();
+  const idsByType = new Map<"movie" | "tv", Set<number>>([
+    ["movie", new Set()],
+    ["tv", new Set()],
+  ]);
+  for (const title of titles) idsByType.get(title.mediaType)?.add(title.tmdbId);
 
   const owned = new Map<string, OwnedTitle>();
-  for (const row of rows) {
-    if (!wanted.has(`${row.mediaType}:${row.tmdbId}`)) continue;
-    mergeInto(owned, row);
+  const db = getDb();
+  for (const [mediaType, ids] of idsByType) {
+    if (ids.size === 0) continue;
+    const rows = db
+      .select({
+        kind: mediaServer.kind,
+        mediaType: libraryItem.mediaType,
+        tmdbId: libraryItem.tmdbId,
+        seenAt: libraryItem.seenAt,
+        episodeCount: libraryItem.episodeCount,
+      })
+      .from(libraryItem)
+      .innerJoin(mediaServer, eq(libraryItem.mediaServerId, mediaServer.id))
+      .where(and(eq(libraryItem.mediaType, mediaType), inArray(libraryItem.tmdbId, [...ids])))
+      .all();
+
+    for (const row of rows) mergeInto(owned, row);
   }
   return owned;
 }

@@ -107,9 +107,25 @@ describe("requestedEpisodeCount", () => {
     ).toBeNull();
   });
 
+  it("includes specials when explicitly named in the scope", () => {
+    expect(requestedEpisodeCount(seasons, [0])).toBe(3);
+  });
+
+  it("skips announced zero-episode seasons when other seasons have episodes", () => {
+    expect(
+      requestedEpisodeCount(
+        [
+          { seasonNumber: 1, totalEpisodeCount: 10, episodeCount: 10 },
+          { seasonNumber: 2, totalEpisodeCount: 0, episodeCount: 0 },
+        ],
+        null,
+      ),
+    ).toBe(10);
+  });
+
   it("is null when the scope names no countable season", () => {
-    expect(requestedEpisodeCount(seasons, [0])).toBeNull();
     expect(requestedEpisodeCount(seasons, [9])).toBeNull();
+    expect(requestedEpisodeCount([{ seasonNumber: 2, totalEpisodeCount: 0, episodeCount: 0 }], [2])).toBeNull();
     expect(requestedEpisodeCount(null, null)).toBeNull();
     expect(requestedEpisodeCount([], null)).toBeNull();
   });

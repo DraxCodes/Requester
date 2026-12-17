@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/server/auth/session";
+import { loadEnv } from "@/server/env";
 import type { MediaType } from "@/server/metadata";
 import { approveRequest, cancelRequest, createRequest, declineRequest, hasSeenTitle, probeRequest, refreshRequest, toView } from "@/server/requests";
 
@@ -57,16 +58,18 @@ function parseBody(raw: unknown): Body | null {
   }
 
   const seasonsRaw = value.seasons;
-  const seasons =
-    Array.isArray(seasonsRaw) && seasonsRaw.length > 0 && seasonsRaw.length <= 60
-      ? [
-          ...new Set(
-            seasonsRaw.filter(
-              (entry): entry is number => typeof entry === "number" && Number.isInteger(entry) && entry >= 0 && entry <= 99,
-            ),
-          ),
-        ].sort((a, b) => a - b)
-      : null;
+  let seasons: number[] | null = null;
+  if (seasonsRaw !== undefined && seasonsRaw !== null) {
+    if (!Array.isArray(seasonsRaw) || seasonsRaw.length > 60) return null;
+    if (seasonsRaw.length > 0) {
+      for (const entry of seasonsRaw) {
+        if (typeof entry !== "number" || !Number.isInteger(entry) || entry < 0 || entry > 9999) {
+          return null;
+        }
+      }
+      seasons = [...new Set(seasonsRaw as number[])].sort((a, b) => a - b);
+    }
+  }
 
   const tvdbId = value.tvdbId;
   const cleanTvdbId =
@@ -85,9 +88,32 @@ function parseBody(raw: unknown): Body | null {
   return { mediaType: mediaType as MediaType, tmdbId, tvdbId: cleanTvdbId, intent, seasons, confirm, qualityProfileId };
 }
 
+function isTrustedOrigin(origin: string): boolean {
+  const env = loadEnv();
+  const allowed = new Set<string>([new URL(env.baseUrl).origin]);
+  for (const entry of env.trustedOrigins) {
+    try {
+      allowed.add(new URL(entry).origin);
+    } catch {
+      allowed.add(entry);
+    }
+  }
+  return allowed.has(origin);
+}
+
 export async function POST(request: Request) {
   const current = await getSessionUser();
   if (!current) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+
+  const origin = request.headers.get("origin");
+  if (origin !== null && !isTrustedOrigin(origin)) {
+    return NextResponse.json({ error: "Cross-site requests are not allowed." }, { status: 403 });
+  }
+
+  const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!contentType.startsWith("application/json")) {
+    return NextResponse.json({ error: "Content-Type must be application/json." }, { status: 415 });
+  }
 
   let raw: unknown;
   try {
@@ -106,15 +132,19 @@ export async function POST(request: Request) {
   }
 
   if (body.intent === "refresh") {
-    return NextResponse.json(toView(await refreshRequest(body)), { status: 200 });
+    return NextResponse.json(toView(await refreshRequest(body, {}, current)), { status: 200 });
   }
 
   if (body.intent === "probe") {
-    return NextResponse.json(toView(await probeRequest(body)), { status: 200 });
+    return NextResponse.json(toView(await probeRequest(body, {}, current)), { status: 200 });
   }
 
   if (body.intent === "cancel") {
-    return NextResponse.json(toView(await cancelRequest(body)), { status: 200 });
+    const cancelled = await cancelRequest(body, current);
+    if (cancelled.forbidden) {
+      return NextResponse.json({ error: "You cannot cancel this request." }, { status: 403 });
+    }
+    return NextResponse.json(toView(cancelled), { status: 200 });
   }
 
   // A decision belongs to an admin, and the route says so itself: the page's
@@ -131,6 +161,9 @@ export async function POST(request: Request) {
   }
 
   const state = await createRequest(body, current);
+  if (state.invalidQualityProfile) {
+    return NextResponse.json({ error: "That quality profile cannot be selected." }, { status: 400 });
+  }
   // A failure is still a 200: the sentence is the answer, and a 4xx/5xx here
   // would make the chip's own explanation look like a broken page.
   return NextResponse.json(toView(state), { status: 200 });

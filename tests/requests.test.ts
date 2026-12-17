@@ -3,7 +3,7 @@ import { getDb } from "@/server/db";
 import { saveApprovalSettings } from "@/server/capacity/approval";
 import { integration, mediaCache, request, user } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
-import { saveStoredDefaults } from "@/server/arr";
+import { saveStoredDefaults, resetLanguageProfileCache, resolveDefaults } from "@/server/arr";
 import { cancelRequest, createRequest, getRequestState, listRequests, probeRequest, reconcileInFlight, refreshRequest, resetSnapshots } from "@/server/requests";
 import { STATUS_TTL_MS } from "@/server/arr";
 
@@ -641,6 +641,10 @@ describe("the proactive probe", () => {
 });
 
 describe("cancel", () => {
+  const ADMIN = { id: "admin-1", role: "admin" as const };
+  const ALICE = { id: "user-1", role: "user" as const };
+  const BOB = { id: "user-2", role: "user" as const };
+
   const asked = () =>
     stub({
       "GET /api/v3/movie": () => ({ status: 200, body: [] }),
@@ -648,17 +652,44 @@ describe("cancel", () => {
       "POST /api/v3/movie": () => ({ status: 201, body: { ...MOVIE_DRAFT, id: 44 } }),
     });
 
-  it("takes the film back out of Radarr and keeps the row", async () => {
+  it("takes the film back out of Radarr, clears arrId, and keeps the row", async () => {
     configureRadarr();
     const first = asked();
     await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
 
     const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 202, body: {} }) });
-    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, ADMIN, { fetchImpl: removal.fetchImpl });
 
     expect(state.status).toBe("cancelled");
     expect(removal.calls).toContain("DELETE /api/v3/movie/44");
-    expect(getDb().select().from(request).get()?.status).toBe("cancelled");
+    const row = getDb().select().from(request).get();
+    expect(row?.status).toBe("cancelled");
+    expect(row?.arrId).toBeNull();
+  });
+
+  it("forbids cancelling another user's request or an arr-discovered row", async () => {
+    configureRadarr();
+    const first = asked();
+    await createRequest(
+      { mediaType: "movie", tmdbId: 603 },
+      { id: ALICE.id, name: "Alice", email: "a@test", role: "user" },
+      { fetchImpl: first.fetchImpl },
+    );
+
+    const denied = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, BOB, { fetchImpl: unreachable });
+    expect(denied.forbidden).toBe(true);
+    expect(getDb().select().from(request).get()?.status).toBe("requested");
+
+    // An arr-discovered title cannot be cancelled even by an admin.
+    getDb().delete(request).run();
+    const probed = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 1330, tmdbId: 603, hasFile: false }] }),
+      "GET /api/v3/movie/1330": () => ({ status: 200, body: { id: 1330, hasFile: false } }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0, records: [] } }),
+    });
+    await probeRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: probed.fetchImpl });
+    const deniedArr = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, ADMIN, { fetchImpl: unreachable });
+    expect(deniedArr.forbidden).toBe(true);
   });
 
   it("reads an already-removed title as removed", async () => {
@@ -667,7 +698,7 @@ describe("cancel", () => {
     await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
 
     const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 404, body: {} }) });
-    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, ADMIN, { fetchImpl: removal.fetchImpl });
 
     expect(state.status).toBe("cancelled");
   });
@@ -678,7 +709,7 @@ describe("cancel", () => {
     await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
 
     const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 500, body: {} }) });
-    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, ADMIN, { fetchImpl: removal.fetchImpl });
 
     expect(state.status).toBe("requested");
     expect(state.stale).toBe(true);
@@ -687,21 +718,30 @@ describe("cancel", () => {
 
   it("is harmless for a title nobody asked for", async () => {
     configureRadarr();
-    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: unreachable });
+    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, ADMIN, { fetchImpl: unreachable });
     expect(state.status).toBe("none");
     expect(getDb().select().from(request).all()).toHaveLength(0);
   });
 
-  it("can be asked for again once withdrawn", async () => {
+  it("can be asked for again once withdrawn, refreshing requester metadata", async () => {
     configureRadarr();
     const first = asked();
-    await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+    await createRequest(
+      { mediaType: "movie", tmdbId: 603 },
+      { id: ALICE.id, name: "Alice", email: "a@test", role: "user" },
+      { fetchImpl: first.fetchImpl },
+    );
 
     const removal = stub({ "DELETE /api/v3/movie/44": () => ({ status: 202, body: {} }) });
-    await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+    await cancelRequest({ mediaType: "movie", tmdbId: 603 }, ALICE, { fetchImpl: removal.fetchImpl });
 
-    const again = await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
+    const again = await createRequest(
+      { mediaType: "movie", tmdbId: 603 },
+      { id: BOB.id, name: "Bob", email: "b@test", role: "user" },
+      { fetchImpl: first.fetchImpl },
+    );
     expect(again.status).toBe("requested");
+    expect(getDb().select().from(request).get()?.requestedBy).toBe(BOB.id);
   });
 });
 
@@ -778,7 +818,7 @@ describe("reconcileInFlight", () => {
 });
 
 describe("cancel takes the download off the client first", () => {
-  it("clears the queue item before removing the film", async () => {
+  it("clears only matching queue items before removing the film", async () => {
     configureRadarr();
     const first = stub({
       "GET /api/v3/movie": () => ({ status: 200, body: [] }),
@@ -788,17 +828,180 @@ describe("cancel takes the download off the client first", () => {
     await createRequest({ mediaType: "movie", tmdbId: 603 }, null, { fetchImpl: first.fetchImpl });
 
     const removal = stub({
-      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 1, records: [{ id: 77, movieId: 44 }] } }),
+      "GET /api/v3/queue": () => ({
+        status: 200,
+        body: {
+          totalRecords: 2,
+          records: [
+            { id: 99, movieId: 999 },
+            { id: 77, movieId: 44 },
+          ],
+        },
+      }),
       "DELETE /api/v3/queue/77": () => ({ status: 200, body: {} }),
+      "DELETE /api/v3/queue/99": () => ({ status: 200, body: {} }),
       "DELETE /api/v3/movie/44": () => ({ status: 202, body: {} }),
     });
-    const state = await cancelRequest({ mediaType: "movie", tmdbId: 603 }, { fetchImpl: removal.fetchImpl });
+    const state = await cancelRequest(
+      { mediaType: "movie", tmdbId: 603 },
+      { id: "admin-1", role: "admin" },
+      { fetchImpl: removal.fetchImpl },
+    );
 
     expect(state.status).toBe("cancelled");
+    expect(removal.calls.some((call) => call.startsWith("DELETE /api/v3/queue/99"))).toBe(false);
     const queueIndex = removal.calls.findIndex((call) => call.startsWith("DELETE /api/v3/queue/77"));
     const movieIndex = removal.calls.findIndex((call) => call.startsWith("DELETE /api/v3/movie/44"));
     expect(queueIndex).toBeGreaterThanOrEqual(0);
     // The client has to be told before arr forgets which film it was fetching.
     expect(queueIndex).toBeLessThan(movieIndex);
+  });
+});
+
+describe("Sonarr continuing/season readiness, snapshot safety, blocked re-ask and languageprofile cache", () => {
+  beforeEach(() => {
+    resetSnapshots();
+    resetLanguageProfileCache();
+  });
+
+  it("marks a continuing show ready when all aired episodes (episodeCount) have files", async () => {
+    configureSonarr();
+    const { fetchImpl } = stub({
+      "GET /api/v3/series/lookup": () => ({ status: 200, body: [SERIES_LOOKUP_ENTRY] }),
+      "GET /api/v3/series": () => ({ status: 200, body: [] }),
+      "GET /api/v3/languageprofile": () => ({ status: 200, body: [] }),
+      "POST /api/v3/series": () => ({ status: 201, body: { ...SERIES_LOOKUP_ENTRY, id: 175 } }),
+      "GET /api/v3/series/175": () => ({
+        status: 200,
+        body: { id: 175, statistics: { episodeFileCount: 10, episodeCount: 10, totalEpisodeCount: 20 } },
+      }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0, records: [] } }),
+    });
+
+    await createRequest({ mediaType: "tv", tmdbId: 1399, tvdbId: 121361 }, null, { fetchImpl });
+    const state = await refreshRequest(
+      { mediaType: "tv", tmdbId: 1399 },
+      { fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 },
+    );
+    expect(state.status).toBe("ready");
+  });
+
+  it("evaluates seasonScope readiness strictly against requested seasons", async () => {
+    configureSonarr();
+    const draft = {
+      ...SERIES_LOOKUP_ENTRY,
+      seasons: [
+        { seasonNumber: 1, monitored: true },
+        { seasonNumber: 2, monitored: true },
+      ],
+    };
+    const { fetchImpl } = stub({
+      "GET /api/v3/series/lookup": () => ({ status: 200, body: [draft] }),
+      "GET /api/v3/series": () => ({ status: 200, body: [] }),
+      "GET /api/v3/languageprofile": () => ({ status: 200, body: [] }),
+      "POST /api/v3/series": () => ({ status: 201, body: { ...draft, id: 176 } }),
+      "GET /api/v3/series/176": () => ({
+        status: 200,
+        body: {
+          id: 176,
+          statistics: { episodeFileCount: 8, episodeCount: 18, totalEpisodeCount: 18 },
+          seasons: [
+            { seasonNumber: 1, statistics: { episodeFileCount: 8, episodeCount: 8, totalEpisodeCount: 8 } },
+            { seasonNumber: 2, statistics: { episodeFileCount: 0, episodeCount: 10, totalEpisodeCount: 10 } },
+          ],
+        },
+      }),
+      "GET /api/v3/queue": () => ({ status: 200, body: { totalRecords: 0, records: [] } }),
+    });
+
+    await createRequest({ mediaType: "tv", tmdbId: 1399, tvdbId: 121361, seasons: [1] }, null, { fetchImpl });
+    const state = await refreshRequest(
+      { mediaType: "tv", tmdbId: 1399 },
+      { fetchImpl, now: () => Date.now() + STATUS_TTL_MS + 1 },
+    );
+    expect(state.status).toBe("ready");
+  });
+
+  it("preserves downloading status when snapshot queue read fails and marks deleted titles stale", async () => {
+    configureRadarr();
+    const old = new Date(Date.now() - STATUS_TTL_MS - 10_000);
+    getDb()
+      .insert(request)
+      .values([
+        {
+          id: "r-dl",
+          mediaType: "movie",
+          tmdbId: 603,
+          arrId: 44,
+          status: "downloading",
+          statusCheckedAt: old,
+          statusStale: false,
+          lastError: null,
+          requestedBy: null,
+          origin: "asked",
+          createdAt: old,
+          updatedAt: old,
+        },
+        {
+          id: "r-gone",
+          mediaType: "movie",
+          tmdbId: 604,
+          arrId: 45,
+          status: "requested",
+          statusCheckedAt: old,
+          statusStale: false,
+          lastError: null,
+          requestedBy: null,
+          origin: "asked",
+          createdAt: old,
+          updatedAt: old,
+        },
+      ])
+      .run();
+
+    const library = stub({
+      "GET /api/v3/movie": () => ({ status: 200, body: [{ id: 44, hasFile: false }] }),
+      "GET /api/v3/queue": () => ({ status: 500, body: { message: "queue down" } }),
+    });
+
+    await reconcileInFlight({ fetchImpl: library.fetchImpl });
+    const rows = getDb().select().from(request).all();
+    const dl = rows.find((r) => r.id === "r-dl")!;
+    const gone = rows.find((r) => r.id === "r-gone")!;
+    expect(dl.status).toBe("downloading");
+    expect(gone.statusStale).toBe(true);
+    expect(gone.lastError).toBe("notfound");
+  });
+
+  it("honors setupBlock on re-askable rows when the integration is missing", () => {
+    const now = new Date();
+    getDb()
+      .insert(request)
+      .values({
+        id: "r-cancelled",
+        mediaType: "movie",
+        tmdbId: 603,
+        arrId: null,
+        status: "cancelled",
+        requestedBy: null,
+        origin: "asked",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const state = getRequestState("movie", 603);
+    expect(state.status).toBe("cancelled");
+    expect(state.blocked).toBe("unconfigured");
+  });
+
+  it("caches Sonarr v4 /languageprofile 404 per baseUrl to skip repeat round-trips", async () => {
+    configureSonarr();
+    const { fetchImpl, calls } = stub({});
+
+    await resolveDefaults("sonarr", { fetchImpl });
+    await resolveDefaults("sonarr", { fetchImpl });
+
+    expect(calls.filter((call) => call.includes("/languageprofile"))).toHaveLength(1);
   });
 });
