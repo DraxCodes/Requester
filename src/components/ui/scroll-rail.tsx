@@ -118,7 +118,7 @@ export function ScrollRail({
         data-rail={railId}
         onScroll={sync}
         className={cn(
-          "-mx-1 snap-x snap-mandatory overflow-x-auto px-1 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]",
+          "-mx-1 snap-x snap-mandatory scroll-px-1 overflow-x-auto px-1 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]",
           className,
         )}
       >

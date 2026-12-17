@@ -139,7 +139,7 @@ export default async function TitlePage({
   const seasons = title.seasons ?? [];
   const trailers = title.trailers ?? [];
   // SQLite only: the row this person may already have, or why they cannot ask.
-  const requestState = getRequestState(mediaType, tmdbId);
+  const requestState = getRequestState(mediaType, tmdbId, { actor: current });
   // One read for the whole season grid, and only when there is a grid to draw.
   // Null means the show has no episode index, so a card claims nothing.
   const seasonCounts = mediaType === "tv" && seasons.length > 0 ? seasonOwnership(tmdbId) : null;

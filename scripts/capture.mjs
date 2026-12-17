@@ -395,7 +395,9 @@ async function seasonPageState(page) {
       error: document.querySelector("[data-season-error]")?.textContent?.trim() ?? null,
       chip: document.querySelectorAll("[data-request-control]").length,
       stale: document.body.innerText.includes("Showing what we saved earlier"),
-      tryAgain: [...document.querySelectorAll("a")].some((node) => node.textContent?.trim() === "Try again"),
+      tryAgain: [...document.querySelectorAll("a, button")].some(
+        (node) => node.textContent?.trim() === "Try again",
+      ),
     };
   });
 }
@@ -907,7 +909,7 @@ try {
     return {
       heading: document.querySelector("main h1")?.textContent?.trim() ?? "",
       plex: text.includes("Plex isn’t configured."),
-      explains: text.includes("The vault reads its inventory from a Plex library."),
+      explains: text.includes("The vault reads its library inventory from Plex."),
       settings: [...document.querySelectorAll("main a")].some(
         (link) => link.getAttribute("href") === "/settings/integrations",
       ),
@@ -1603,13 +1605,14 @@ try {
     );
   }
   check(
-    "a seasonal page marks the current season and steps the genre menu aside",
+    "a seasonal page marks the current season and keeps the genre menu available to switch out",
     (christmasActive
       ? seasonal.seasonChips.filter((chip) => chip.current === "true").length === 1 &&
         seasonal.seasonChips.find((chip) => chip.current === "true")?.label === "Christmas"
       : seasonal.seasonChips.every((chip) => chip.current !== "true")) &&
-      seasonal.genreNav === 0 &&
-      seasonal.genreChips.length === 0,
+      seasonal.genreNav === 1 &&
+      seasonal.genreChips.length > 0 &&
+      seasonal.genreChips.every((chip) => chip.current !== "true"),
     `chips ${seasonal.seasonChips.map((chip) => `${chip.label}${chip.current ? " (current)" : ""}`).join(" / ") || "(none)"}; genre nav ${seasonal.genreNav}`,
   );
 
@@ -2458,9 +2461,9 @@ try {
     emptyOverview.chartText.replace(/\s+/g, " ").trim(),
   );
   check(
-    "the section nav names all five routes and marks Overview",
+    "the section nav names the four active admin routes and marks Overview",
     emptyOverview.sections.join("|") ===
-      "/settings|/settings/integrations|/settings/accounts|/settings/invitations|/settings/vault" &&
+      "/settings|/settings/integrations|/settings/accounts|/settings/vault" &&
       emptyOverview.current === "Overview",
     `${emptyOverview.current}: ${emptyOverview.sections.join(" / ")}`,
   );
@@ -2735,7 +2738,7 @@ try {
       invitations.text.includes("stores no") &&
       invitations.forms === 0 &&
       invitations.accountLinks === 1 &&
-      invitations.current === "Invites",
+      invitations.current === null,
     `${invitations.h1}: ${invitations.forms} form(s), ${invitations.accountLinks} account link(s), current ${invitations.current}`,
   );
   const invitationShots = await captureMatrix(
@@ -3155,9 +3158,9 @@ try {
     `on-air ${vaultBefore.sonarrUnchecked}, comparison ${vaultBefore.untrackedUnchecked}`,
   );
   check(
-    "the vault tab strip keeps all five admin routes",
+    "the vault tab strip keeps the four active admin routes",
     vaultBefore.tabs.join("|") ===
-      "/settings|/settings/integrations|/settings/accounts|/settings/invitations|/settings/vault",
+      "/settings|/settings/integrations|/settings/accounts|/settings/vault",
     vaultBefore.tabs.join(" / "),
   );
 
@@ -3725,10 +3728,10 @@ try {
     list.rows.map((row) => `${row.title}:${row.word}`).join(" / "),
   );
   check(
-    "each row leads with its title, only the failed one offers a retry, only a moving row offers Cancel",
+    "each row leads with its title, only the failed one offers a retry, active and pending rows offer Cancel",
     list.rows.every((row) => row.title.length > 0) &&
       list.rows.filter((row) => row.buttons.includes("Try again")).length === 1 &&
-      list.rows.filter((row) => row.buttons.includes("Cancel request")).length === 2,
+      list.rows.filter((row) => row.buttons.includes("Cancel request")).length === 3,
     list.rows.map((row) => `${row.title}:${row.buttons.join("+") || "—"}`).join(" / "),
   );
   check(
@@ -3843,8 +3846,8 @@ try {
 
   const menu375 = await openMenu("dark", 375);
   check(
-    "the account menu opens from the keyboard and holds exactly two items",
-    menu375.open && menu375.items.join("|") === "Requests|Sign out",
+    "the account menu opens from the keyboard and holds Browse, Requests and Sign out",
+    menu375.open && menu375.items.join("|") === "Browse|Requests|Sign out",
     menu375.items.join(" | "),
   );
   check(
@@ -3873,7 +3876,7 @@ try {
   const menu900 = await openMenu("light", 900);
   check(
     "the menu fits at 900 in the light theme too",
-    menu900.open && menu900.items.length === 2 && menu900.overflow <= 1 && (menu900.right ?? 99) <= 0,
+    menu900.open && menu900.items.length === 3 && menu900.overflow <= 1 && (menu900.right ?? 99) <= 0,
     `${menu900.items.length} items, overflow ${menu900.overflow}`,
   );
   await page.screenshot({ path: join(EVIDENCE_DIR, "account-menu-900-light.png") });
@@ -4306,7 +4309,7 @@ try {
   await page.goto(`${BASE_URL}/browse/tv/85077/season/3/episode/1`, { waitUntil: "networkidle" });
   const episodeError = await page.evaluate(() => ({
     error: document.querySelector("[data-episode-error]") !== null,
-    retry: [...document.querySelectorAll("a")].some((node) => node.textContent?.trim() === "Try again"),
+    retry: [...document.querySelectorAll("a, button")].some((node) => node.textContent?.trim() === "Try again"),
   }));
   check(
     "an episode that fails with nothing cached offers a retry",
@@ -4552,7 +4555,7 @@ try {
   const failedSearch = await page.evaluate(() => ({
     heading: document.querySelector("#results-heading")?.textContent?.trim() ?? "",
     says: document.body.innerText.includes("Search didn’t answer"),
-    retry: [...document.querySelectorAll("main a")].some((link) =>
+    retry: [...document.querySelectorAll("main a, main button")].some((link) =>
       (link.textContent ?? "").includes("Try again"),
     ),
     posters: document.querySelectorAll("main img[data-poster-image]").length,

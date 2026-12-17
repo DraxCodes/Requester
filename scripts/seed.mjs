@@ -442,10 +442,10 @@ export const CHRISTMAS_TOP_RATED_SERIES = [321777, 114649, 94587].map(fixture).f
 export const TITLE_RAIL_FIXTURES = {
   "similar:movie:634649": [284053, 580489, 566525, 791373].map(fixture).filter(Boolean),
   "person:1136406:cast": [634649, 284053, 580489, 512195].map(fixture).filter(Boolean),
-  "person:1168051:crew": [634649, 566525, 284053].map(fixture).filter(Boolean),
+  "person:1168051:crew": [634649, 566525, 284053, 438631].map(fixture).filter(Boolean),
   "similar:tv:85077": [84773, 213375, 254630, 279246].map(fixture).filter(Boolean),
   "person:1573670:cast": [85077, 37854, 84773].map(fixture).filter(Boolean),
-  "person:1573671:crew": [85077, 84773, 213375].map(fixture).filter(Boolean),
+  "person:1573671:crew": [85077, 84773, 213375, 456].map(fixture).filter(Boolean),
 };
 
 /**

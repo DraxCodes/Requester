@@ -1,9 +1,9 @@
 # Capture report
 
-- Commit: `f8010d2` + uncommitted changes
+- Commit: `d9bfb39` + uncommitted changes
 - Command: `npm run capture` (seam `verify.capture`)
 - Database: `data/verify/requester.db` (disposable, seeded by `npm run seed`)
-- Server: the real production build on http://localhost:3110, verify-only secrets
+- Server: the real production build on http://localhost:3114, verify-only secrets
 
 ## Screenshots
 
@@ -223,7 +223,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the vault before configuration at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the vault before configuration at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the vault before configuration at 900 light | 900 <= 900 |
-| PASS | the verify rows were seeded | 17 rows, 125 titles |
+| PASS | the verify rows were seeded | 17 rows, 127 titles |
 | PASS | the title-page discover rails were seeded | 6 rails |
 | PASS | a Plex test of the saved row leaves a past-tense stamp | stamp present |
 | PASS | the Plex block reports the last sync and its title and episode inventory | line present |
@@ -242,7 +242,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | every rail renders its titles | 2 posters of 3 / 19 posters of 19 / 12 posters of 12 / 12 posters of 12 |
 | PASS | every poster box is 2:3, the uncached show's placeholder included | 46 boxes |
 | PASS | the first rail decodes the posters it shows | 2 decoded |
-| PASS | a rail is wider than the screen, and the page is not | 440>343 / 2872>343 / 1808>343 / 1808>343, page overflow 0 |
+| PASS | a rail is wider than the screen, and the page is not | 448>351 / 2880>351 / 1816>351 / 1816>351, page overflow 0 |
 | PASS | the third poster is cut off, so the rail reads as a rail | 2 whole, 3 in view |
 | PASS | only the first rail's first four posters load eagerly | 2 eager / 43 lazy |
 | PASS | posters load through the app's proxy | /api/img/t/p/w342/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg, /api/img/t/p/w342/dB4EDhre2dsC2kxYDavyKWqLQwi.jpg |
@@ -263,7 +263,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | every browse poster sits in a 2:3 box | 49 boxes |
 | PASS | browse cards link to their title pages | 49 links |
 | PASS | only the first rail loads posters eagerly | 4 / 0 / 0 / 0 |
-| PASS | a rail is wider than the screen and the page is not | 2872>343 / 1808>343 / 1808>343 / 896>343, overflow 0 |
+| PASS | a rail is wider than the screen and the page is not | 2880>351 / 1816>351 / 1816>351 / 904>351, overflow 0 |
 | PASS | the third poster is cut off, so the rail reads as a rail | 2 whole, 3 in view |
 | PASS | browse offers three kinds and marks the current one | All (current) / Films / Series |
 | PASS | browse offers only the seasonal collections whose window is open | Christmas→/browse?season=christmas; active today christmas |
@@ -272,14 +272,14 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the genre rails render their seeded titles without repeating one | 3 / 1 / 3 / 3 / 3 / 3 |
 | PASS | the genre menu marks the chosen genre and offers the rest | All genres / Sci-Fi (current) / Action / Comedy / Drama / Crime / Animation / Family / Mystery / Documentary / Horror |
 | PASS | the genre page has no sort chip row; the cuts are sibling rails | (no sort chips) |
-| PASS | a genre card says its genre on the meta line | 2021 · Film · Sci-Fi / 2021 · Film · Sci-Fi / 2021 · Film · Action / 2022 · Series · Sci-Fi / 2006 · Film · Sci-Fi / 2006 · Film · Sci-Fi / 2009 · Film · Sci-Fi / 2022 · Series · Sci-Fi / 2017 · Series · Sci-Fi / 2011 · Series · Sci-Fi / 2018 · Film · Sci-Fi / 2013 · Film · Sci-Fi / 2015 · Film · Sci-Fi / 2015 · Series · Sci-Fi / 2005 · Series · Sci-Fi / 2020 · Series · Sci-Fi |
+| PASS | a genre card says its genre on the meta line | Dune / 2021 · Film · Sci-Fi / The Matrix Resurrections / 2021 · Film · Sci-Fi / Spider-Man: No Way Home / 2021 · Film · Action / The Lord of the Rings: The Rings of Power / 2022 · Series · Sci-Fi / The Prestige / 2006 · Film · Sci-Fi / Children of Men / 2006 · Film · Sci-Fi / Moon / 2009 · Film · Sci-Fi / Severance / 2022 · Series · Sci-Fi / Dark / 2017 · Series · Sci-Fi / Black Mirror / 2011 · Series · Sci-Fi / Annihilation / 2018 · Film · Sci-Fi / Gravity / 2013 · Film · Sci-Fi / Ex Machina / 2015 · Film · Sci-Fi / The Expanse / 2015 · Series · Sci-Fi / Doctor Who / 2005 · Series · Sci-Fi / Devs / 2020 · Series · Sci-Fi |
 | PASS | the upcoming deep link keeps its narrow two-rail meaning | Sci-fi films coming soon / Sci-fi & fantasy series coming soon |
 | PASS | the Upcoming rows render their seeded titles | 2 / 1 |
 | PASS | the type filter narrows a genre to its one-kind four cuts | Popular sci-fi films / Top rated sci-fi films / Hidden gem sci-fi films / Sci-fi films coming soon; All / Films (current) / Series |
 | PASS | an unknown genre falls back to the default page | Find something to watch; 4 rails |
 | PASS | More genres reaches a non-featured genre | Adventure→/browse?genre=adventure / Fantasy→/browse?genre=fantasy / History→/browse?genre=history / Kids→/browse?genre=kids / Music→/browse?genre=music / News→/browse?genre=news / Reality→/browse?genre=reality / Romance→/browse?genre=romance / Soap→/browse?genre=soap / Talk→/browse?genre=talk / Thriller→/browse?genre=thriller / TV Movie→/browse?genre=tv-movie / War→/browse?genre=war / Western→/browse?genre=western |
 | PASS | an in-season collection draws its four rails under the season heading | Christmas: Popular Christmas films:6 / Popular Christmas series:3 / Top rated Christmas films:3 / Top rated Christmas series:3 — “Films and series for the festive season.” |
-| PASS | a seasonal page marks the current season and steps the genre menu aside | chips Christmas (current); genre nav 0 |
+| PASS | a seasonal page marks the current season and keeps the genre menu available to switch out | chips Christmas (current); genre nav 1 |
 | PASS | the kind filter narrows a collection to its film rails | Popular Christmas films:6 / Top rated Christmas films:3; “Christmas films.” |
 | PASS | an out-of-season collection is a live URL that explains the window and calls TMDB nothing | season halloween: Halloween, 0 rails, 0 discover call(s) |
 | PASS | a film-only genre under Series says so instead of drawing an empty rail | 0 rails, films link true |
@@ -336,10 +336,10 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | a title page has a way back to browse |  |
 | PASS | cast is a rail of six cards, five proxy photos and one initials fallback | 6 cards, 5 photos, fallback ["MTMarisa TomeiAunt May"] |
 | PASS | every cast card holds a 4:5 box | 0.800 / 0.800 / 0.800 / 0.800 / 0.800 / 0.800 |
-| PASS | the cast rail overflows and its captions share a baseline | 752 > 343, tops 1048.6/1048.6/1048.6/1048.6/1048.6/1048.6 |
+| PASS | the cast rail overflows and its captions share a baseline | 760 > 351, tops 1048.6/1048.6/1048.6/1048.6/1048.6/1048.6 |
 | PASS | the cast rail's arrows are hidden where swipe is native | prev false, next false |
 | PASS | a title page offers three discovery rails, named for what they follow | More like this \| More with Tom Holland \| More from Jon Watts |
-| PASS | every discovery rail draws cards and never links back to the page it is on | 4 / 3 / 2 |
+| PASS | every discovery rail draws cards and never links back to the page it is on | 4 / 1 / 1 |
 | PASS | the trailer list names all three videos, in order, and fetches none yet | Official Trailer / Official Teaser Trailer / First 10 Minutes · requests 0 |
 | PASS | the cast rail scrolls from its own focus | focused true, scrollLeft 0 → 128 |
 | PASS | no horizontal overflow on a title page at 375 dark | 375 <= 375 |
@@ -348,7 +348,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on a title page at 900 light | 900 <= 900 |
 | PASS | opening the first trailer fetches that video and shows one player | https://www.youtube-nocookie.com/embed/JfVOs4VSpmA · open 1 |
 | PASS | opening a second trailer closes the first | https://www.youtube-nocookie.com/embed/rt-2cxAiPJk · open false,true,false |
-| PASS | at 900 the cast rail still overflows, keeps every 4:5 box and one baseline | 1012 > 852, tops 873.5/873.5/873.5/873.5/873.5/873.5 |
+| PASS | at 900 the cast rail still overflows, keeps every 4:5 box and one baseline | 1020 > 860, tops 873.5/873.5/873.5/873.5/873.5/873.5 |
 | PASS | at 900 the cast rail offers a forward arrow and no dead back arrow | {"rail":true,"scrollLeft":0,"scrollable":true,"prev":{"disabled":true,"shown":true},"next":{"disabled":false,"shown":true}} |
 | PASS | the cast rail's forward arrow scrolls and enables the back arrow | scrolled true, scrollLeft 160 |
 | PASS | the cast rail's back arrow returns to the start | scrollLeft 1 |
@@ -376,8 +376,8 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on integrations at 900 light | 900 <= 900 |
 | PASS | the overview leads with four zero numbers when nothing has been asked | Administration: week 0, pending 0, ready 0, failed 0 |
 | PASS | the empty overview draws its designed empty chart, not an axis of nothing | No requests in the last 8 weeks.The chart fills in as people ask.Browse titles |
-| PASS | the section nav names all five routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/invitations / /settings/vault |
-| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (10 of 10) |
+| PASS | the section nav names the four active admin routes and marks Overview | Overview: /settings / /settings/integrations / /settings/accounts / /settings/vault |
+| PASS | the health strip is a past-tense verdict, never a live status | muted: Not configured yet — TMDB, Radarr and Sonarr aren’t set up. Open integrationsTMDB not configured · Radarr not configured · Sonarr not configured · Schema current (11 of 11) |
 | PASS | the overview never says Connected | absent |
 | PASS | no horizontal overflow on the overview at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the overview at 900 dark | 900 <= 900 |
@@ -385,22 +385,22 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the overview at 900 light | 900 <= 900 |
 | PASS | your own account is named, offers no controls, and says why the last admin is protected | 0 select(s), ban false, sentence true |
 | PASS | creating an account names the person and clears the password | Dana Whitmore can sign in now with the password you set. / field cleared |
-| PASS | the new account survives a reload with its role | user / Dana WhitmoreUserdana@example.testRoleUserAdminSave roleBan |
+| PASS | the new account survives a reload with its role | user / Dana WhitmoreUserdana@example.testRoleUserAdminSave roleRese |
 | PASS | two accounts are one page, and the control still says how many | Showing 1–2 of 2 accounts |
 | PASS | a role change to admin is saved | admin |
 | PASS | and back to user | user |
-| PASS | ban asks first and names the consequence | Dana Whitmore User dana@example.test Role User Admin Save role Dana Whitmore will be signed out and can’t sign in until unbanned. Ban Dana Cancel |
+| PASS | ban asks first and names the consequence | Dana Whitmore User dana@example.test Role User Admin Save role Reset password Dana Whitmore will be signed out and can’t sign in until unbanned. Ban Dana Cancel |
 | PASS | a banned account reads Banned, offers Unban, and no role control | user, 0 select(s) |
 | PASS | unban restores the account without changing its role | user, banned false |
 | PASS | accounts page one shows ten of eleven and links forward | 10 cards · Showing 1–10 of 11 accountsPreviousPage 1 of 2Next · next /settings/accounts?page=2 |
 | PASS | accounts page two shows the last row with a way back | 1 card · Showing 11–11 of 11 accountsPreviousPage 2 of 2Next · prev /settings/accounts?page=1 |
 | PASS | an out-of-range page is clamped to the last page | Page 2 of 2 |
-| PASS | invitations states the current rule and stores no token | Invitations: 0 form(s), 1 account link(s), current Invites |
+| PASS | invitations states the current rule and stores no token | Invitations: 0 form(s), 1 account link(s), current null |
 | PASS | no horizontal overflow on invitations at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on invitations at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on invitations at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on invitations at 900 light | 900 <= 900 |
-| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (10 of 10 migrations) / UpdateUp to date · checked just nowCheck now |
+| PASS | the instance block names version, database and schema | Version0.1.0-verify / DatabaseC:\Users\joelp\code\Requester\data\verify\requester.db / SchemaCurrent (11 of 11 migrations) / UpdateUp to date · checked just nowCheck now |
 | PASS | the instance block names update availability without an action | UpdateUp to date · checked just nowCheck now |
 | PASS | a reload inside the freshness window does not check the feed again | 1 then 1 calls |
 | PASS | Check now names a newer release in place | 1 call(s) |
@@ -418,7 +418,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the stamp reads passed again once the address is restored | stamp present |
 | PASS | both integrations are saved and shown masked to their last four | ••••cdef / ••••3210 |
 | PASS | requests with no defaults offers one setup card per connected app | 2 cards: radarr, sonarr |
-| PASS | the setup form reads profiles and folders from each app | 19 radarr, 5 sonarr calls |
+| PASS | the setup form reads profiles and folders from each app | 21 radarr, 5 sonarr calls |
 | PASS | no horizontal overflow on the setup step at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the setup step at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the setup step at 375 light | 375 <= 375 |
@@ -435,11 +435,11 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the empty list at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the empty list at 900 light | 900 <= 900 |
 | PASS | the vault says Sonarr has not been checked rather than inventing an answer | on-air true, comparison true |
-| PASS | the vault tab strip keeps all five admin routes | /settings / /settings/integrations / /settings/accounts / /settings/invitations / /settings/vault |
+| PASS | the vault tab strip keeps the four active admin routes | /settings / /settings/integrations / /settings/accounts / /settings/vault |
 | PASS | Refresh reads Plex and Sonarr, and the answer names both | 5 plex, 2 sonarr |
 | PASS | the vault counts the matched films, series and episodes, and the week's plays | {"films":1,"series":2,"episodes":3,"plays":9} |
 | PASS | the genre breakdown leads with Drama across both kinds, with a real bar | Drama 3 (1 film · 2 series); width:100% |
-| PASS | on air labels its next-episode list and reports the continuing series | 1 series still airing · label true · One Piece · S1E4 The Pirate KingMon 21 Dec |
+| PASS | on air labels its next-episode list and reports the continuing series | 1 series still airing · label true · One Piece · S1E4 The Pirate KingTue 22 Dec |
 | PASS | popular this week names the most-played title and its count | Breaking Bad 4 (4 plays · Series) |
 | PASS | the vault lists the Plex series Sonarr is not tracking, and links it | 1 series is in Plex but not tracked in Sonarr. → Breaking Bad /browse/tv/1396 |
 | PASS | recently added lists the three stamped titles and not the unstamped one | 3 rows |
@@ -458,7 +458,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the chip flips to On its way and its box holds its width to within 1px | “On its way” · before 152px, during 152px, after 152px |
 | PASS | after the flip the chip is inert, is not the filled element, and has the focus | tag p, filled controls 0, focused true |
 | PASS | the flip is announced: the word lands in a polite live region | role status, aria-live polite, “On its way” |
-| PASS | the tap reached arr: the stub saw the lookup, the POST and the read-back | GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie/lookup?term=tmdb%3A634649 / POST /api/v3/movie |
+| PASS | the tap reached arr: the stub saw the lookup, the POST and the read-back | GET /api/v3/movie / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie?tmdbId=634649 / GET /api/v3/movie/lookup?term=tmdb%3A634649 / POST /api/v3/movie |
 | PASS | the chip never says released or ended | On its way |
 | PASS | the flip holds its box at 900 too, before, during and after the tap | “On its way” · before 152px, during 152px, after 152px |
 | PASS | a title Radarr already tracks says so after one probe, without a tap | Already in Radarr on p · 0 filled control(s) |
@@ -468,7 +468,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the already-in-arr chip at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the already-in-arr chip at 900 light | 900 <= 900 |
 | PASS | a poster card names the app that already tracks the title | In Radarr · radarr |
-| PASS | the card read SQLite instead of probing the title again | GET /api/v3/movie |
+| PASS | the card read SQLite instead of probing the title again | no arr call |
 | PASS | a row per request state, a waiting ask, and a series, was seeded | 6 rows |
 | PASS | the requested chip says “On its way” | On its way on p |
 | PASS | no horizontal overflow on the requested chip at 375 dark | 375 <= 375 |
@@ -482,7 +482,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the downloading chip at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the downloading chip at 900 light | 900 <= 900 |
 | PASS | the pending chip says “Waiting for approval” | Waiting for approval on p |
-| PASS | a waiting chip says an admin has to say yes, and is not a control | p:Waiting for approval — Waiting for approval /  / An admin has to say yes. |
+| PASS | a waiting chip says an admin has to say yes, and is not a control | p:Waiting for approval — Waiting for approval /  / An admin has to say yes. /  / Cancel request |
 | PASS | no horizontal overflow on the pending chip at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on the pending chip at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on the pending chip at 375 light | 375 <= 375 |
@@ -509,7 +509,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the status rule is the legend for the same counts, the waiting one included | On its way1Downloading1Waiting on you1Ready2Failed1 |
 | PASS | the populated overview still makes no live-status claim | absent |
 | PASS | the list shows every request with its word, newest first | The Lord of the Rings: The Rings of Power:Ready to watch / Encanto:On its way / Dune:Downloading / Tom & Jerry:Waiting for approval / Raya and the Last Dragon:Ready to watch / Zack Snyder's Justice League:Try again |
-| PASS | each row leads with its title, only the failed one offers a retry, only a moving row offers Cancel | The Lord of the Rings: The Rings of Power:— / Encanto:Cancel request / Dune:Cancel request / Tom & Jerry:— / Raya and the Last Dragon:— / Zack Snyder's Justice League:Try again |
+| PASS | each row leads with its title, only the failed one offers a retry, active and pending rows offer Cancel | The Lord of the Rings: The Rings of Power:— / Encanto:Cancel request / Dune:Cancel request / Tom & Jerry:Cancel request / Raya and the Last Dragon:— / Zack Snyder's Justice League:Try again |
 | PASS | the admin's queue names the waiting ask with its size and today's free space | Waiting for you: Tom & Jerry — Film · 2021 · asked by Alexandra · 4 hours ago — ≈ 12.3 GB · 500 GB free on /storage/Movies |
 | PASS | the queue sits above the cuts and offers Approve and Decline | Approve / Decline, above the list true |
 | PASS | the pair is visible once, and the failure is told in one shared sentence | pair “Radarr /storage/Movies · Sonarr /storage/TvShows · Change”, 1 failure sentence(s) |
@@ -519,10 +519,10 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | no horizontal overflow on the request list at 375 light | 375 <= 375 |
 | PASS | no horizontal overflow on the request list at 900 light | 900 <= 900 |
 | PASS | a failed row repairs in place from the list | Zack Snyder's Justice League /  / Film · 2021 · asked by Alexandra · 4 days ago /  / On its way /  / Cancel request |
-| PASS | the account menu opens from the keyboard and holds exactly two items | Requests \| Sign out |
+| PASS | the account menu opens from the keyboard and holds Browse, Requests and Sign out | Browse \| Requests \| Sign out |
 | PASS | the open menu fits the phone and the account name keeps its width | “Alexandra WhitmoreAlexandra Whitmore” at 56px, -16px past the right edge, overflow 0 |
 | PASS | Escape closes the menu and returns focus to the identity | open false, focus on summary true |
-| PASS | the menu fits at 900 in the light theme too | 2 items, overflow 0 |
+| PASS | the menu fits at 900 in the light theme too | 3 items, overflow 0 |
 | PASS | the key saved and came back masked to its last four |  |
 | PASS | a series follows its creator for the third rail | More like this \| More with Jonathan Roumie \| More from Dallas Jenkins |
 | PASS | a series page lists its seasons after the cast rail | {"heading":"Seasons","castBefore":true,"beforeTrailer":true} |
@@ -572,13 +572,13 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | an unknown or malformed episode URL is a 404 | 404 / 404 / 404 / 404 |
 | PASS | a rejected episode URL never reaches TMDB | 0 calls |
 | PASS | an empty season says so instead of rendering an empty list | {"rows":0,"empty":"TMDB lists no episodes for this season yet.","heading":"Specials","poster":null,"fallback":"S0"} |
-| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “23 Dec 2026” |
+| PASS | unaired episodes keep their date and are muted | 2 unaired of 8; “24 Dec 2026” |
 | PASS | a season that fails with nothing cached offers a retry | status 200, error shown, retry true |
 | PASS | an episode that fails with nothing cached offers a retry | error true, retry true |
 | PASS | a failed refresh keeps the cached episodes and says they are old | stale true, 8 rows |
 | PASS | a film, an unlisted season and a non-numeric season are all 404s | 404 / 404 / 404 |
 | PASS | a rejected season URL never reaches TMDB | 0 calls |
-| PASS | the shrunk cast rail still overflows at 900 with six 4:5 boxes | 1012 > 852 |
+| PASS | the shrunk cast rail still overflows at 900 with six 4:5 boxes | 1020 > 860 |
 | PASS | one failed rail keeps its heading and says why, beside the rails that worked | Popular this week:19 / Films in cinemas soon:12 / Airing this week:0 / Christmas picks:6 — “TMDB didn’t answer just now.” |
 | PASS | search names the query and renders the stub's titles | Results for “dune” — 2 posters |
 | PASS | search drops people and malformed results | filtered |
@@ -586,7 +586,7 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | search pagination names the next page | Page 1 of 2; /browse?q=dune&page=2 |
 | PASS | a search owns the page heading, the rails and the chips | Results for “dune” — 0 rails, 0 chip groups |
 | PASS | results offer a labelled way back to the rows | /browse |
-| PASS | search results are in the server HTML, not a client fetch | status 200, 25527 bytes |
+| PASS | search results are in the server HTML, not a client fetch | status 200, 25060 bytes |
 | PASS | no horizontal overflow on search results at 375 dark | 375 <= 375 |
 | PASS | no horizontal overflow on search results at 900 dark | 900 <= 900 |
 | PASS | no horizontal overflow on search results at 375 light | 375 <= 375 |
@@ -600,31 +600,31 @@ Reaching it needs a second sign-in inside the evidence run for one line of text,
 | PASS | the search reports a busy state while it runs | Searching… |
 | PASS | a search with no results offers a way back | line true, clear true, busy null |
 | PASS | every keyboard stop shows a focus ring on the shelf (`/`) | 59/59 |
-| PASS | every keyboard stop shows a focus ring on the admin overview (`/settings`) | 19/19 |
+| PASS | every keyboard stop shows a focus ring on the admin overview (`/settings`) | 18/18 |
 | PASS | every keyboard stop shows a focus ring on integrations (`/settings/integrations`) | 40/40 |
 | PASS | every keyboard stop shows a focus ring on accounts page 2 (`/settings/accounts?page=2`) | 17/17 |
-| PASS | every keyboard stop shows a focus ring on invitations (`/settings/invitations`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on the vault (`/settings/vault`) | 18/18 |
-| PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 74/74 |
+| PASS | every keyboard stop shows a focus ring on invitations (`/settings/invitations`) | 8/8 |
+| PASS | every keyboard stop shows a focus ring on the vault (`/settings/vault`) | 22/22 |
+| PASS | every keyboard stop shows a focus ring on browse rows (`/browse`) | 75/75 |
 | PASS | every keyboard stop shows a focus ring on browse results (`/browse?q=dune`) | 9/9 |
-| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 23/23 |
+| PASS | every keyboard stop shows a focus ring on a title (`/browse/movie/634649`) | 18/18 |
 | PASS | every keyboard stop shows a focus ring on a title that is ready (`/browse/movie/527774`) | 6/6 |
 | PASS | every keyboard stop shows a focus ring on a title asking for it (`/browse/movie/624860`) | 6/6 |
-| PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 26/26 |
+| PASS | every keyboard stop shows a focus ring on a series (`/browse/tv/85077`) | 22/22 |
 | PASS | every keyboard stop shows a focus ring on a season (`/browse/tv/85077/season/1`) | 13/13 |
-| PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 23/23 |
-| PASS | every keyboard stop shows a focus ring on the request list, empty (`/requests`) | 5/5 |
-| PASS | every keyboard stop shows a focus ring on the request defaults form (`/requests`) | 10/10 |
+| PASS | every keyboard stop shows a focus ring on the request list (`/requests`) | 24/24 |
+| PASS | every keyboard stop shows a focus ring on the request list, empty (`/requests`) | 7/7 |
+| PASS | every keyboard stop shows a focus ring on the request defaults form (`/requests`) | 12/12 |
 | PASS | the title keyboard pass reaches the cast rail and every trailer summary | cast reached · summaries Alexandra WhitmoreAlexandra Whitmore▾ / Official Trailer / Official Teaser Trailer / First 10 Minutes |
 | PASS | the series keyboard pass reaches all six season rows | 6 rows: 1 / 2 / 3 / 4 / 5 / 0 |
 | PASS | the season page's back link is the first content stop, with a ring | a:← The Chosen |
-| PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 59, browse 74 |
+| PASS | the keyboard pass reaches every rail and chip on both list pages | shelf 59, browse 75 |
 | PASS | the integrations tab order reaches both integrations | 40 stops, page / form / radarr / sonarr |
 | PASS | the accounts tab order reaches the add form and a role control | 17 stops |
-| PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Vault / Test a connection / 1Needs your decision / See all requests / Spider-Man: No Way Home / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Tom & Jerry / Manage accounts / Check now / Back to the shelf |
-| PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Invites / Vault / Add an account instead |
+| PASS | the overview tab order reaches the update check | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Vault / Test a connection / 1Needs your decision / See all requests / Spider-Man: No Way Home / Zack Snyder's Justice League / The Lord of the Rings: The Rings of Powe / Encanto / Dune / Manage accounts / Check now / Back to the shelf |
+| PASS | the invitations tab order offers the accounts link | Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / Overview / Integrations / Accounts / Vault / Add an account instead |
 | PASS | the chip is exactly one keyboard stop in the ask state | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:← Browse / button:Ask for it / a:Science Fiction |
 | PASS | an inert chip is not a keyboard stop | chip p:Ready to watch · stops Requester / Admin / Alexandra WhitmoreAlexandra Whitmore▾ / ← Browse / Animation / Adventure |
-| PASS | the list's retry is a keyboard stop | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:Tom & Jerry / button:Approve / button:Decline / a:All6 / a:Still coming2 / a:Ready2 / a:Mine6 / a:Newest first / a:Oldest first / a:Needs attention first / a:The Lord of the Rings: The Rings of Powe / a:Encanto / button:Cancel request / a:Dune / button:Cancel request / a:Tom & Jerry / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
+| PASS | the list's retry is a keyboard stop | a:Requester / a:Admin / summary:Alexandra WhitmoreAlexandra Whitmore▾ / a:Change / a:Tom & Jerry / button:Approve / button:Decline / a:All6 / a:Still coming3 / a:Ready2 / a:Mine6 / a:Newest first / a:Oldest first / a:Needs attention first / a:The Lord of the Rings: The Rings of Powe / a:Encanto / button:Cancel request / a:Dune / button:Cancel request / a:Tom & Jerry / button:Cancel request / a:Raya and the Last Dragon / a:Zack Snyder's Justice League / button:Try again |
 | PASS | signing out and back in returns to the shelf | / |
 | PASS | no console errors on the normal path |  |

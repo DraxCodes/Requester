@@ -259,12 +259,19 @@ export async function startArrStub({
           .split(",")
           .filter(Boolean)
           .map(Number);
-        const queued = ids.some((id) => Object.values(behaviour.movies).some((m) => m.arrId === id && m.queued));
+        const matches = Object.values(behaviour.movies).filter(
+          (m) => m.queued && (ids.length === 0 || ids.includes(m.arrId)),
+        );
+        const records = matches.map((m, index) => ({
+          id: index + 1,
+          movieId: m.arrId,
+          title: m.title ?? "Grabbing",
+        }));
         json(response, 200, {
           page: 1,
           pageSize: 10,
-          totalRecords: queued ? 1 : 0,
-          records: queued ? [{ id: 1, title: "Grabbing" }] : [],
+          totalRecords: records.length,
+          records,
         });
         return;
       }
@@ -272,9 +279,16 @@ export async function startArrStub({
 
     if (kind === "sonarr") {
       if (request.method === "GET" && path === "/api/v3/series/lookup") {
-        const tmdbId = Number((url.searchParams.get("term") ?? "").replace(/^tmdb:/, ""));
-        const entry = behaviour.series[tmdbId];
-        if (!Number.isInteger(tmdbId) || !entry) {
+        const term = url.searchParams.get("term") ?? "";
+        let entry = null;
+        if (term.startsWith("tvdb:")) {
+          const tvdbId = Number(term.replace(/^tvdb:/, ""));
+          entry = Object.values(behaviour.series).find((s) => s.tvdbId === tvdbId) ?? null;
+        } else {
+          const tmdbId = Number(term.replace(/^tmdb:/, ""));
+          entry = Number.isInteger(tmdbId) ? (behaviour.series[tmdbId] ?? null) : null;
+        }
+        if (!entry) {
           json(response, 200, []);
           return;
         }
@@ -342,12 +356,19 @@ export async function startArrStub({
           .split(",")
           .filter(Boolean)
           .map(Number);
-        const queued = ids.some((id) => Object.values(behaviour.series).some((s) => s.arrId === id && s.queued));
+        const matches = Object.values(behaviour.series).filter(
+          (s) => s.queued && (ids.length === 0 || ids.includes(s.arrId)),
+        );
+        const records = matches.map((s, index) => ({
+          id: index + 1,
+          seriesId: s.arrId,
+          title: s.title ?? "Grabbing",
+        }));
         json(response, 200, {
           page: 1,
           pageSize: 10,
-          totalRecords: queued ? 1 : 0,
-          records: queued ? [{ id: 1, title: "Grabbing" }] : [],
+          totalRecords: records.length,
+          records,
         });
         return;
       }

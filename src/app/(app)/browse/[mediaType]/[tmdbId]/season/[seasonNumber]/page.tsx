@@ -161,7 +161,7 @@ export default async function SeasonPage({
   // request and not a slice of the series one. Read from SQLite; no socket.
   const current = await getSessionUser();
   const isAdmin = current?.role === "admin";
-  const requestState = toView(getRequestState("tv", tmdbId));
+  const requestState = toView(getRequestState("tv", tmdbId, { actor: current, seasons: [seasonNumber] }));
   const backdrop = posterUrl(title.backdropPath, "w1280");
 
   // One SQLite read for the season. Nothing here opens a socket: the index was
