@@ -99,39 +99,56 @@ export function saveIntegration(input: SaveIntegrationInput): SaveIntegrationRes
   const url = normalizeArrBaseUrl(input.baseUrl);
   if (!url.ok) return { ok: false, error: url.error, field: "baseUrl" };
 
-  const existing = getDb().select().from(integration).where(eq(integration.type, type)).get();
   const secret = input.secret.trim();
-  if (!secret && !existing) {
-    return { ok: false, error: `Paste the ${integrationLabel(type)} API key first.`, field: "secret" };
-  }
-
   const now = new Date();
+  const db = getDb();
+
   try {
-    if (existing) {
-      getDb()
-        .update(integration)
-        .set({
-          label,
-          baseUrl: url.value,
-          ...(secret ? { secretEnc: encryptSecret(secret) } : {}),
-          updatedAt: now,
-        })
-        .where(eq(integration.id, existing.id))
-        .run();
-    } else {
-      getDb()
-        .insert(integration)
-        .values({
-          id: randomUUID(),
-          type,
-          label,
-          baseUrl: url.value,
-          secretEnc: encryptSecret(secret),
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-    }
+    const outcome = db.transaction((tx): SaveIntegrationResult => {
+      const existing = tx.select().from(integration).where(eq(integration.type, type)).get();
+      if (!existing && !secret) {
+        return { ok: false, error: `Paste the ${integrationLabel(type)} API key first.`, field: "secret" };
+      }
+
+      if (existing) {
+        const readable = secretMask(existing.secretEnc).readable;
+        if (!secret && !readable) {
+          return {
+            ok: false,
+            error: `The stored ${integrationLabel(type)} API key can’t be read with the current ENCRYPTION_KEY. Paste it again to replace it.`,
+            field: "secret",
+          };
+        }
+
+        const baseUrlChanged = existing.baseUrl !== url.value;
+        tx.update(integration)
+          .set({
+            label,
+            baseUrl: url.value,
+            ...(secret ? { secretEnc: encryptSecret(secret) } : {}),
+            ...(baseUrlChanged ? { qualityProfileId: null, rootFolder: null } : {}),
+            updatedAt: now,
+          })
+          .where(eq(integration.id, existing.id))
+          .run();
+      } else {
+        tx.insert(integration)
+          .values({
+            id: randomUUID(),
+            type,
+            label,
+            baseUrl: url.value,
+            secretEnc: encryptSecret(secret),
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      return { ok: true };
+    });
+
+    if (!outcome.ok) return outcome;
   } catch {
     return { ok: false, error: "Could not save the integration. Check the container logs." };
   }
@@ -140,4 +157,14 @@ export function saveIntegration(input: SaveIntegrationInput): SaveIntegrationRes
   // the only writer of that row, so no caller can forget to.
   clearCheckStamp(type);
   return { ok: true };
+}
+
+export function removeIntegration(type: IntegrationType): boolean {
+  const db = getDb();
+  const removed = db.transaction((tx) => {
+    const result = tx.delete(integration).where(eq(integration.type, type)).run();
+    return result.changes > 0;
+  });
+  clearCheckStamp(type);
+  return removed;
 }

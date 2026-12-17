@@ -32,11 +32,13 @@ export function healthFor({
   configured,
   stamps,
   schemaCurrent,
+  unreadable = [],
 }: {
   tmdbConfigured: boolean;
   configured: IntegrationType[];
   stamps: Record<IntegrationType, CheckStamp | null>;
   schemaCurrent: boolean;
+  unreadable?: string[];
 }): HealthVerdict {
   const failed = configured.filter((type) => stamps[type]?.ok === false);
   const untested = configured.filter((type) => stamps[type] === null);
@@ -52,6 +54,17 @@ export function healthFor({
         failed.length === 1
           ? `Needs attention — ${integrationLabel(failed[0]!)}’s last check failed.`
           : `Needs attention — last checks failed for ${joinNames(failed.map(integrationLabel))}.`,
+      href: "/settings/integrations",
+      linkLabel: "Open integrations",
+    };
+  }
+
+  if (unreadable.length > 0) {
+    return {
+      tone: "danger",
+      line: `Needs attention — ${joinNames(unreadable)} ${
+        unreadable.length === 1 ? "secret can’t" : "secrets can’t"
+      } be decrypted with the current ENCRYPTION_KEY.`,
       href: "/settings/integrations",
       linkLabel: "Open integrations",
     };

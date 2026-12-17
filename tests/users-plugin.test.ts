@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { getAuth } from "@/server/auth";
 import { createUserByAdmin } from "@/server/auth/bootstrap";
-import { changeRole, createAccount, setBanned, type Actor } from "@/server/auth/users";
+import { changeRole, createAccount, resetUserPassword, setBanned, type Actor } from "@/server/auth/users";
 import { getDb } from "@/server/db";
 import { session as sessionTable } from "@/server/db/schema";
 import { loadEnv } from "@/server/env";
@@ -111,5 +111,23 @@ describe("through the real plugin", () => {
     // …reads the new role on the next request. That is the whole reason the
     // panel may mutate without a re-auth step.
     expect(await sessionRole(memberAdminHeaders)).toBe("user");
+  });
+
+  it("resets a user's password via setUserPassword so the new password signs in", async () => {
+    const actor: Actor = { id: adminId, role: "admin" };
+    const newPassword = "brand new password 123";
+
+    const result = await resetUserPassword(actor, memberId, newPassword, { headers: adminHeaders });
+    expect(result.ok).toBe(true);
+
+    const oldSignIn = await getAuth().api.signInEmail({
+      body: { email: MEMBER.email, password: MEMBER.password },
+      headers: origin(),
+      asResponse: true,
+    });
+    expect(oldSignIn.ok).toBe(false);
+
+    const newHeaders = await signIn(MEMBER.email, newPassword);
+    expect(await sessionRole(newHeaders)).toBe("user");
   });
 });

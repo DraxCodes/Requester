@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -8,14 +8,26 @@ import { submitLogin, type LoginState } from "./actions";
 
 const initial: LoginState = null;
 
-export function LoginForm() {
+export function LoginForm({ next = "/" }: { next?: string }) {
   const [state, action, pending] = useActionState(submitLogin, initial);
+  const [email, setEmail] = useState("");
 
   return (
     <form action={action} className="space-y-5">
+      <input type="hidden" name="next" value={next} />
+
       <div className="space-y-2">
         <Label htmlFor="email">Email</Label>
-        <Input id="email" name="email" type="email" autoComplete="username" required autoFocus />
+        <Input
+          id="email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          required
+          autoFocus
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
       </div>
 
       <div className="space-y-2">

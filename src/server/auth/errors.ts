@@ -1,3 +1,5 @@
+import { LOGIN_RATE_LIMIT_MESSAGE } from "./rate-limit";
+
 /**
  * Turns a Better Auth failure into copy a person can act on.
  *
@@ -18,6 +20,9 @@ export function authErrorMessage(error: unknown): string {
     // the one person this message exists for.
     return "This address is not allowed to sign in. Open the app at its usual address, or add this one to TRUSTED_ORIGINS — the server log names it.";
   }
+  if (isRateLimited(error)) {
+    return LOGIN_RATE_LIMIT_MESSAGE;
+  }
   return "That email and password do not match.";
 }
 
@@ -29,4 +34,9 @@ export function authErrorCode(error: unknown): string | undefined {
 
 export function isInvalidOrigin(error: unknown): boolean {
   return authErrorCode(error) === "INVALID_ORIGIN";
+}
+
+export function isRateLimited(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return authErrorCode(error) === "TOO_MANY_REQUESTS" || status === 429;
 }

@@ -35,7 +35,7 @@ export default async function SetupPage({
     return (
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-6 py-16">
         <Card>
-          <CardTitle>Setup complete</CardTitle>
+          <CardTitle as="h1">Setup complete</CardTitle>
           <CardDescription className="mt-2">
             Your admin account exists and this page is now closed.
           </CardDescription>
@@ -54,7 +54,7 @@ export default async function SetupPage({
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-6 py-16">
       <div className="mb-8">
         <p className="text-xs uppercase tracking-[0.25em] text-muted">Requester</p>
-        <h2 className="mt-3 text-2xl font-semibold tracking-tight">Set up your instance</h2>
+        <h1 className="mt-3 text-2xl font-semibold tracking-tight">Set up your instance</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           One account, one time. After this, accounts are created from the admin panel.
         </p>

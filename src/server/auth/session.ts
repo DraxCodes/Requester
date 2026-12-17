@@ -21,7 +21,15 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session?.user) return null;
 
-  const record = session.user as { id: string; name: string; email: string; role?: string | null };
+  const record = session.user as {
+    id: string;
+    name: string;
+    email: string;
+    role?: string | null;
+    banned?: boolean | null;
+  };
+  if (record.banned) return null;
+
   return {
     id: record.id,
     name: record.name,

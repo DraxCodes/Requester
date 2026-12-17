@@ -66,8 +66,11 @@ export function SetupForm() {
           minLength={10}
           required
           aria-invalid={state?.field === "password" || undefined}
+          aria-describedby="password-hint"
         />
-        <p className="text-xs text-muted">At least 10 characters. It is hashed, never readable by anyone.</p>
+        <p id="password-hint" className="text-xs text-muted">
+          At least 10 characters. It is hashed, never readable by anyone.
+        </p>
       </div>
 
       {state?.error ? (

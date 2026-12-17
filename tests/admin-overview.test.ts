@@ -23,6 +23,7 @@ function addRequest(values: {
   mediaType?: "movie" | "tv";
   status?: "requested" | "downloading" | "ready" | "failed";
   createdAt: Date;
+  origin?: "asked" | "arr";
   requestedBy?: string | null;
   lastError?: string | null;
 }): string {
@@ -35,6 +36,7 @@ function addRequest(values: {
       tmdbId: tmdbId++,
       arrId: 1,
       status: values.status ?? "requested",
+      origin: values.origin ?? "asked",
       statusCheckedAt: null,
       statusStale: false,
       lastError: values.lastError ?? null,
@@ -222,6 +224,20 @@ describe("readOverview", () => {
     expect(overview.weeks).toHaveLength(8);
     expect(overview.weeks.every((week) => week.movie === 0 && week.tv === 0)).toBe(true);
     expect(overview.accounts).toEqual({ total: 1, admins: 1, banned: 0 });
+  });
+
+  it("excludes passive origin=arr probes from overview totals, statuses, and weekly buckets", () => {
+    addRequest({ status: "requested", origin: "asked", createdAt: new Date(NOW - 1_000) });
+    addRequest({ status: "ready", origin: "arr", createdAt: new Date(NOW - 2_000) });
+    addRequest({ status: "requested", origin: "arr", createdAt: new Date(NOW - 3_000) });
+
+    const overview = readOverview(NOW);
+
+    expect(overview.total).toBe(1);
+    expect(overview.thisWeek).toBe(1);
+    expect(overview.statuses.ready).toBe(0);
+    expect(overview.statuses.requested).toBe(1);
+    expect(overview.weeks[7]).toEqual({ start: startOfUtcWeek(NOW), movie: 1, tv: 0 });
   });
 });
 

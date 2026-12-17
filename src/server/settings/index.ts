@@ -3,17 +3,20 @@
  * is already masked; the plaintext stays behind these functions.
  */
 export {
+  clearTmdbCredential,
   credentialLabel,
   detectCredentialShape,
   getTmdbCredentialSummary,
   readTmdbCredential,
   saveTmdbCredential,
+  testTmdbCredential,
   type SaveTmdbResult,
   type TmdbCredentialSummary,
 } from "./tmdb";
 export {
   listIntegrations,
   readIntegrationSecret,
+  removeIntegration,
   saveIntegration,
   type IntegrationSummary,
   type IntegrationType,

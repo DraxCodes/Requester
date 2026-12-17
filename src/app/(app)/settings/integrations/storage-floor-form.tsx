@@ -42,7 +42,7 @@ export function StorageFloorForm({ floorGb }: { floorGb: number }) {
           type="number"
           inputMode="numeric"
           min={0}
-          max={100000}
+          max={1000000}
           step={1}
           defaultValue={String(floorGb)}
           className="w-28"

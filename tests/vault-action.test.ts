@@ -106,6 +106,20 @@ describe("only an admin can refresh the vault", () => {
     expect(result?.message).toContain("Synced 3 titles");
     expect(result?.message).toContain("Sonarr reported 1 series");
     expect(revalidateMock).toHaveBeenCalledWith("/settings/vault");
+    expect(revalidateMock).toHaveBeenCalledWith("/");
+    expect(revalidateMock).toHaveBeenCalledWith("/browse", "layout");
+    expect(revalidateMock).toHaveBeenCalledWith("/settings", "layout");
+  });
+
+  it("distinguishes Plex refused from unreachable", async () => {
+    sessionMock.mockResolvedValue({ id: "a1", name: "Admin", email: "a@test", role: "admin" });
+    integrationsMock.mockReturnValue([]);
+    plexMock.mockResolvedValue({ ok: false, failure: "refused" });
+
+    const result = await refreshVault(null, new FormData());
+
+    expect(result?.ok).toBe(false);
+    expect(result?.message).toContain("rejected the stored token");
   });
 
   it("says there is nothing to refresh when neither integration is configured", async () => {

@@ -4,16 +4,27 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth } from "@/server/auth";
 import { authErrorMessage, isInvalidOrigin } from "@/server/auth/errors";
+import {
+  checkAndRecordLoginAttempt,
+  clientIpFromHeaders,
+  LOGIN_RATE_LIMIT_MESSAGE,
+  safeLoginNext,
+} from "@/server/auth/rate-limit";
 
 export type LoginState = { error: string } | null;
 
 export async function submitLogin(_previous: LoginState, formData: FormData): Promise<LoginState> {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
+  const next = safeLoginNext(formData.get("next"));
 
   if (!email || !password) return { error: "Enter your email and password." };
 
   const requestHeaders = await headers();
+  const ip = clientIpFromHeaders(requestHeaders);
+  if (!checkAndRecordLoginAttempt({ ip, email })) {
+    return { error: LOGIN_RATE_LIMIT_MESSAGE };
+  }
 
   try {
     await getAuth().api.signInEmail({ body: { email, password }, headers: requestHeaders });
@@ -34,5 +45,5 @@ export async function submitLogin(_previous: LoginState, formData: FormData): Pr
     return { error: authErrorMessage(error) };
   }
 
-  redirect("/");
+  redirect(next);
 }

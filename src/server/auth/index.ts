@@ -46,6 +46,9 @@ function createAuth() {
     },
     advanced: {
       useSecureCookies: env.baseUrl.startsWith("https://"),
+      ipAddress: {
+        ipAddressHeaders: ["cf-connecting-ip", "x-real-ip", "x-forwarded-for"],
+      },
     },
     plugins: [
       admin({ defaultRole: "user", adminRoles: ["admin"] }),
@@ -57,14 +60,20 @@ function createAuth() {
 
 type Auth = ReturnType<typeof createAuth>;
 
-let instance: Auth | null = null;
+type GlobalWithAuth = typeof globalThis & {
+  __requesterAuth?: Auth;
+};
+
+const globalForAuth = globalThis as GlobalWithAuth;
 
 export function getAuth(): Auth {
-  if (!instance) instance = createAuth();
-  return instance;
+  if (globalForAuth.__requesterAuth) return globalForAuth.__requesterAuth;
+  const auth = createAuth();
+  globalForAuth.__requesterAuth = auth;
+  return auth;
 }
 
 /** Test-only: forces the next getAuth() to rebuild against a new environment. */
 export function resetAuthCache() {
-  instance = null;
+  globalForAuth.__requesterAuth = undefined;
 }

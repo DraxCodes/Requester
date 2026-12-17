@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   DEV_ACCOUNT,
   devAutoLoginEnabled,
@@ -7,6 +7,8 @@ import {
   devDatabaseIsIsolated,
 } from "../src/server/auth/dev-login";
 import { MIN_PASSWORD_LENGTH } from "../src/server/auth/passwords";
+import { resolveDevOrigin } from "../src/app/api/dev-sign-in/route";
+import { resetEnvCache } from "../src/server/env";
 
 /**
  * The whole safety of the dev auto sign-in rests on these predicates, so they
@@ -155,5 +157,46 @@ describe("dev startup messages", () => {
     const refusal = devAutoLoginRefusal({ ...DEV_ENV, DEV_AUTO_LOGIN: "1\n[requester] forged" });
     expect(refusal).not.toContain("\n");
     expect(refusal?.split("\n")).toHaveLength(1);
+  });
+});
+
+describe("resolveDevOrigin", () => {
+  const originalAllowed = process.env.DEV_ALLOWED_ORIGINS;
+  const originalTrusted = process.env.TRUSTED_ORIGINS;
+
+  afterEach(() => {
+    if (originalAllowed === undefined) delete process.env.DEV_ALLOWED_ORIGINS;
+    else process.env.DEV_ALLOWED_ORIGINS = originalAllowed;
+    if (originalTrusted === undefined) delete process.env.TRUSTED_ORIGINS;
+    else process.env.TRUSTED_ORIGINS = originalTrusted;
+    resetEnvCache();
+  });
+
+  function req(headers: Record<string, string>): Request {
+    return new Request("http://0.0.0.0:3001/api/dev-sign-in", { headers });
+  }
+
+  it("keeps localhost and 127.0.0.1 instead of forcing a Tailscale BASE_URL", () => {
+    expect(resolveDevOrigin(req({ host: "localhost:3001" }))).toBe("http://localhost:3001");
+    expect(resolveDevOrigin(req({ "x-forwarded-host": "127.0.0.1:3001", "x-forwarded-proto": "http" }))).toBe(
+      "http://127.0.0.1:3001",
+    );
+  });
+
+  it("accepts trustedOrigins and DEV_ALLOWED_ORIGINS", () => {
+    process.env.TRUSTED_ORIGINS = "https://tailscale.example.ts.net";
+    process.env.DEV_ALLOWED_ORIGINS = "http://192.168.1.50:3001";
+    resetEnvCache();
+
+    expect(
+      resolveDevOrigin(req({ "x-forwarded-host": "tailscale.example.ts.net", "x-forwarded-proto": "https" })),
+    ).toBe("https://tailscale.example.ts.net");
+    expect(resolveDevOrigin(req({ host: "192.168.1.50:3001" }))).toBe("http://192.168.1.50:3001");
+  });
+
+  it("falls back to BASE_URL when Host is missing, 0.0.0.0, or untrusted", () => {
+    expect(resolveDevOrigin(req({}))).toBe("https://requester.test");
+    expect(resolveDevOrigin(req({ host: "0.0.0.0:3001" }))).toBe("https://requester.test");
+    expect(resolveDevOrigin(req({ host: "evil.example" }))).toBe("https://requester.test");
   });
 });

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { safeEqual, sha256 } from "@/server/crypto";
 import { getDb } from "@/server/db";
 import { account, bootstrap, user } from "@/server/db/schema";
@@ -79,20 +79,26 @@ export type SetupResult =
   | { ok: true; userId: string }
   | { ok: false; error: string; field?: "token" | "name" | "email" | "password" };
 
-function recordFailedAttempt(): void {
-  const db = getDb();
-  const row = db.select().from(bootstrap).where(eq(bootstrap.id, BOOTSTRAP_ID)).get();
-  if (!row) return;
+class AlreadySetupError extends Error {}
+class TokenUnavailableError extends Error {}
 
-  const attempts = row.attempts + 1;
-  if (attempts >= MAX_ATTEMPTS) {
-    db.delete(bootstrap).where(eq(bootstrap.id, BOOTSTRAP_ID)).run();
-    return;
-  }
-  db.update(bootstrap)
-    .set({ attempts })
-    .where(eq(bootstrap.id, BOOTSTRAP_ID))
-    .run();
+function recordFailedAttempt(): boolean {
+  const db = getDb();
+  return db.transaction((tx) => {
+    const updated = tx
+      .update(bootstrap)
+      .set({ attempts: sql`${bootstrap.attempts} + 1` })
+      .where(eq(bootstrap.id, BOOTSTRAP_ID))
+      .returning({ attempts: bootstrap.attempts })
+      .get();
+
+    if (!updated) return true;
+    if (updated.attempts >= MAX_ATTEMPTS) {
+      tx.delete(bootstrap).where(eq(bootstrap.id, BOOTSTRAP_ID)).run();
+      return true;
+    }
+    return false;
+  });
 }
 
 export type SetupInput = {
@@ -115,8 +121,14 @@ export async function completeSetup(input: SetupInput): Promise<SetupResult> {
   }
 
   if (!safeEqual(sha256(input.token.trim()), row.tokenHash)) {
-    recordFailedAttempt();
-    return { ok: false, error: "That token does not match. Check the container logs.", field: "token" };
+    const lockedOut = recordFailedAttempt();
+    return {
+      ok: false,
+      error: lockedOut
+        ? "Too many failed attempts. Restart the container to generate a new setup token."
+        : "That token does not match. Check the container logs.",
+      field: "token",
+    };
   }
 
   const name = input.name.trim();
@@ -137,6 +149,19 @@ export async function completeSetup(input: SetupInput): Promise<SetupResult> {
 
   try {
     db.transaction((tx) => {
+      const existingUsers = tx.select({ n: sql<number>`count(*)` }).from(user).all()[0]?.n ?? 0;
+      if (existingUsers > 0) {
+        throw new AlreadySetupError();
+      }
+
+      const deleted = tx
+        .delete(bootstrap)
+        .where(and(eq(bootstrap.id, BOOTSTRAP_ID), eq(bootstrap.tokenHash, row.tokenHash)))
+        .run();
+      if (deleted.changes !== 1) {
+        throw new TokenUnavailableError();
+      }
+
       tx.insert(user)
         .values({
           id: userId,
@@ -161,10 +186,18 @@ export async function completeSetup(input: SetupInput): Promise<SetupResult> {
           updatedAt: now,
         })
         .run();
-
-      tx.delete(bootstrap).where(eq(bootstrap.id, BOOTSTRAP_ID)).run();
     });
   } catch (error) {
+    if (error instanceof AlreadySetupError) {
+      return { ok: false, error: "This instance is already set up." };
+    }
+    if (error instanceof TokenUnavailableError) {
+      return {
+        ok: false,
+        error: "No setup token is active. Restart the container to generate one.",
+        field: "token",
+      };
+    }
     const message = error instanceof Error ? error.message : "";
     if (message.includes("UNIQUE") || message.includes("unique")) {
       return { ok: false, error: "An account with that email already exists.", field: "email" };

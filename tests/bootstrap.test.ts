@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { ensureBootstrapToken, setupRequired, completeSetup } from "@/server/auth/bootstrap";
+import {
+  completeSetup,
+  ensureBootstrapToken,
+  MAX_ATTEMPTS,
+  setupRequired,
+} from "@/server/auth/bootstrap";
 import { getDb } from "@/server/db";
 import { account, bootstrap, user } from "@/server/db/schema";
 
@@ -73,6 +78,43 @@ describe("first-admin bootstrap", () => {
 
   it("clears the bootstrap row once a user exists", () => {
     expect(ensureBootstrapToken()).toBeNull();
+    expect(getDb().select().from(bootstrap).all()).toHaveLength(0);
+  });
+
+  it("locks out immediately on the 10th failed token attempt", async () => {
+    getDb().delete(account).run();
+    getDb().delete(user).run();
+    getDb().delete(bootstrap).run();
+
+    const token = ensureBootstrapToken()!;
+    expect(token).toHaveLength(64);
+
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt += 1) {
+      const res = await completeSetup({ ...ADMIN, token: "0".repeat(64) });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error).toContain("does not match");
+    }
+
+    const tenth = await completeSetup({ ...ADMIN, token: "0".repeat(64) });
+    expect(tenth.ok).toBe(false);
+    if (!tenth.ok) expect(tenth.error).toContain("Too many failed attempts");
+    expect(getDb().select().from(bootstrap).all()).toHaveLength(0);
+  });
+
+  it("allows only one concurrent completeSetup call to create the first admin", async () => {
+    getDb().delete(account).run();
+    getDb().delete(user).run();
+    getDb().delete(bootstrap).run();
+
+    const token = ensureBootstrapToken()!;
+    const results = await Promise.all([
+      completeSetup({ ...ADMIN, email: "first@example.test", token }),
+      completeSetup({ ...ADMIN, email: "second@example.test", token }),
+    ]);
+
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok)).toHaveLength(1);
+    expect(getDb().select().from(user).all()).toHaveLength(1);
     expect(getDb().select().from(bootstrap).all()).toHaveLength(0);
   });
 });

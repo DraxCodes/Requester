@@ -80,8 +80,7 @@ export function WeeklyChart({ weeks, historyTotal }: { weeks: WeekBucket[]; hist
             aria-hidden="true"
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             role="presentation"
-            preserveAspectRatio="none"
-            className="mt-2 h-24 w-full sm:h-28"
+            className="mt-2 h-auto w-full"
           >
             <line
               x1="0"
@@ -140,6 +139,15 @@ export function WeeklyChart({ weeks, historyTotal }: { weeks: WeekBucket[]; hist
               </span>
             ))}
           </div>
+
+          <ul className="sr-only">
+            {weeks.map((week) => (
+              <li key={week.start}>
+                Week of {weekLabel(week.start)}: {plural(week.movie, "film", "films")},{" "}
+                {plural(week.tv, "series", "series")}
+              </li>
+            ))}
+          </ul>
 
           <figcaption className="mt-2">
             <p className="text-sm text-foreground" data-chart-caption>

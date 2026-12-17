@@ -77,6 +77,15 @@ describe("healthFor", () => {
     expect(verdict.linkLabel).toBe("Open integrations");
   });
 
+  it("treats unreadable secrets as danger instead of healthy", () => {
+    const verdict = call({ unreadable: ["TMDB"] });
+
+    expect(verdict.tone).toBe("danger");
+    expect(verdict.line).toContain("TMDB");
+    expect(verdict.line).toContain("ENCRYPTION_KEY");
+    expect(verdict.href).toBe("/settings/integrations");
+  });
+
   it("never says Connected in any branch", () => {
     const lines = [
       call().line,
