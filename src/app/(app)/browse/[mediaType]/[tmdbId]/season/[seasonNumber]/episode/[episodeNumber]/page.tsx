@@ -229,7 +229,7 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
               <span
                 aria-hidden="true"
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  episodeStatus === "on-plex" ? "bg-[#e5a00d]" : "bg-muted"
+                  episodeStatus === "on-plex" ? "bg-success" : "bg-muted"
                 }`}
               />
               {episodeStatus === "on-plex" ? "On Plex" : "Not in library"}
