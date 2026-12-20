@@ -31,9 +31,11 @@ vi.mock("@/server/notify", () => ({
 const testPlexMock = vi.fn();
 const syncPlexMock = vi.fn();
 const writeMediaCheckMock = vi.fn();
+const clearMediaCheckMock = vi.fn();
 const listMediaServersMock = vi.fn();
 
 vi.mock("@/server/library", () => ({
+  clearMediaCheck: (...args: unknown[]) => clearMediaCheckMock(...args),
   listMediaServers: () => listMediaServersMock(),
   mediaTestMessage: (res: { ok: boolean }) => (res.ok ? "Plex ok" : "Plex failed"),
   normalizeMediaServerUrl: (raw: string) => ({ ok: true, value: raw.replace(/\/+$/, "") }),
@@ -47,6 +49,7 @@ import {
   resetAccountPassword,
   saveApproval,
   saveArr,
+  saveIntegrationDefaults,
   saveNotify,
   savePlex,
   saveStorageFloor,
@@ -55,8 +58,9 @@ import {
   updateRole,
 } from "../src/app/(app)/settings/actions";
 import { getDb } from "@/server/db";
-import { appSetting, integration } from "@/server/db/schema";
+import { appSetting, integration, mediaServer } from "@/server/db/schema";
 import { saveIntegration } from "@/server/settings";
+import { storedDefaults } from "@/server/arr";
 
 function form(entries: Record<string, string>): FormData {
   const fd = new FormData();
@@ -77,9 +81,11 @@ beforeEach(() => {
   testPlexMock.mockReset();
   syncPlexMock.mockReset();
   writeMediaCheckMock.mockReset();
+  clearMediaCheckMock.mockReset();
   listMediaServersMock.mockReset();
   getDb().delete(appSetting).run();
   getDb().delete(integration).run();
+  getDb().delete(mediaServer).run();
 });
 
 describe("saveApproval confirmation copy", () => {
@@ -239,5 +245,59 @@ describe("settings revalidation, Plex exfiltration guard, and TMDB test/remove",
 
     const removed = await saveTmdb(null, form({ intent: "remove" }));
     expect(removed).toEqual({ kind: "remove", ok: true, message: "TMDB key removed." });
+  });
+
+  it("removes the stored Plex row and clears its check stamp", async () => {
+    const now = new Date();
+    getDb()
+      .insert(mediaServer)
+      .values({
+        id: "plex-row",
+        kind: "plex",
+        label: "Plex",
+        baseUrl: "http://plex:32400",
+        secretEnc: "enc",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const removed = await savePlex(null, form({ intent: "remove" }));
+    expect(removed).toEqual({ kind: "remove", ok: true, message: "Plex removed." });
+    expect(getDb().select().from(mediaServer).all()).toHaveLength(0);
+    expect(clearMediaCheckMock).toHaveBeenCalledWith("plex");
+    expect(revalidateMock).toHaveBeenCalledWith("/settings", "layout");
+    expect(revalidateMock).toHaveBeenCalledWith("/");
+    expect(revalidateMock).toHaveBeenCalledWith("/browse", "layout");
+  });
+
+  it("validates and saves integration request defaults", async () => {
+    const missing = await saveIntegrationDefaults(
+      null,
+      form({ type: "radarr", qualityProfileId: "1", rootFolder: "/movies" }),
+    );
+    expect(missing?.ok).toBe(false);
+
+    saveIntegration({
+      type: "radarr",
+      label: "Radarr",
+      baseUrl: "http://radarr:7878",
+      secret: "radarr-key-123456",
+    });
+
+    const badProfile = await saveIntegrationDefaults(
+      null,
+      form({ type: "radarr", qualityProfileId: "0", rootFolder: "/movies" }),
+    );
+    expect(badProfile?.ok).toBe(false);
+
+    const saved = await saveIntegrationDefaults(
+      null,
+      form({ type: "radarr", qualityProfileId: "4", rootFolder: "/movies" }),
+    );
+    expect(saved).toEqual({ kind: "save", ok: true, message: "Radarr defaults saved." });
+    expect(storedDefaults("radarr")).toEqual({ qualityProfileId: 4, rootFolder: "/movies" });
+    expect(revalidateMock).toHaveBeenCalledWith("/settings/integrations");
+    expect(revalidateMock).toHaveBeenCalledWith("/requests");
   });
 });

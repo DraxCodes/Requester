@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { AdminSectionNav } from "@/components/admin/section-nav";
 import { requireAdmin } from "@/server/auth/session";
 import { decryptSecret } from "@/server/crypto";
@@ -13,20 +14,22 @@ import {
   getTmdbCredentialSummary,
   listIntegrations,
   readCheckStamp,
+  relativeTime,
   type IntegrationSummary,
 } from "@/server/settings";
 import { readSetting } from "@/server/settings/store";
 import { INTEGRATION_TYPES, integrationLabel, type IntegrationType } from "@/lib/integration";
-import { diskspaceLine } from "@/server/arr";
+import { failureSentence } from "@/lib/request-copy";
+import { diskspaceLine, formatBytes, listChoices, storedDefaults } from "@/server/arr";
 import { readCapacity, type Capacity } from "@/server/capacity";
 import { approximate } from "@/server/capacity/estimate";
 import { readStorageFloorGb } from "@/server/capacity/floor";
 import { readApprovalSettings } from "@/server/capacity/approval";
-import { storedDefaults } from "@/server/arr";
 import { NOTIFY_WEBHOOK_KEY, notifySummary } from "@/server/notify";
 import { NotifyForm } from "./notify-form";
 import { StorageFloorForm } from "./storage-floor-form";
 import { ApprovalForm } from "./approval-form";
+import { DefaultsForm } from "./defaults-form";
 import { PresetsForm } from "./presets-form";
 import { SettingsForm, type ArrCheckValue, type IntegrationFormValue } from "../settings-form";
 
@@ -68,6 +71,114 @@ function storedNotifyIsReadable(): boolean {
   } catch {
     return false;
   }
+}
+
+async function RequestDefaultsList({
+  configuredTypes,
+}: {
+  configuredTypes: IntegrationType[];
+}) {
+  if (configuredTypes.length === 0) {
+    return <p className="mt-3 text-sm text-muted">Connect Radarr or Sonarr to choose defaults.</p>;
+  }
+
+  const rows = await Promise.all(
+    configuredTypes.map(async (type) => {
+      const current = storedDefaults(type);
+      const choices = await listChoices(type);
+      return { type, current, choices };
+    }),
+  );
+
+  return (
+    <div className="mt-3 space-y-3">
+      {rows.map(({ type, current, choices }) => {
+        if (!choices.ok) {
+          const name = integrationLabel(type);
+          return (
+            <div
+              key={type}
+              className="rounded-[calc(var(--radius)-0.25rem)] border border-border bg-surface p-4 text-sm"
+              data-request-defaults={type}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-semibold tracking-tight text-foreground">{name}</h3>
+                <Link
+                  href="/requests?setup=1"
+                  className="rounded text-xs text-foreground underline underline-offset-4 hover:text-accent"
+                >
+                  Configure
+                </Link>
+              </div>
+              <p className="mt-1 text-muted">
+                {current
+                  ? `Profile #${current.qualityProfileId} · ${current.rootFolder}`
+                  : "Not set yet."}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-danger">
+                {failureSentence(choices.failure, type, { isAdmin: true })}
+              </p>
+            </div>
+          );
+        }
+
+        return (
+          <DefaultsForm
+            key={type}
+            type={type}
+            current={current}
+            qualityProfiles={choices.choices.qualityProfiles}
+            rootFolders={choices.choices.rootFolders.map((folder) => ({
+              path: folder.path,
+              freeLabel: `${formatBytes(folder.freeSpace)} free`,
+            }))}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function RequestDefaultsFallback({
+  configuredTypes,
+}: {
+  configuredTypes: IntegrationType[];
+}) {
+  if (configuredTypes.length === 0) {
+    return <p className="mt-3 text-sm text-muted">Connect Radarr or Sonarr to choose defaults.</p>;
+  }
+
+  return (
+    <div className="mt-3 space-y-3">
+      {configuredTypes.map((type) => {
+        const current = storedDefaults(type);
+        return (
+          <div
+            key={type}
+            className="rounded-[calc(var(--radius)-0.25rem)] border border-border bg-surface p-4 text-sm"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-semibold tracking-tight text-foreground">
+                {integrationLabel(type)}
+              </h3>
+              <Link
+                href="/requests?setup=1"
+                className="rounded text-xs text-foreground underline underline-offset-4 hover:text-accent"
+              >
+                Configure
+              </Link>
+            </div>
+            <p className="mt-1 text-muted">
+              {current
+                ? `Profile #${current.qualityProfileId} · ${current.rootFolder}`
+                : "Not set yet."}
+            </p>
+            <p className="mt-1 text-xs text-muted">Loading profiles and folders…</p>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 async function StorageCapacityList({
@@ -136,7 +247,10 @@ export default async function IntegrationsPage() {
   const configuredTypes = INTEGRATION_TYPES.filter((type) => integrations.some((row) => row.type === type));
 
   const plexCheckValue: ArrCheckValue = {
-    line: mediaCheckLine(plex, plexCheck, now),
+    line:
+      plex && plexCheck === null && plex.lastSyncedAt !== null && plex.lastSyncError === null
+        ? `Synced ${relativeTime(plex.lastSyncedAt.getTime(), now)} · connection working`
+        : mediaCheckLine(plex, plexCheck, now),
     failed: plex !== null && plexCheck !== null && !plexCheck.ok,
   };
   const plexSyncValue: ArrCheckValue = {
@@ -175,6 +289,18 @@ export default async function IntegrationsPage() {
             plexSync={plexSyncValue}
           />
         </div>
+
+        <section aria-labelledby="defaults-heading" className="mt-10">
+          <h2 id="defaults-heading" className="text-lg font-semibold tracking-tight text-foreground">
+            Request defaults
+          </h2>
+          <p className="mt-1 max-w-[58ch] text-sm leading-relaxed text-muted">
+            The quality profile and root folder every new request uses in each app.
+          </p>
+          <Suspense fallback={<RequestDefaultsFallback configuredTypes={configuredTypes} />}>
+            <RequestDefaultsList configuredTypes={configuredTypes} />
+          </Suspense>
+        </section>
 
         <section aria-labelledby="presets-heading" className="mt-10">
           <h2 id="presets-heading" className="text-lg font-semibold tracking-tight text-foreground">
