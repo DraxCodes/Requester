@@ -28,16 +28,26 @@ export function SeasonList({
   tmdbId,
   seasons,
   ownership,
+  allOwned = false,
   sourceLabel = "Plex",
 }: {
   tmdbId: number;
   seasons: Season[];
   ownership: Map<number, number> | null;
+  allOwned?: boolean;
   sourceLabel?: string;
 }) {
   if (seasons.length === 0) return null;
 
   const single = seasons.length === 1;
+  const regularSeasons = seasons.filter((season) => season.number > 0);
+  const inferredAllOwned =
+    ownership !== null &&
+    regularSeasons.length > 0 &&
+    regularSeasons.every(
+      (season) => season.episodeCount > 0 && (ownership.get(season.number) ?? 0) >= season.episodeCount,
+    );
+  const hideScopeCopy = allOwned || inferredAllOwned;
 
   return (
     <section
@@ -73,10 +83,13 @@ export function SeasonList({
 
       {/* The cards say "season" and the chip says "series"; without this line the
           cards read as something to choose before asking. It states a fact and
-          offers no control — lane 2's request path is unchanged. */}
-      <p data-season-scope="" className="mt-4 text-sm text-muted">
-        Asking for a series requests every season.
-      </p>
+          offers no control — lane 2's request path is unchanged. Hidden once
+          the series is already fully owned on Plex. */}
+      {hideScopeCopy ? null : (
+        <p data-season-scope="" className="mt-4 text-sm text-muted">
+          Asking for a series requests every season.
+        </p>
+      )}
     </section>
   );
 }

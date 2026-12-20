@@ -10,10 +10,10 @@ import { AvailabilityTag } from "./availability-tag";
 /**
  * One title on the wall, and the way into its detail page.
  *
- * The box is sized by `aspect-[2/3]` before any bytes arrive, and both images
- * fill it absolutely, so the grid is complete at first paint and nothing moves
- * when the posters land. The w92 image sits behind a blur as the placeholder;
- * the full poster paints over it when decoded. No client JavaScript is involved.
+ * The box is sized by `aspect-[2/3]` before any bytes arrive, and the poster
+ * fills it over `bg-elevated`, so the grid is complete at first paint and
+ * nothing moves when the posters land. Each card fetches a single poster image
+ * (with `w500` as the 2x candidate). No client JavaScript is involved.
  *
  * The whole card is one link, not a poster link plus a title link: six stops for
  * four cards is a keyboard tax, and the card has one destination. The link takes
@@ -37,7 +37,6 @@ export function PosterCard({
 }) {
   const full = posterUrl(title.posterPath, "w342");
   const retina = posterUrl(title.posterPath, "w500");
-  const blur = posterUrl(title.posterPath, "w92");
   const kind = title.mediaType === "tv" ? "Series" : "Film";
   const genre = cardGenreLabel(title);
   const label = `${title.title}${title.year ? ` (${title.year})` : ""}`;
@@ -60,17 +59,6 @@ export function PosterCard({
         className="group flex min-w-0 flex-1 flex-col rounded-[var(--radius)]"
       >
         <div className="relative aspect-[2/3] w-full shrink-0 overflow-hidden rounded-[var(--radius)] border border-border bg-elevated transition-colors group-hover:border-muted">
-          {blur ? (
-            <img
-              src={blur}
-              alt=""
-              aria-hidden="true"
-              loading={priority ? "eager" : "lazy"}
-              decoding="async"
-              className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl"
-            />
-          ) : null}
-
           {full ? (
             <img
               src={full}

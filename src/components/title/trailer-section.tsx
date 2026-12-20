@@ -88,7 +88,7 @@ function TrailerDisclosure({
             src={`https://www.youtube-nocookie.com/embed/${video.key}`}
             title={label}
             loading="lazy"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
             data-trailer-iframe=""

@@ -21,9 +21,12 @@ vi.mock("@/server/auth/session", async () => {
 import { getSessionUser } from "@/server/auth/session";
 import { GenreFilter } from "@/components/browse/genre-filter";
 import { SeasonFilter } from "@/components/browse/season-filter";
+import { AvailabilityTag } from "@/components/poster/availability-tag";
+import { PosterCard } from "@/components/poster/poster-card";
 import { PosterRails } from "@/components/poster/poster-rails";
 import { SeasonList } from "@/components/title/season-list";
 import { TitleRails } from "@/components/title/title-rails";
+import { TrailerSection } from "@/components/title/trailer-section";
 import { SearchResults } from "@/app/(app)/browse/search-results";
 import SeasonPage, { generateMetadata as seasonMetadata } from "@/app/(app)/browse/[mediaType]/[tmdbId]/season/[seasonNumber]/page";
 import EpisodePage from "@/app/(app)/browse/[mediaType]/[tmdbId]/season/[seasonNumber]/episode/[episodeNumber]/page";
@@ -129,6 +132,42 @@ describe("PosterRails & PosterCard", () => {
     // Card title is a <p>, not an <h2>, so only the 4 rail headings are <h2>.
     expect(html.match(/<h2\b/g)?.length).toBe(4);
   });
+
+  it("renders a single poster img without the w92 blur placeholder", () => {
+    const html = renderToStaticMarkup(createElement(PosterCard, { title: sampleTitle }));
+
+    expect(html.match(/<img\b/g)?.length).toBe(1);
+    expect(html).not.toContain("/w92/");
+    expect(html).toContain("aspect-[2/3]");
+    expect(html).toContain("bg-elevated");
+  });
+
+  it("uses bg-success for media server availability and bg-accent for arr presence", () => {
+    const plexHtml = renderToStaticMarkup(
+      createElement(AvailabilityTag, { sources: ["plex"], arrType: null }),
+    );
+    expect(plexHtml).toContain("bg-success");
+    expect(plexHtml).not.toContain("bg-[#e5a00d]");
+
+    const arrHtml = renderToStaticMarkup(
+      createElement(AvailabilityTag, { sources: [], arrType: "radarr" }),
+    );
+    expect(arrHtml).toContain("bg-accent");
+    expect(arrHtml).not.toContain("bg-success");
+  });
+});
+
+describe("TrailerSection", () => {
+  it("omits deprecated web-share from iframe allow attribute", () => {
+    const html = renderToStaticMarkup(
+      createElement(TrailerSection, {
+        trailers: [{ key: "dQw4w9WgXcQ", name: "Official Trailer", type: "Trailer" }],
+      }),
+    );
+
+    expect(html).toContain("data-trailer-iframe");
+    expect(html).not.toContain("web-share");
+  });
 });
 
 describe("SeasonList & TitleRails", () => {
@@ -147,6 +186,59 @@ describe("SeasonList & TitleRails", () => {
     expect(html).toContain("On Plex");
     expect(html).toContain("None on Plex");
     expect(html).toContain('aria-label="Season 2, 8 episodes, 2021, None on Plex"');
+    expect(html).toContain("Asking for a series requests every season.");
+  });
+
+  it("hides the series scope copy when allOwned is true or every regular season is owned", () => {
+    const explicitHtml = renderToStaticMarkup(
+      createElement(SeasonList, {
+        tmdbId: 85077,
+        seasons: [{ number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 }],
+        ownership: null,
+        allOwned: true,
+      }),
+    );
+    expect(explicitHtml).not.toContain("Asking for a series requests every season.");
+
+    // Specials (season 0) missing does not keep the scope copy visible.
+    const inferredHtml = renderToStaticMarkup(
+      createElement(SeasonList, {
+        tmdbId: 85077,
+        seasons: [
+          { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 },
+          { number: 2, name: "Season 2", episodeCount: 6, airYear: 2021 },
+          { number: 0, name: "Specials", episodeCount: 2, airYear: 2020 },
+        ],
+        ownership: new Map([
+          [1, 8],
+          [2, 6],
+        ]),
+      }),
+    );
+    expect(inferredHtml).not.toContain("Asking for a series requests every season.");
+
+    // An unannounced regular season with 0 episodes keeps the copy visible.
+    const withEmptySeasonHtml = renderToStaticMarkup(
+      createElement(SeasonList, {
+        tmdbId: 85077,
+        seasons: [
+          { number: 1, name: "Season 1", episodeCount: 8, airYear: 2019 },
+          { number: 2, name: "Season 2", episodeCount: 0, airYear: null },
+        ],
+        ownership: new Map([[1, 8]]),
+      }),
+    );
+    expect(withEmptySeasonHtml).toContain("Asking for a series requests every season.");
+
+    // Specials-only shows with ownership do not vacuously hide the copy.
+    const specialsOnlyHtml = renderToStaticMarkup(
+      createElement(SeasonList, {
+        tmdbId: 85077,
+        seasons: [{ number: 0, name: "Specials", episodeCount: 2, airYear: 2020 }],
+        ownership: new Map([[0, 2]]),
+      }),
+    );
+    expect(specialsOnlyHtml).toContain("Asking for a series requests every season.");
   });
 
   it("deduplicates sibling TitleRails in draw order", () => {

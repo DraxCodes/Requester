@@ -34,7 +34,7 @@ export function AvailabilityTag({
     >
       <span
         aria-hidden="true"
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${sources.length > 0 ? "bg-[#e5a00d]" : "bg-accent"}`}
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${sources.length > 0 ? "bg-success" : "bg-accent"}`}
       />
       {label}
     </span>
