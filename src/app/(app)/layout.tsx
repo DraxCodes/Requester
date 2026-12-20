@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { AccountMenu, AdminNavLink, HeaderNavLinks } from "@/components/app-nav";
+import { AccountMenu, AdminNavLink, HeaderNavLinks, MobileBottomNav } from "@/components/app-nav";
 import { setupRequired } from "@/server/auth/bootstrap";
 import { devAutoLoginEnabled } from "@/server/auth/dev-login";
 import { requireUser } from "@/server/auth/session";
@@ -35,7 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // leaves the name 112 (lane 2, §3).
 
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:pb-0">
       <header className="sticky top-0 z-10 border-b border-border bg-background/80 backdrop-blur">
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
           {/* The wordmark is the way home from every screen, including the ones
@@ -49,16 +49,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <HeaderNavLinks />
             {current.role === "admin" ? <AdminNavLink /> : null}
-            {/* Identity, not a third control competing with Admin: one size
-                down and a weight heavier than the links beside it, and the menu
-                it opens is where Requests and Sign out live. Always present,
-                never just at sm+: on a shared phone the reader has to know
-                whose account is open. */}
+            {/* Identity, not a third control competing with Admin: always
+                present, never just at sm+: on a shared phone the reader has to
+                know whose account is open. */}
             <AccountMenu name={current.name} canSignOut={!autoSignIn} signOut={signOut} />
           </div>
         </div>
       </header>
       {children}
+      <MobileBottomNav />
     </div>
   );
 }

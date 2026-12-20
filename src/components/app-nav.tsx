@@ -15,7 +15,7 @@ function navLinkClass(active: boolean, extra?: string): string {
 /**
  * Primary navigation links shown directly in the header at `sm:` and above,
  * where there is ample room beside the wordmark and account menu. Narrow
- * mobile screens keep these inside `AccountMenu` so the account name never clips.
+ * mobile screens use `MobileBottomNav` so primary routes stay one tap away.
  */
 export function HeaderNavLinks() {
   const pathname = usePathname();
@@ -39,6 +39,93 @@ export function HeaderNavLinks() {
         Requests
       </Link>
     </>
+  );
+}
+
+/**
+ * Fixed bottom tab bar for narrow mobile viewports (`< sm`), keeping Shelf,
+ * Browse, and Requests directly visible and tappable without hiding them
+ * inside the account dropdown.
+ */
+export function MobileBottomNav() {
+  const pathname = usePathname();
+  const onShelf = pathname === "/";
+  const onBrowse = pathname === "/browse" || pathname.startsWith("/browse/");
+  const onRequests = pathname === "/requests" || pathname.startsWith("/requests/");
+
+  const tabs = [
+    {
+      href: "/",
+      label: "Shelf",
+      active: onShelf,
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+          <path d="M3 10.5 12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+          <path d="M9.5 21v-6.5h5V21" />
+        </svg>
+      ),
+    },
+    {
+      href: "/browse",
+      label: "Browse",
+      active: onBrowse,
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+        </svg>
+      ),
+    },
+    {
+      href: "/requests",
+      label: "Requests",
+      active: onRequests,
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+          <path d="M9 6h11" />
+          <path d="M9 12h11" />
+          <path d="M9 18h11" />
+          <circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none" />
+          <circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none" />
+          <circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      ),
+    },
+  ];
+
+  return (
+    <nav
+      aria-label="Primary navigation"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
+    >
+      <ul role="list" className="mx-auto grid h-14 max-w-md grid-cols-3">
+        {tabs.map((tab) => (
+          <li key={tab.href} className="min-w-0">
+            <Link
+              href={tab.href}
+              aria-current={tab.active ? "page" : undefined}
+              className={`relative flex h-full w-full flex-col items-center justify-center gap-0.5 px-2 text-[11px] transition-colors ${
+                tab.active
+                  ? "font-semibold text-accent"
+                  : "font-medium text-muted hover:text-foreground"
+              }`}
+            >
+              {tab.active ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-accent"
+                />
+              ) : null}
+              {tab.icon}
+              <span className="truncate">{tab.label}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
