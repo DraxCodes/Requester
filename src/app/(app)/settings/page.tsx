@@ -19,13 +19,14 @@ import { healthFor } from "@/server/admin/health";
 import { listFailedRequests, listRecentRequests, readOverview } from "@/server/admin/overview";
 import { readSchemaStatus } from "@/server/db/schema-status";
 import { loadEnv } from "@/server/env";
-import { listMediaServers } from "@/server/library";
+import { listMediaServers, readMediaCheck } from "@/server/library";
 import { NOTIFY_WEBHOOK_KEY, notifySummary } from "@/server/notify";
 import {
   checkLine,
   getTmdbCredentialSummary,
   listIntegrations,
   readCheckStamp,
+  relativeTime,
 } from "@/server/settings";
 import { readSetting } from "@/server/settings/store";
 import { resolveUpdate } from "@/server/update";
@@ -63,6 +64,7 @@ export default async function SettingsPage() {
   };
   const tmdb = getTmdbCredentialSummary();
   const plex = listMediaServers().find((row) => row.kind === "plex") ?? null;
+  const plexCheck = plex ? readMediaCheck("plex") : null;
   const notify = notifySummary();
   const notifyReadable = notify.readable && storedNotifyReadable();
   const schema = readSchemaStatus();
@@ -80,7 +82,38 @@ export default async function SettingsPage() {
     stamps,
     schemaCurrent: schema.current,
     unreadable,
+    plex: plex
+      ? {
+          configured: true,
+          readable: plex.readable,
+          check: plexCheck,
+          lastSyncedAt: plex.lastSyncedAt,
+          lastSyncError: plex.lastSyncError,
+        }
+      : null,
   });
+
+  const plexFact = !plex
+    ? "Plex not configured"
+    : !plex.readable
+      ? "Plex · token unreadable"
+      : plexCheck?.ok === false
+        ? `Plex · Last check failed · ${relativeTime(plexCheck.at, now)}`
+        : plex.lastSyncError
+          ? plex.lastSyncedAt
+            ? `Plex · Last sync failed (synced ${relativeTime(plex.lastSyncedAt.getTime(), now)})`
+            : "Plex · Last sync failed"
+          : plexCheck?.ok === true
+            ? `Plex · Last check passed · ${relativeTime(plexCheck.at, now)}`
+            : plex.lastSyncedAt
+              ? `Plex · Synced ${relativeTime(plex.lastSyncedAt.getTime(), now)}`
+              : "Plex · Not tested yet";
+
+  const alertsFact = !notifyReadable
+    ? "Alerts · webhook unreadable"
+    : notify.configured
+      ? "Alerts webhook set"
+      : "Alerts webhook not set";
 
   const facts = [
     !tmdb.readable ? "TMDB key unreadable" : tmdb.configured ? "TMDB configured" : "TMDB not configured",
@@ -91,8 +124,8 @@ export default async function SettingsPage() {
       if (!row.readable) return `${label} · key unreadable`;
       return `${label} · ${checkLine(stamps[type], true, now) ?? "Not tested yet"}`;
     }),
-    ...(plex && !plex.readable ? ["Plex · token unreadable"] : []),
-    ...(!notifyReadable ? ["Alerts · webhook unreadable"] : []),
+    plexFact,
+    alertsFact,
     schema.current
       ? `Schema current (${schema.applied} of ${schema.expected})`
       : `Schema behind (${schema.applied} of ${schema.expected})`,
@@ -132,14 +165,14 @@ export default async function SettingsPage() {
             <Stat marker="week" label="Asked this week" value={overview.thisWeek} />
             <Stat
               marker="pending"
-              label="Needs your decision"
+              label="Waiting on you"
               value={overview.statuses.pending}
               href={overview.statuses.pending > 0 ? "/requests#queue" : undefined}
             />
             <Stat marker="ready" label="Ready to watch" value={overview.statuses.ready} />
             <Stat
               marker="failed"
-              label="Needs attention"
+              label="Failed"
               value={overview.statuses.failed}
               tone="danger"
               href={overview.statuses.failed > 0 ? "#attention" : undefined}

@@ -28,7 +28,7 @@ export function Stat({
           size === "compact" ? "text-xl sm:text-2xl" : "text-2xl sm:text-3xl"
         } ${tone === "danger" && value > 0 ? "text-danger" : "text-foreground"}`}
       >
-        {value}
+        {value.toLocaleString("en-GB")}
       </span>
       <span className="mt-1 block text-xs leading-relaxed text-muted">{label}</span>
     </>

@@ -21,12 +21,25 @@ function RefreshButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-export function VaultRefresh({ disabled = false }: { disabled?: boolean }) {
+export function VaultRefresh({
+  disabled = false,
+  caption,
+}: {
+  disabled?: boolean;
+  caption?: React.ReactNode;
+}) {
   const [state, action] = useActionState<VaultRefreshState, FormData>(refreshVault, null);
 
   return (
-    <form action={action} className="mt-4">
-      <RefreshButton disabled={disabled} />
+    <form action={action} className={caption ? undefined : "mt-4"}>
+      {caption ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {caption}
+          <RefreshButton disabled={disabled} />
+        </div>
+      ) : (
+        <RefreshButton disabled={disabled} />
+      )}
       {state ? (
         <p
           role={state.ok ? "status" : "alert"}

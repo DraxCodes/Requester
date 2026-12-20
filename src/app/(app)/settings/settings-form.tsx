@@ -199,9 +199,10 @@ function PlexCard({
   const [label, setLabel] = useState(integration?.label ?? "Plex");
   const [baseUrl, setBaseUrl] = useState(integration?.baseUrl ?? "");
   const [secret, setSecret] = useState("");
-  // Three submit buttons share one form; the pending word has to belong to the
+  // Four submit buttons share one form; the pending word has to belong to the
   // one that was pressed.
-  const [intent, setIntent] = useState<"save" | "test" | "sync" | null>(null);
+  const [intent, setIntent] = useState<"save" | "test" | "sync" | "remove" | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   useEffect(() => {
     setLabel(integration?.label ?? "Plex");
@@ -213,11 +214,19 @@ function PlexCard({
 
   useEffect(() => {
     if (state?.kind === "save" && state.ok) setSecret("");
+    if (state?.kind === "remove" && state.ok) {
+      setSecret("");
+      setConfirmingRemove(false);
+    }
   }, [state]);
 
   useEffect(() => {
     if (!pending) setIntent(null);
   }, [pending]);
+
+  useEffect(() => {
+    if (!integration) setConfirmingRemove(false);
+  }, [integration]);
 
   return (
     <Card>
@@ -335,7 +344,46 @@ function PlexCard({
           >
             {pending && intent === "sync" ? "Syncing…" : "Sync now"}
           </Button>
+          {integration && !confirmingRemove ? (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => setConfirmingRemove(true)}
+            >
+              Remove
+            </Button>
+          ) : null}
         </div>
+
+        {integration && confirmingRemove ? (
+          <div className="rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated p-3">
+            <p className="text-sm leading-relaxed text-foreground">
+              Remove Plex? Its stored token and synced library index will be deleted.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button
+                type="submit"
+                name="intent"
+                value="remove"
+                size="sm"
+                disabled={pending}
+                onClick={() => setIntent("remove")}
+              >
+                {pending && intent === "remove" ? "Removing…" : "Confirm remove Plex"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={pending}
+                onClick={() => setConfirmingRemove(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </form>
     </Card>
   );

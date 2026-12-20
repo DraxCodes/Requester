@@ -167,6 +167,25 @@ export default async function MediaVaultPage() {
 
         <AdminSectionNav current="vault" />
 
+        {hasSnapshot || canRefresh ? (
+          <div className="mt-5 rounded-[var(--radius)] border border-border bg-surface px-4 py-3">
+            <VaultRefresh
+              disabled={!canRefresh}
+              caption={
+                <p className="text-xs text-muted">
+                  Last read: Plex{" "}
+                  {plex?.lastSyncedAt ? relativeTime(plex.lastSyncedAt.getTime(), now) : "never"} ·{" "}
+                  Sonarr{" "}
+                  {vault.sonarr.syncedAt
+                    ? relativeTime(vault.sonarr.syncedAt.getTime(), now)
+                    : "not checked"}
+                  .
+                </p>
+              }
+            />
+          </div>
+        ) : null}
+
         {!configured ? (
           <div className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5">
             <p className="text-sm font-medium text-foreground">
@@ -395,24 +414,12 @@ export default async function MediaVaultPage() {
 
         {!hasSnapshot && vault.sonarr.configured ? onAirSection : null}
 
-        {hasSnapshot || canRefresh ? (
+        {hasSnapshot ? (
           <div className="mt-10 border-t border-border pt-5">
-            {hasSnapshot ? (
-              <p className="max-w-[58ch] text-xs leading-relaxed text-muted">
-                Titles are what Plex matched to TMDB. Genres and play counts come from Plex;
-                airing status comes from Sonarr.
-              </p>
-            ) : null}
-            <p className={`${hasSnapshot ? "mt-2" : ""} text-xs text-muted`}>
-              Last read: Plex{" "}
-              {plex?.lastSyncedAt ? relativeTime(plex.lastSyncedAt.getTime(), now) : "never"} ·{" "}
-              Sonarr{" "}
-              {vault.sonarr.syncedAt
-                ? relativeTime(vault.sonarr.syncedAt.getTime(), now)
-                : "not checked"}
-              .
+            <p className="max-w-[58ch] text-xs leading-relaxed text-muted">
+              Titles are what Plex matched to TMDB. Genres and play counts come from Plex;
+              airing status comes from Sonarr.
             </p>
-            <VaultRefresh disabled={!canRefresh} />
           </div>
         ) : null}
 

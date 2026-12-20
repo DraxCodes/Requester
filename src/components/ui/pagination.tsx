@@ -10,6 +10,7 @@ import Link from "next/link";
 
 export function Pagination({
   label,
+  singularLabel,
   page,
   pageCount,
   from,
@@ -19,6 +20,8 @@ export function Pagination({
 }: {
   /** Plural noun for the sentence: `accounts`. */
   label: string;
+  /** Optional singular noun when `total === 1`; defaults to stripping a trailing `s`. */
+  singularLabel?: string;
   page: number;
   pageCount: number;
   from: number;
@@ -28,6 +31,10 @@ export function Pagination({
 }) {
   const previous = page > 1;
   const next = page < pageCount;
+  const noun =
+    total === 1
+      ? singularLabel ?? (label.endsWith("s") ? label.slice(0, -1) : label)
+      : label;
 
   const linkClass =
     "inline-flex h-8 items-center rounded-[calc(var(--radius)-0.25rem)] border border-border px-3 text-sm text-foreground transition-colors hover:bg-elevated";
@@ -42,7 +49,7 @@ export function Pagination({
     >
       <p className="text-sm text-muted">
         Showing <span className="text-foreground tabular-nums">{from}–{to}</span> of{" "}
-        <span className="text-foreground tabular-nums">{total}</span> {label}
+        <span className="text-foreground tabular-nums">{total}</span> {noun}
       </p>
 
       {pageCount > 1 ? (

@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /**
- * The panel's map. Server-rendered links, one row at 375 and up: five short
+ * The panel's map. Server-rendered links, one row at 375 and up: four short
  * labels fit beside each other, so a phone is never shown a tab strip that wraps
  * or hides an item behind a scroll.
  */
@@ -19,7 +19,7 @@ export function AdminSectionNav({ current }: { current: AdminSection }) {
   return (
     <nav
       aria-label="Administration sections"
-      className="mt-6 flex items-center gap-3 overflow-x-auto border-b border-border sm:gap-5"
+      className="mt-6 flex items-center gap-3 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_0_var(--border)] sm:gap-5"
     >
       {SECTIONS.map((section) => {
         const active = section.id === current;
@@ -28,7 +28,7 @@ export function AdminSectionNav({ current }: { current: AdminSection }) {
             key={section.id}
             href={section.href}
             aria-current={active ? "page" : undefined}
-            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-0.5 py-2 text-xs underline-offset-4 transition-colors sm:text-sm ${
+            className={`shrink-0 whitespace-nowrap border-b-2 px-0.5 py-2 text-xs underline-offset-4 transition-colors sm:text-sm ${
               active
                 ? "border-accent font-medium text-foreground"
                 : "border-transparent text-muted hover:text-foreground"

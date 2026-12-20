@@ -1,19 +1,27 @@
 "use server";
 
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { getSessionUser } from "@/server/auth/session";
+import { getDb } from "@/server/db";
+import { mediaServer } from "@/server/db/schema";
 import {
+  changeOwnPassword,
   changeRole,
   createAccount,
+  deleteAccount,
   NOT_ADMIN_MESSAGE,
   resetUserPassword,
+  revokeUserSessions,
   setBanned,
   type Actor,
 } from "@/server/auth/users";
 import { integrationLabel, isIntegrationType, type IntegrationType } from "@/lib/integration";
+import { saveStoredDefaults } from "@/server/arr";
 import { loadEnv } from "@/server/env";
 import {
+  clearMediaCheck,
   listMediaServers,
   mediaTestMessage,
   normalizeMediaServerUrl,
@@ -108,7 +116,11 @@ export async function saveTmdb(_previous: SettingsState, formData: FormData): Pr
   return { kind: "save", ok: true, message: "Saved. The next shelf load uses the new key." };
 }
 
-export type AccountsState = { kind: "create" | "role" | "ban" | "password"; ok: boolean; message: string } | null;
+export type AccountsState = {
+  kind: "create" | "role" | "ban" | "password" | "own-password" | "sessions" | "delete";
+  ok: boolean;
+  message: string;
+} | null;
 
 /**
  * Account actions. Like every settings action, each one re-reads the session:
@@ -121,12 +133,18 @@ export async function addAccount(
   const actor = await currentActor();
   if (!actor || actor.role !== "admin") return { kind: "create", ok: false, message: NOT_ADMIN_MESSAGE };
 
+  const rawRole = text(formData.get("role")).trim() || "user";
+  if (rawRole !== "admin" && rawRole !== "user") {
+    return { kind: "create", ok: false, message: "Choose either admin or user." };
+  }
+
   const result = await createAccount(
     actor,
     {
       name: text(formData.get("name")),
       email: text(formData.get("email")),
       password: text(formData.get("password")),
+      role: rawRole,
     },
     { headers: await headers() },
   );
@@ -136,7 +154,10 @@ export async function addAccount(
   return {
     kind: "create",
     ok: true,
-    message: `${result.user.name} can sign in now with the password you set.`,
+    message:
+      result.user.role === "admin"
+        ? `${result.user.name} can sign in now as an admin with the password you set.`
+        : `${result.user.name} can sign in now with the password you set.`,
   };
 }
 
@@ -212,6 +233,90 @@ export async function resetAccountPassword(
   };
 }
 
+export async function changeAdminPassword(
+  _previous: AccountsState,
+  formData: FormData,
+): Promise<AccountsState> {
+  const actor = await currentActor();
+  if (!actor || actor.role !== "admin") {
+    return { kind: "own-password", ok: false, message: NOT_ADMIN_MESSAGE };
+  }
+
+  const currentPassword = text(formData.get("currentPassword"));
+  const newPassword = text(formData.get("newPassword"));
+  const confirmPassword = text(formData.get("confirmPassword"));
+
+  if (formData.has("confirmPassword") && newPassword !== confirmPassword) {
+    return { kind: "own-password", ok: false, message: "The new passwords don’t match." };
+  }
+
+  const result = await changeOwnPassword(
+    actor,
+    { currentPassword, newPassword },
+    { headers: await headers() },
+  );
+  if (!result.ok) return { kind: "own-password", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  return { kind: "own-password", ok: true, message: "Your password has been updated." };
+}
+
+export async function revokeAccountSessions(
+  _previous: AccountsState,
+  formData: FormData,
+): Promise<AccountsState> {
+  const actor = await currentActor();
+  if (!actor || actor.role !== "admin") {
+    return { kind: "sessions", ok: false, message: NOT_ADMIN_MESSAGE };
+  }
+
+  const userId = text(formData.get("userId"));
+  const result = await revokeUserSessions(actor, userId, { headers: await headers() });
+  if (!result.ok) return { kind: "sessions", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  if (result.user.id === actor.id) {
+    return {
+      kind: "sessions",
+      ok: true,
+      message:
+        result.revoked === 0
+          ? "No other active sessions to sign out."
+          : `Signed out ${result.revoked} other ${result.revoked === 1 ? "device" : "devices"}.`,
+    };
+  }
+  return {
+    kind: "sessions",
+    ok: true,
+    message:
+      result.revoked === 0
+        ? `${result.user.name} had no active sessions.`
+        : `Signed out ${result.user.name} from ${result.revoked} ${result.revoked === 1 ? "device" : "devices"}.`,
+  };
+}
+
+export async function removeAccount(
+  _previous: AccountsState,
+  formData: FormData,
+): Promise<AccountsState> {
+  const actor = await currentActor();
+  if (!actor || actor.role !== "admin") {
+    return { kind: "delete", ok: false, message: NOT_ADMIN_MESSAGE };
+  }
+
+  const userId = text(formData.get("userId"));
+  const result = await deleteAccount(actor, userId, { headers: await headers() });
+  if (!result.ok) return { kind: "delete", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  revalidatePath("/requests");
+  return {
+    kind: "delete",
+    ok: true,
+    message: `${result.user.name}’s account was deleted. Historical requests were kept.`,
+  };
+}
+
 /**
  * "Check now": the same guards as a load-time check, with the freshness window
  * bypassed because the admin asked. A non-admin gets nothing and writes nothing.
@@ -281,15 +386,16 @@ export async function saveArr(_previous: SettingsState, formData: FormData): Pro
   return { kind: "save", ok: true, message: `${name} settings saved.` };
 }
 
-export type MediaServerState = { kind: "save" | "test" | "sync"; ok: boolean; message: string } | null;
+export type MediaServerState = { kind: "save" | "test" | "sync" | "remove"; ok: boolean; message: string } | null;
 
 /**
- * The Plex block's three intents.
+ * The Plex block's intents.
  *
  * `Test` reads `/library/sections` and never writes a library row; `Sync now`
- * writes a full snapshot; `Save` stores the address and token. A check stamp is
- * only written when the test described the saved row: a rehearsal with a typed
- * address must not vouch for an address nobody saved.
+ * writes a full snapshot; `Save` stores the address and token; `Remove` deletes
+ * the Plex row (cascading its cached library index) and clears the check stamp.
+ * A check stamp is only written when the test described the saved row: a
+ * rehearsal with a typed address must not vouch for an address nobody saved.
  */
 export async function savePlex(
   _previous: MediaServerState,
@@ -303,6 +409,15 @@ export async function savePlex(
   const baseUrl = text(formData.get("baseUrl"));
   const secret = text(formData.get("secret"));
   const stored = listMediaServers().find((row) => row.kind === "plex") ?? null;
+
+  if (intent === "remove") {
+    getDb().delete(mediaServer).where(eq(mediaServer.kind, "plex")).run();
+    clearMediaCheck("plex");
+    revalidatePath("/settings", "layout");
+    revalidatePath("/");
+    revalidatePath("/browse", "layout");
+    return { kind: "remove", ok: true, message: "Plex removed." };
+  }
 
   if (intent === "test") {
     const url = normalizeMediaServerUrl(baseUrl);
@@ -568,4 +683,34 @@ export async function createQualityPresets(_previous: PresetsState, formData: Fo
   ].filter((part): part is string => part !== null);
 
   return { ok: result.failed.length === 0, message: parts.length > 0 ? parts.join(" ") : "Nothing to do." };
+}
+
+export async function saveIntegrationDefaults(
+  _previous: SettingsState,
+  formData: FormData,
+): Promise<SettingsState> {
+  if (!(await isAdmin())) {
+    return { kind: "save", ok: false, message: "Only an admin can change request defaults." };
+  }
+
+  const type = asType(formData.get("type"));
+  if (!type) return { kind: "save", ok: false, message: "Unknown integration type." };
+
+  if (!listIntegrations().some((row) => row.type === type)) {
+    return { kind: "save", ok: false, message: `Add ${integrationLabel(type)} in Integrations first.` };
+  }
+
+  const qualityProfileId = Number(text(formData.get("qualityProfileId")).trim());
+  const rootFolder = text(formData.get("rootFolder")).trim();
+
+  if (!Number.isInteger(qualityProfileId) || qualityProfileId <= 0) {
+    return { kind: "save", ok: false, message: "Pick a quality profile." };
+  }
+  if (!rootFolder) return { kind: "save", ok: false, message: "Pick a folder." };
+
+  saveStoredDefaults(type, { qualityProfileId, rootFolder });
+  revalidatePath("/settings/integrations");
+  revalidatePath("/requests");
+
+  return { kind: "save", ok: true, message: `${integrationLabel(type)} defaults saved.` };
 }
