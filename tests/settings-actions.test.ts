@@ -282,6 +282,7 @@ describe("settings revalidation, Plex exfiltration guard, and TMDB test/remove",
   });
 
   it("removes the stored Plex row and clears its check stamp", async () => {
+    listMediaServersMock.mockReturnValue([]);
     const now = new Date();
     getDb()
       .insert(mediaServer)
