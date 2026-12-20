@@ -461,7 +461,7 @@ function EpisodeStatusPill({
   sourceLabel: string;
 }) {
   const dot =
-    status === "on-plex" ? "bg-[#e5a00d]" : status === "missing" ? "bg-danger" : "bg-muted";
+    status === "on-plex" ? "bg-success" : status === "missing" ? "bg-danger" : "bg-muted";
 
   return (
     <span

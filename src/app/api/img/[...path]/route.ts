@@ -43,7 +43,7 @@ let resolvedDirKey: string | null = null;
 let resolvedDirValue: string | null = null;
 
 function primaryCacheDir(): string {
-  return path.join(path.dirname(path.resolve(process.env.DATABASE_PATH || "./data/requester.db")), "img-cache");
+  return path.join(path.dirname(path.resolve(/*turbopackIgnore: true*/ process.env.DATABASE_PATH || "./data/requester.db")), "img-cache");
 }
 
 function fallbackCacheDir(): string {
