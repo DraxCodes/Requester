@@ -47,6 +47,24 @@ const TONE_TEXT: Record<Tone, string> = {
   muted: "text-muted",
 };
 
+function chipSurfaceFor(status: RequestWord): string {
+  switch (status) {
+    case "ready":
+      return "border-success/25 bg-success/10";
+    case "inArr":
+      return "border-accent/25 bg-accent/10";
+    case "pending":
+    case "cancelled":
+    case "declined":
+      return "border-border/70 bg-surface";
+    case "failed":
+      return "border-danger/30 bg-danger/10";
+    case "requested":
+    case "downloading":
+      return "border-border bg-elevated";
+  }
+}
+
 export function RequestButton({
   onClick,
   busy = false,
@@ -121,7 +139,8 @@ export function RequestStatusChip({
         tabIndex={-1}
         role="status"
         aria-live="polite"
-        className="inline-flex h-10 min-w-[9.5rem] items-center justify-center gap-2 rounded-[calc(var(--radius)-0.25rem)] border border-border bg-elevated px-4 text-sm font-medium focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-focus"
+        data-request-status={status}
+        className={`inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-focus ${chipSurfaceFor(status)}`}
       >
         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${TONE_MARKER[tone]}`} />
         <span className={`tabular-nums ${TONE_TEXT[tone]}`}>{shown}</span>

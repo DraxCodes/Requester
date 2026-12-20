@@ -62,7 +62,12 @@ export function matchesView(item: Filterable, view: RequestView, me: string | nu
     case "all":
       return true;
     case "waiting":
-      return item.status === "pending" || item.status === "requested" || item.status === "downloading";
+      return (
+        item.status === "pending" ||
+        item.status === "requested" ||
+        item.status === "downloading" ||
+        item.status === "inArr"
+      );
     case "ready":
       return item.status === "ready";
     case "mine":
