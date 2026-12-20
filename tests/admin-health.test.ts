@@ -86,6 +86,66 @@ describe("healthFor", () => {
     expect(verdict.href).toBe("/settings/integrations");
   });
 
+  it("reports a failed Plex check instead of claiming healthy", () => {
+    const verdict = call({
+      plex: {
+        configured: true,
+        readable: true,
+        check: { ok: false, at: 0 },
+        lastSyncedAt: new Date(0),
+        lastSyncError: null,
+      },
+    });
+
+    expect(verdict.tone).toBe("danger");
+    expect(verdict.line).toBe("Needs attention — Plex’s last check failed.");
+  });
+
+  it("reports a failed Plex sync when no check stamp exists", () => {
+    const verdict = call({
+      plex: {
+        configured: true,
+        readable: true,
+        check: null,
+        lastSyncedAt: null,
+        lastSyncError: "unreachable",
+      },
+    });
+
+    expect(verdict.tone).toBe("danger");
+    expect(verdict.line).toBe("Needs attention — Plex’s last check failed.");
+  });
+
+  it("treats synced Plex with no check stamp as healthy", () => {
+    const verdict = call({
+      plex: {
+        configured: true,
+        readable: true,
+        check: null,
+        lastSyncedAt: new Date(0),
+        lastSyncError: null,
+      },
+    });
+
+    expect(verdict.tone).toBe("success");
+    expect(verdict.line).toBe("Healthy — both apps configured and last checks passed.");
+  });
+
+  it("reports configured Plex with no check and no sync as untested", () => {
+    const verdict = call({
+      plex: {
+        configured: true,
+        readable: true,
+        check: null,
+        lastSyncedAt: null,
+        lastSyncError: null,
+      },
+    });
+
+    expect(verdict.tone).toBe("muted");
+    expect(verdict.line).toBe("Configured — Plex hasn’t been tested yet.");
+  });
+
   it("never says Connected in any branch", () => {
     const lines = [
       call().line,
@@ -93,6 +153,15 @@ describe("healthFor", () => {
       call({ tmdbConfigured: false }).line,
       call({ stamps: { radarr: null, sonarr: null } }).line,
       call({ stamps: { radarr: stamp(false), sonarr: stamp(true) } }).line,
+      call({
+        plex: {
+          configured: true,
+          readable: true,
+          check: { ok: false, at: 0 },
+          lastSyncedAt: null,
+          lastSyncError: null,
+        },
+      }).line,
     ];
 
     expect(lines.some((line) => line.includes("Connected"))).toBe(false);

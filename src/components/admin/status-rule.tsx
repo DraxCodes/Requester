@@ -41,7 +41,7 @@ export function StatusRule({ statuses }: { statuses: StatusCounts }) {
           <li key={segment.key} className="flex items-center gap-1.5">
             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${segment.swatch}`} />
             <span>{segment.label}</span>
-            <span className="tabular-nums text-foreground">{statuses[segment.key]}</span>
+            <span className="tabular-nums text-foreground">{statuses[segment.key].toLocaleString("en-GB")}</span>
           </li>
         ))}
       </ul>

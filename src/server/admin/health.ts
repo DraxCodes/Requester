@@ -27,33 +27,54 @@ function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
+export type PlexHealthInput = {
+  configured: boolean;
+  readable: boolean;
+  check: { ok: boolean; at: number } | null;
+  lastSyncedAt: Date | null;
+  lastSyncError: string | null;
+};
+
 export function healthFor({
   tmdbConfigured,
   configured,
   stamps,
   schemaCurrent,
   unreadable = [],
+  plex,
 }: {
   tmdbConfigured: boolean;
   configured: IntegrationType[];
   stamps: Record<IntegrationType, CheckStamp | null>;
   schemaCurrent: boolean;
   unreadable?: string[];
+  plex?: PlexHealthInput | null;
 }): HealthVerdict {
-  const failed = configured.filter((type) => stamps[type]?.ok === false);
-  const untested = configured.filter((type) => stamps[type] === null);
+  const plexActive = Boolean(plex?.configured && plex.readable);
+  const plexFailed = plexActive && (plex!.check?.ok === false || plex!.lastSyncError !== null);
+  const plexUntested =
+    plexActive && plex!.check === null && plex!.lastSyncedAt === null && plex!.lastSyncError === null;
+
+  const failedNames = [
+    ...configured.filter((type) => stamps[type]?.ok === false).map(integrationLabel),
+    ...(plexFailed ? ["Plex"] : []),
+  ];
+  const untestedNames = [
+    ...configured.filter((type) => stamps[type] === null).map(integrationLabel),
+    ...(plexUntested ? ["Plex"] : []),
+  ];
   const missing = [
     ...(tmdbConfigured ? [] : ["TMDB"]),
     ...INTEGRATION_TYPES.filter((type) => !configured.includes(type)).map(integrationLabel),
   ];
 
-  if (failed.length > 0) {
+  if (failedNames.length > 0) {
     return {
       tone: "danger",
       line:
-        failed.length === 1
-          ? `Needs attention — ${integrationLabel(failed[0]!)}’s last check failed.`
-          : `Needs attention — last checks failed for ${joinNames(failed.map(integrationLabel))}.`,
+        failedNames.length === 1
+          ? `Needs attention — ${failedNames[0]!}’s last check failed.`
+          : `Needs attention — last checks failed for ${joinNames(failedNames)}.`,
       href: "/settings/integrations",
       linkLabel: "Open integrations",
     };
@@ -90,11 +111,11 @@ export function healthFor({
     };
   }
 
-  if (untested.length > 0) {
+  if (untestedNames.length > 0) {
     return {
       tone: "muted",
-      line: `Configured — ${joinNames(untested.map(integrationLabel))} ${
-        untested.length === 1 ? "hasn’t" : "haven’t"
+      line: `Configured — ${joinNames(untestedNames)} ${
+        untestedNames.length === 1 ? "hasn’t" : "haven’t"
       } been tested yet.`,
       href: "/settings/integrations",
       linkLabel: "Test a connection",
