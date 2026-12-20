@@ -1,116 +1,109 @@
 <div align="center">
 
+<img src="docs/branding/hero-banner.png" width="100%" alt="Requester — Self-hosted film and TV request app for Radarr, Sonarr, and Plex" />
+
+<br />
+
+<img src="docs/branding/logo.png" width="76" alt="Requester logo" />
+
 # Requester
 
 **Ask for it. It's on its way.**
 
-A self-hosted request app for the household's film and TV library.<br>
-Search TMDB, ask for a title, and watch it land in Radarr and Sonarr.
+A fast, calm, self-hosted request app for the household's film and TV library.<br />
+Search TMDB, ask for a title, and watch it land in Radarr, Sonarr, and Plex.
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-38BDF8?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 [![SQLite + Drizzle](https://img.shields.io/badge/SQLite-Drizzle-003B57?style=flat-square&logo=sqlite&logoColor=white)](https://orm.drizzle.team)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docs.docker.com)
-[![MIT](https://img.shields.io/badge/license-MIT-F5B83D?style=flat-square)](LICENSE)
+[![Tests](https://img.shields.io/badge/tests-842_passing-22c55e?style=flat-square)](tests)
+[![MIT](https://img.shields.io/badge/license-MIT-F5B544?style=flat-square)](LICENSE)
 
 </div>
 
-![Requester's home screen: a dark shelf of film posters under the heading "What are we watching next?"](docs/screenshots/browse-dark.webp)
+---
 
-## Why this exists
+## Why Requester?
 
-Most request tools assume a power user at a desktop. Requester assumes a household: a phone in one
-hand, a title someone half-remembers, and one question — *can we watch it?*
+Most request tools assume a power user at a desktop. Requester assumes a household: a phone in one hand, a title someone half-remembers, and one question — *can we watch it?*
 
-It is deliberately small. One container, one SQLite file, no background workers, no paid services,
-no public sign-up. You run it beside Radarr and Sonarr; it does the asking and the waiting, and they
-do the downloading.
+It is deliberately small. One container, one SQLite file, zero background workers, zero paid services, zero public sign-up. You run it beside Radarr, Sonarr, and Plex; it does the asking and the waiting, and they do the downloading and streaming.
 
-> **Status:** early (`0.1.0`), built for a real household. The schema and internals may still move.
-> Issues and pull requests are welcome.
+---
 
-## What it does
+## Features at a glance
 
-### Find something worth watching
+### Discover fast, on any screen
+- **Just added rail** — leads the home shelf with the newest titles already in your Plex library, so there is always a reason to open the app even when nobody is requesting anything.
+- **TMDB browse & collections** — popular this week, films in cinemas soon, airing this week (filtered to drop daily soaps, talk, news, and reality noise), full **genre pages**, and **seasonal collections** (Christmas, Halloween, Valentine's, Summer).
+- **Sharper search** — relaxed fallback queries for half-remembered titles, plus **All / Films / Series**, **Relevance / Newest / Oldest**, and **Hide on Plex** filters right in the URL.
+- **Relevant title rails** — *More like this* uses TMDB recommendations (falling back to similar only when empty), and *More with …* filters out talk-show, news, reality, and unbilled guest appearances so actors actually show their films and series.
+- **Mobile-first navigation** — fixed bottom tab bar (`Shelf` · `Browse` · `Requests`) on phones so primary views are always one thumb away.
+- **Dark, Light & System themes** — SSR cookie-backed theme toggle inside the account menu (`dark` default, zero flash on load).
+- **Fast proxied artwork** — single poster fetch per card inside fixed `2:3` boxes (zero layout shift), served through a session-gated `/api/img/` proxy with a bounded SHA-256 disk cache (`500` entries / `~60 MB`, atomic writes, oldest-mtime eviction).
 
-The shelf is built from TMDB: **popular this week**, **films in cinemas soon** and **airing this
-week**, with an All / Films / Series filter and search over the whole catalogue. Browse also has
-genre pages — popular, top rated, coming soon and hidden gems for films and series — and
-**seasonal collections** (Christmas, Halloween, Valentine’s, Summer) that open around their
-season. Open a title for its cast, trailer, seasons and episodes.
-
-Every title page ends with three discovery rails: **more like this**, **more with the lead actor**
-and **more from the director** — or, for a series, its creator. Each rail is its own cached list, so
-one slow endpoint costs one rail rather than the page.
-
-Posters are proxied by the app itself, kept in fixed 2:3 boxes with a blur placeholder, so the shelf
-reads as a complete wall before the images land — and never shifts under a thumb.
-
-### Ask once
-
-One **Ask for it** button. Films become Radarr requests; series become Sonarr requests, with the
-quality profile and root folder you configured. The chip flips in place — *On its way*,
-*Downloading*, *Ready to watch* — and a failed request offers **Try again** instead of a dead end.
-
-Every request is recorded per user and listed newest first, so the household can see who asked for
-what, and what is already on its way.
+### Ask once, trust the status
+- **One Ask button** — films go to Radarr; series (whole show or individual seasons) go to Sonarr with the configured quality profile and root folder.
+- **Truthful chips & live progress** — soft, non-button status pills with unified colour coding (**green dot** for `On Plex` / `Ready to watch`, **amber dot** for `In Radarr` / `On its way`, red for failures), live download percentage & ETA, honest *"waiting for Plex scan"* sublines, inline cancel confirmation, and in-place retry.
+- **Watch on Plex** — owned titles link straight out to Plex search so family members can jump directly from Requester to playback.
+- **Reconciled Requests view** — URL-linked `All`, `Still coming` (including titles already tracked in arr), `Ready`, and `Mine` views with counts and sort orders (*Newest*, *Oldest*, *Needs attention first*).
 
 ### Television, properly
+- Series pages display every season cover in order (Specials last) and hide stale whole-series scope copy when every season is already owned.
+- Season pages list episode stills, air dates, runtimes, word-boundary synopsis excerpts, per-season ask controls, and unified green `On Plex` episode pills.
+- Episode pages feature a `Series / Season N` breadcrumb, full synopsis, previous/next navigation, and live episode availability status.
+- Trailers sit inside lazy `<details>` disclosures so YouTube never loads until tapped.
 
-A series page shows every season as its own cover, in number order, with Specials last. A season page
-gives each episode a still, air date, runtime and a synopsis excerpt that ends on a word. Every
-episode has its own page with the full synopsis and previous/next navigation.
-
-A season fetched before an episode aired is rechecked once after air — throttled to one attempt per
-15 minutes, so a synopsis TMDB never provides cannot become a request loop.
+### Disk-aware approval gate & quality presets
+- **Capacity probe** — reads `/api/v3/diskspace` from Radarr and Sonarr for the exact configured root folders.
+- **Size estimates & storage floor** — warns before crossing your configured free-space floor and offers smaller existing quality profiles.
+- **Approval queue** — per-media-type absolute GB and %-of-free-space thresholds plus auto-approve switches route oversized asks to an admin **Waiting for you** queue on `/requests`.
+- **Quality profile presets** — one-click provisioning for `720p · efficient`, `1080p · efficient`, and `1080p · best` without overwriting existing profiles.
+- **Alerts webhook** — optional encrypted webhook (Discord, ntfy, Gotify) fired once when a request becomes ready to watch, with a real test button.
 
 ### Admin without the ceremony
+- **Overview** — past-tense health verdict covering TMDB, Radarr, Sonarr, **Plex**, **Alerts webhook**, and database schema state; comma-formatted stats; unified status labels (`Waiting on you`, `Failed`); 8-week honest chart; update manifest check (read-only, never self-updates).
+- **Integrations** — AES-256-GCM encrypted credentials shown back only as `••••cdef`, connection tests, **Plex removal**, synced status feedback, **Request defaults** (quality profiles & root folders) right inside Integrations, storage capacity & floor, approval thresholds, and alerts.
+- **Accounts** — no public sign-up. Create accounts with **role selection**, change **your own password**, reset other users' passwords, ban/unban, **revoke active sessions** (*Sign out other devices* / *Sign out devices*), and **delete accounts** with self/last-admin protection and preserved historical requests.
+- **Media Vault** — SQLite-backed library breakdown (`Films`, `Series`, `Episodes`, `Plays this week`), clickable genre bars, recently added list, and top-level **Refresh** control beside the last-read timestamp.
 
-TMDB, Radarr and Sonarr credentials are entered once in **Settings**, encrypted at rest with
-AES-256-GCM and shown back only as `••••cdef`. There is a connection test for each Radarr and Sonarr
-instance.
-
-Accounts are created by an admin. There is no public sign-up route, no invite flow to leak, and no
-email dependency. Admins can set roles and ban accounts; the previous session is refused on the next
-request. The instance block reports the running version, database, schema state, and — if you point
-it at a release manifest — whether a newer version exists. It never updates itself.
-
-### Built to sit quietly on a shelf
-
-- One Docker image, non-root, **read-only root filesystem**, all capabilities dropped
-- SQLite in WAL mode on a single mounted volume; migrations run before the server starts
-- `/api/health` for a readiness probe
-- `npm run backup` writes a consistent gzipped dump with `VACUUM INTO` and keeps the last 14
-- Copy-paste proxy recipes for nginx, Nginx Proxy Manager and Caddy
-- A setup token printed once to the container log; `/setup` 404s forever after the first admin
+---
 
 ## Screenshots
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/browse-dark.webp" width="430" alt="Browse, dark theme"><br><sub><b>Browse</b> — the shelf, dark (the default)</sub></td>
-    <td width="50%"><img src="docs/screenshots/browse-light.webp" width="430" alt="Browse, light theme"><br><sub><b>Browse</b> — the same shelf in light</sub></td>
+    <td width="50%"><img src="docs/screenshots/browse-dark.png" width="440" alt="Home shelf in dark theme"><br><sub><b>Home shelf (dark)</b> — Just added from Plex, TMDB rails, unified green <i>On Plex</i> badges</sub></td>
+    <td width="50%"><img src="docs/screenshots/browse-light.png" width="440" alt="Home shelf in light theme"><br><sub><b>Home shelf (light)</b> — SSR cookie-backed light theme with zero flash</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/title-dark.webp" width="430" alt="A title page with poster, Ask for it button, cast and facts"><br>
-      <img src="docs/screenshots/title-rails-dark.webp" width="430" alt="Three discovery rails: More like this, More with Tom Holland and More from Jon Watts"><br><sub><b>Title</b> — one ask button, the cast and what to watch next</sub></td>
-    <td><img src="docs/screenshots/season-dark.webp" width="430" alt="A season page with cover art and episode rows"><br><sub><b>Season</b> — cover art, stills, dates and synopses</sub></td>
+    <td><img src="docs/screenshots/search-dark.png" width="440" alt="Search results with filters"><br><sub><b>Search</b> — URL-backed All / Films / Series, Hide on Plex, and Sort controls</sub></td>
+    <td><img src="docs/screenshots/requests-dark.png" width="440" alt="Requests list with pill chips"><br><sub><b>Requests</b> — reconciled tab counts, softened status pills, honest Plex-scan subline</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/episode-dark.webp" width="430" alt="An episode page with banner still, number, air date and synopsis"><br><sub><b>Episode</b> — its own page and full synopsis</sub></td>
-    <td><img src="docs/screenshots/requests-dark.webp" width="430" alt="The requests list with status chips"><br><sub><b>Requests</b> — status in plain language, retry in place</sub></td>
+    <td><img src="docs/screenshots/title-dark.png" width="440" alt="Title detail page"><br><sub><b>Title</b> — crisp poster, one ask button, facts, genres, and cast rail</sub></td>
+    <td><img src="docs/screenshots/title-rails-dark.png" width="440" alt="Discovery rails on title page"><br><sub><b>Discovery rails</b> — TMDB recommendations, lazy trailers, filtered cast credits</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/admin-light.webp" width="430" alt="Administration overview with health, three request counts, a status rule and an eight-week chart"><br><sub><b>Admin</b> — health, counts and eight honest weeks</sub></td>
-    <td><img src="docs/screenshots/browse-mobile-dark.webp" width="235" alt="Browse at 375 pixels wide"><br><sub><b>Mobile</b> — the same shelf at 375px</sub></td>
+    <td><img src="docs/screenshots/season-dark.png" width="440" alt="Season page with episodes"><br><sub><b>Season</b> — wider layout, cover banner, and unified green episode status pills</sub></td>
+    <td><img src="docs/screenshots/episode-dark.png" width="440" alt="Episode page with breadcrumb and availability"><br><sub><b>Episode</b> — series/season breadcrumb, availability badge, prev/next nav</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/admin-light.png" width="440" alt="Administration overview in light theme"><br><sub><b>Admin overview</b> — unified health (incl. Plex &amp; Alerts), stats, and 8-week chart</sub></td>
+    <td><img src="docs/screenshots/vault-dark.png" width="440" alt="Media vault"><br><sub><b>Media vault</b> — Refresh at top, formatted library stats, clickable genre bars</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/browse-mobile-dark.png" width="240" alt="Mobile shelf with bottom navigation bar"><br><sub><b>Mobile (390px)</b> — fixed bottom navigation bar for one-handed browsing</sub></td>
   </tr>
 </table>
 
+---
+
 ## Quick start
 
-Requires Docker with Compose. For local development, Node 22+. You will also need a TMDB API key and
-at least one of Radarr or Sonarr on your network — Requester asks; they download.
+Requires **Docker with Compose** (Node 22+ for local development). You will also need a TMDB API key and at least one of Radarr or Sonarr on your network.
 
 ```bash
 git clone https://github.com/DraxCodes/Requester.git
@@ -118,146 +111,111 @@ cd Requester
 cp .env.example .env
 ```
 
-Generate the two secrets — run this twice, once for each line in `.env`:
+Generate the two required secrets — run this twice, once for `BETTER_AUTH_SECRET` and once for `ENCRYPTION_KEY`:
 
 ```bash
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Set `BETTER_AUTH_SECRET` and `ENCRYPTION_KEY`, and set `BASE_URL` to the exact public origin you will
-use. Then:
+Set `BASE_URL` to the exact public origin you will use, then start the container and read the one-time setup token:
 
 ```bash
 docker compose up -d --build
 docker compose logs requester
 ```
 
-The log ends with a banner containing the one-time setup token. Open `/setup`, paste it, and create
-the admin account. The route closes forever afterwards, and the token rotates on every restart until
-an admin exists.
+Open `/setup`, paste the 64-hex token from the logs, and create your admin account. `/setup` returns `404` forever afterwards, and the token rotates on every restart until the first admin exists.
 
-That is the whole install: **setup → shelf**. Add your TMDB, Radarr and Sonarr keys in **Settings**
-when you are ready; the empty state links straight there.
+Configure **TMDB**, **Plex**, **Radarr**, **Sonarr**, **Request defaults**, **Storage floor / Approval thresholds**, and **Alerts** inside **Admin → Integrations**.
 
 ### Behind a reverse proxy
 
-Set `BASE_URL` to the outside `https://` origin and make the proxy forward `Host` and
-`X-Forwarded-Proto`. If the app is also reachable by a LAN or Tailscale name, add that origin to
-`TRUSTED_ORIGINS`, or sign-in will be refused with `403 INVALID_ORIGIN` even with a correct password.
+Set `BASE_URL` to the outside `https://` origin and forward `Host` and `X-Forwarded-Proto`. If the app is also reachable by a LAN or Tailscale address, add it to `TRUSTED_ORIGINS` (comma separated) to avoid `403 INVALID_ORIGIN` on sign-in.
 
-Ready-made blocks: [nginx, Nginx Proxy Manager and Caddy](docs/ops/proxy.md).
+Copy-paste blocks: [nginx, Nginx Proxy Manager, and Caddy](docs/ops/proxy.md).
+
+---
 
 ## Configuration
 
-All configuration is environment variables, read by Compose from `.env`.
+All configuration is environment variables read by Compose from `.env`:
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `BASE_URL` | yes | The public origin. Secure cookies are derived from it; it must match the address in the browser. |
-| `BETTER_AUTH_SECRET` | yes | Signs session cookies. Rotating it signs everyone out. A 32-byte hex string. |
-| `ENCRYPTION_KEY` | yes | AEAD key for stored API keys. If lost, stored keys must be re-entered. Keep it out of `./data`. |
-| `TMDB_API_KEY` | no | v4 read token or v3 key for headless/seeded installs. The Settings screen is the normal home; a saved key wins. |
+| `BASE_URL` | yes | Exact public origin. Secure cookies are derived from it. |
+| `BETTER_AUTH_SECRET` | yes | Signs session cookies (32-byte hex). Rotating signs everyone out. |
+| `ENCRYPTION_KEY` | yes | AES-256-GCM key for stored API keys/tokens (32-byte hex). Keep out of `./data`. |
+| `TMDB_API_KEY` | no | Optional headless v4 read token or v3 key; a key saved in Settings wins. |
 | `TRUSTED_ORIGINS` | no | Extra origins allowed to POST to auth endpoints, comma separated. |
-| `UPDATE_MANIFEST_URL` | no | A JSON file `{"version":"1.5.0"}` checked at most once a day. Unset means "not checked". |
-| `DISCORD_WEBHOOK_URL` | no | Webhook used by `npm run notify` for development progress pings. Treated as a password. |
+| `UPDATE_MANIFEST_URL` | no | Static JSON `{"version":"1.5.0"}` checked at most once daily. |
+| `DISCORD_WEBHOOK_URL` | no | Dev webhook used by `npm run notify` for progress pings. |
 | `APP_PORT` | no | Host port for Compose. Default `3000`. |
-| `APP_VERSION` | no | Version string baked into the image. Default `local`. |
-| `DATABASE_PATH` | no | Container path to the SQLite file. Default `/data/requester.db`. |
+| `APP_VERSION` | no | Version baked into the image. Default `local`. |
+| `DATABASE_PATH` | no | Container path to SQLite file. Default `/data/requester.db`. |
 
-The data volume is `./data` on the host. Backups go to `./data/backups/`.
+Data lives in `./data`; backups go to `./data/backups/`; proxied TMDB artwork caches alongside the DB in `img-cache/` (with fallback to the OS temp dir if read-only).
+
+---
 
 ## Local development
 
 ```bash
 npm install
-cp .env.example .env                        # the two secrets
+cp .env.example .env
 cp .env.development.example .env.development.local
-npm run dev:live
+npm run dev:live            # local next dev on :3001 with its own data/dev/requester.db
 ```
 
-`dev:live` migrates its own database (`data/dev/requester.db`) and serves the working tree on
-`:3001`, beside the production container on `:3000`. It refuses to start if `DATABASE_PATH` points at
-the production file, because two SQLite writers on one file is a bad afternoon.
-
-### Watch changes live in Docker
-
-The production container does not hot reload. The live view is a separate Compose profile instead:
+Or run the containerised live dev view beside the production container on `:3000`:
 
 ```bash
-npm run dev:docker
+npm run dev:docker          # foreground Compose Watch on :3001
+npm run dev:docker:update   # durable rebuild/restart of requester-dev on :3001
 ```
 
-It serves the working tree on `:3001` with hot reload, its own `dev-data` volume and auto sign-in, so
-opening `http://localhost:3001` lands on the shelf. Compose Watch syncs edits into the container,
-because Docker Desktop does not forward file events through a bind mount. Viewing from another
-device? Put the address you use in `.env`:
+> The Docker dev view uses auto sign-in without a password on a separate `dev-data` volume — **trusted networks only, never expose publicly.** See [docs/ops/live-dev.md](docs/ops/live-dev.md).
 
-```dotenv
-DEV_BASE_URL=http://192.168.1.20:3001
-DEV_ALLOWED_ORIGINS=192.168.1.20
-```
+### Useful commands
 
-The Docker dev view is admin access without a password on a throwaway database: trusted networks only,
-never published. The production service on `:3000` is untouched. Full detail:
-[docs/ops/live-dev.md](docs/ops/live-dev.md).
-
-| Command | What it does |
+| Command | Purpose |
 | --- | --- |
-| `npm run dev:live` | Migrate the dev database, then `next dev` on `:3001` |
-| `npm run dev:docker` | Build, start and watch the containerised live view on `:3001` |
-| `npm test` | Vitest: unit, guard, session, SSRF and rendering tests |
-| `npm run build` | Production build (also runs the TypeScript check) |
-| `npm run typecheck` | `tsc --noEmit` on its own |
-| `npm run capture` | Seed a disposable database, build, start on `:3100`, drive the real app in Chromium and write screenshots + assertions to `docs/evidence/` |
-| `npm run seed` | Seed a database with deterministic fixtures |
+| `npm run verify` | Run `typecheck`, full `vitest` suite (842 tests), and `next build` |
+| `npm test` | Run Vitest unit, security, session, SSRF, and render tests |
+| `npm run typecheck` | Run `tsc --noEmit` |
+| `npm run build` | Production Next.js build |
+| `npm run capture` | Seed a disposable DB, build, run standalone on `:3100`, verify + screenshot in Chromium |
 | `npm run db:generate` | Generate a Drizzle migration after a schema change |
-| `npm run backup` | Write a gzipped `VACUUM INTO` dump |
-| `npm run notify` | Post a progress message and an evidence screenshot to Discord |
+| `npm run db:migrate` | Apply pending SQLite migrations |
+| `npm run backup` | Write a consistent gzipped `VACUUM INTO` dump (retains last 14) |
 
-`npm run capture` needs Playwright's Chromium once: `npx playwright install chromium`. It is the
-project's visual regression net — it asserts layout, keyboard order, empty/error states and the
-first-run flow, not just pixel presence.
+---
 
-## How it is built
+## Security & container hardening
 
-- **Next.js 16** App Router, React Server Components, server actions; TypeScript strict.
-- **SQLite** via Drizzle ORM and `better-sqlite3`, WAL mode, no abstraction layer in front of SQL.
-- **Better Auth** with the Drizzle adapter, argon2id, server-side sessions, credentials only.
-- **Tailwind CSS 4** with a small vendored shadcn-style primitive set; one variable font (Geist).
-- **TMDB** behind a server-only client and cache; all poster bytes through `/api/img/[...path]`,
-  which only accepts TMDB URLs.
-- **AES-256-GCM** for every stored API key, with masked DTOs so plaintext never reaches the browser.
+- **No public sign-up** — first admin requires a rotating single-use setup token (only its hash is stored).
+- **Encrypted secrets** — TMDB, Plex, Radarr, Sonarr, and Alerts credentials are encrypted at rest with AES-256-GCM and masked in every response.
+- **Session-gated image proxy** — `/api/img/[...path]` rejects anonymous callers with `404`, only reconstructs validated TMDB URLs, refuses redirects, enforces byte limits, and caches safely via SHA-256 filenames.
+- **Strict headers & hardened runtime** — non-root UID `1001`, **read-only root filesystem**, all Linux capabilities dropped, `no-new-privileges`, strict CSP (`frame-src https://www.youtube-nocookie.com`), `X-Frame-Options: DENY`, `nosniff`.
+- **Revocable server-side sessions** — admins can ban accounts, delete accounts, or sign out active devices immediately.
 
-Secrets never cross to a client component. The auth guard lives in one layout, and a test fails if a
-route under it is added without the guard.
+Please do not open public issues with keys, tokens, database dumps, or private hostnames.
 
-## Documentation
+---
 
-The project keeps its operational and design record in the repository:
+## Architecture & documentation
 
-- [Runbook](docs/ops/runbook.md) — install, backup, restore, update, troubleshooting
+- **Stack:** Next.js 16 App Router (RSC + Server Actions) · TypeScript strict · SQLite (`better-sqlite3`, WAL mode) + Drizzle ORM · Better Auth (argon2id) · Tailwind CSS 4 + Geist
+- [Operations runbook](docs/ops/runbook.md) — install, backup, restore, update, troubleshooting
 - [Reverse proxy recipes](docs/ops/proxy.md) — nginx, Nginx Proxy Manager, Caddy
-- [Architecture decisions](docs/adr/) — skeleton shape, design tokens, metadata and image proxy
-- [Working notes](docs/notes/) — versions, traps and environment quirks worth not rediscovering
-- [Glossary](GLOSSARY.md) — the words the UI, tests and code use
-- [Spec and council records](.scratch/requester/) — how the lanes were decided and gated
+- [Live Docker dev](docs/ops/live-dev.md) — side-by-side `:3000` / `:3001` setup
+- [ADRs](docs/adr/) — skeleton shape, design tokens, metadata & image proxy, admin panel
+- [Working notes](docs/notes/) — version quirks and hard-won debugging notes
+- [Glossary](GLOSSARY.md) — domain vocabulary shared by UI, tests, and code
 
-## Security
-
-- No public sign-up. The first admin comes from a single-use token printed to the container log;
-  only its hash is stored, and the row is deleted when the admin exists.
-- Integration keys are encrypted at rest and masked in every response. They are never logged.
-- The image proxy requires a session and only fetches from TMDB's image hosts.
-- The container runs non-root with a read-only root filesystem, no Docker socket and no host mounts
-  beyond `./data`.
-- Sessions are server-side and revocable; a banned account's next request is refused.
-
-Please do not open a public issue containing a key, token, database dump or private hostname. Report
-non-sensitive defects through GitHub Issues.
+---
 
 ## License
 
 [MIT](LICENSE) © 2026 Joel Parkinson.
 
-Requester is not affiliated with Radarr, Sonarr or TMDB. This product uses the TMDB API but is not
-endorsed or certified by TMDB. Poster artwork and metadata belong to their respective owners.
+Requester is not affiliated with Radarr, Sonarr, Plex, or TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Poster artwork and metadata belong to their respective owners.
