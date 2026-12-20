@@ -28,7 +28,8 @@ export function SeasonFilter({
   if (seasons.length === 0) return null;
 
   return (
-    <nav aria-label="Seasonal collections" className={cn("mt-3 sm:mt-4", className)}>
+    <nav aria-label="Seasonal collections" className={cn("mt-3 flex flex-wrap items-center gap-2 sm:mt-4", className)}>
+      <span className="text-xs font-medium text-muted">In season:</span>
       <ul role="list" className="flex flex-wrap items-center gap-2">
         {seasons.map((season) => {
           const active = current === season.slug;

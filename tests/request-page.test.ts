@@ -125,4 +125,54 @@ describe("the approval queue", () => {
     expect(html).toContain("Season 2 · ~10 minutes left");
     expect(html).toContain(STALE_FRESHNESS);
   });
+
+  it("softens inert status chips as pills while keeping role=status", () => {
+    for (const status of ["ready", "inArr", "pending", "cancelled", "declined"] as const) {
+      const html = renderToStaticMarkup(createElement(RequestStatusChip, { status }));
+      expect(html).toContain('role="status"');
+      expect(html).toContain(`data-request-status="${status}"`);
+      expect(html).toContain("rounded-full");
+    }
+  });
+
+  it("widens /requests to max-w-5xl and notes when a ready row is waiting for Plex scan", async () => {
+    const now = new Date();
+    getDb()
+      .insert(mediaCache)
+      .values({
+        tmdbId: 99,
+        mediaType: "movie",
+        payload: JSON.stringify({ tmdbId: 99, mediaType: "movie", title: "Arrival", posterPath: null, year: 2016 }),
+        fetchedAt: now,
+      })
+      .run();
+    getDb()
+      .insert(request)
+      .values({
+        id: "r-ready",
+        mediaType: "movie",
+        tmdbId: 99,
+        arrId: 10,
+        status: "ready",
+        statusCheckedAt: now,
+        statusStale: false,
+        lastError: null,
+        requestedBy: null,
+        origin: "asked",
+        seasonScope: null,
+        estimatedBytes: null,
+        qualityProfileId: 1,
+        decidedBy: null,
+        decidedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    sessionMock.mockResolvedValue(USER);
+    const html = renderToStaticMarkup(await RequestsPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("max-w-5xl");
+    expect(html).toContain("Available in Radarr · waiting for Plex scan");
+  });
 });

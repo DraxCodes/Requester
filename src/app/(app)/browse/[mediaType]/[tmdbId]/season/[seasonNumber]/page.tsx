@@ -332,7 +332,7 @@ function SeasonShell({
   children: React.ReactNode;
 }) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
+    <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
       {/* The back link names the series rather than saying "Back": after a
           navigation, the destination is the useful half of the word. */}
       <Link

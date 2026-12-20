@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ThemeToggle, type ThemePreference } from "@/components/theme-toggle";
 
 function navLinkClass(active: boolean, extra?: string): string {
   return `shrink-0 rounded px-1 text-sm underline-offset-4 hover:text-foreground hover:underline ${
@@ -15,7 +16,7 @@ function navLinkClass(active: boolean, extra?: string): string {
 /**
  * Primary navigation links shown directly in the header at `sm:` and above,
  * where there is ample room beside the wordmark and account menu. Narrow
- * mobile screens keep these inside `AccountMenu` so the account name never clips.
+ * mobile screens use `MobileBottomNav` so primary routes stay one tap away.
  */
 export function HeaderNavLinks() {
   const pathname = usePathname();
@@ -43,6 +44,93 @@ export function HeaderNavLinks() {
 }
 
 /**
+ * Fixed bottom tab bar for narrow mobile viewports (`< sm`), keeping Shelf,
+ * Browse, and Requests directly visible and tappable without hiding them
+ * inside the account dropdown.
+ */
+export function MobileBottomNav() {
+  const pathname = usePathname();
+  const onShelf = pathname === "/";
+  const onBrowse = pathname === "/browse" || pathname.startsWith("/browse/");
+  const onRequests = pathname === "/requests" || pathname.startsWith("/requests/");
+
+  const tabs = [
+    {
+      href: "/",
+      label: "Shelf",
+      active: onShelf,
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+          <path d="M3 10.5 12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+          <path d="M9.5 21v-6.5h5V21" />
+        </svg>
+      ),
+    },
+    {
+      href: "/browse",
+      label: "Browse",
+      active: onBrowse,
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+        </svg>
+      ),
+    },
+    {
+      href: "/requests",
+      label: "Requests",
+      active: onRequests,
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-5 w-5">
+          <path d="M9 6h11" />
+          <path d="M9 12h11" />
+          <path d="M9 18h11" />
+          <circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none" />
+          <circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none" />
+          <circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none" />
+        </svg>
+      ),
+    },
+  ];
+
+  return (
+    <nav
+      aria-label="Primary navigation"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
+    >
+      <ul role="list" className="mx-auto grid h-14 max-w-md grid-cols-3">
+        {tabs.map((tab) => (
+          <li key={tab.href} className="min-w-0">
+            <Link
+              href={tab.href}
+              aria-current={tab.active ? "page" : undefined}
+              className={`relative flex h-full w-full flex-col items-center justify-center gap-0.5 px-2 text-[11px] transition-colors ${
+                tab.active
+                  ? "font-semibold text-accent"
+                  : "font-medium text-muted hover:text-foreground"
+              }`}
+            >
+              {tab.active ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-accent"
+                />
+              ) : null}
+              {tab.icon}
+              <span className="truncate">{tab.label}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+/**
  * The admin link's label is "Admin" while its routes are `/settings*`: the word
  * is shorter than "Settings" at 375, the width the header was measured at, and
  * the panel's H1 is "Administration". The path is the only place the old noun
@@ -66,19 +154,21 @@ export function AdminNavLink() {
 /**
  * The identity element is the menu.
  *
- * A second header link costs the account name its width at 375, so mobile
- * screens reach Browse, Requests and Sign out through this menu while `sm:`+
- * headers also expose Browse and Requests directly. Closes on Escape, pointer
- * outside, focus-out, and route changes.
+ * Keeps account preferences (Theme) and Sign out together without duplicating
+ * primary navigation, which lives in `HeaderNavLinks` on `sm:`+ and
+ * `MobileBottomNav` on narrow phones. Closes on Escape, pointer outside,
+ * focus-out, and route changes.
  */
 export function AccountMenu({
   name,
   canSignOut,
+  initialTheme = "dark",
   signOut,
 }: {
   name: string;
   /** False with dev auto sign-in on: /login would send the browser straight back. */
   canSignOut: boolean;
+  initialTheme?: ThemePreference;
   signOut: () => Promise<void>;
 }) {
   const pathname = usePathname();
@@ -132,8 +222,6 @@ export function AccountMenu({
   // stays on the element as its title and as the accessible name.
   const [firstName, ...restOfName] = name.trim().split(/\s+/);
   const rest = restOfName.join(" ");
-  const onBrowse = pathname === "/browse" || pathname.startsWith("/browse/");
-  const onRequests = pathname === "/requests" || pathname.startsWith("/requests/");
 
   return (
     <details
@@ -162,29 +250,10 @@ export function AccountMenu({
         </span>
       </summary>
 
-      <div className="absolute right-0 top-full z-20 mt-2 w-44 rounded-[var(--radius)] border border-border bg-elevated p-1 shadow-lg">
-        <Link
-          href="/browse"
-          aria-current={onBrowse ? "page" : undefined}
-          onClick={() => setOpen(false)}
-          className={`block rounded px-3 py-2 text-sm underline-offset-4 hover:bg-background hover:text-foreground ${
-            onBrowse ? "font-medium text-foreground" : "text-muted"
-          }`}
-        >
-          Browse
-        </Link>
-        <Link
-          href="/requests"
-          aria-current={onRequests ? "page" : undefined}
-          onClick={() => setOpen(false)}
-          className={`block rounded px-3 py-2 text-sm underline-offset-4 hover:bg-background hover:text-foreground ${
-            onRequests ? "font-medium text-foreground" : "text-muted"
-          }`}
-        >
-          Requests
-        </Link>
+      <div className="absolute right-0 top-full z-20 mt-2 w-52 rounded-[var(--radius)] border border-border bg-elevated p-1 shadow-lg">
+        <ThemeToggle initialTheme={initialTheme} />
         {canSignOut ? (
-          <form action={signOut}>
+          <form action={signOut} className="mt-1 border-t border-border pt-1">
             <button
               type="submit"
               className="block w-full rounded px-3 py-2 text-left text-sm text-muted hover:bg-background hover:text-foreground"

@@ -7,6 +7,7 @@ import { toEpisodeNumber, toMediaType, toSeasonNumber, toTmdbId } from "@/lib/me
 import { INTEGRATIONS_HINT } from "@/lib/request-copy";
 import { RetryButton } from "@/components/ui/retry-button";
 import { getSessionUser } from "@/server/auth/session";
+import { seasonAvailability } from "@/server/library";
 import { getSeason, getTitleDetail } from "@/server/metadata";
 
 export const dynamic = "force-dynamic";
@@ -83,6 +84,7 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
     return (
       <EpisodeShell
         tmdbId={tmdbId}
+        seriesTitle={title?.title ?? null}
         seasonNumber={seasonNumber}
         seasonName={formatSeasonName(seasonNumber)}
       >
@@ -128,7 +130,12 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
     const isAdmin = current?.role === "admin";
 
     return (
-      <EpisodeShell tmdbId={tmdbId} seasonNumber={seasonNumber} seasonName={listed.name}>
+      <EpisodeShell
+        tmdbId={tmdbId}
+        seriesTitle={title.title}
+        seasonNumber={seasonNumber}
+        seasonName={listed.name}
+      >
         <div
           data-episode-error=""
           className="mt-8 rounded-[var(--radius)] border border-dashed border-border p-5"
@@ -175,8 +182,20 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
     .filter((part): part is string => part !== null)
     .join(" · ");
 
+  const availability = seasonAvailability(tmdbId, seasonNumber);
+  const episodeStatus = availability.indexed
+    ? availability.owned.has(episode.number)
+      ? "on-plex"
+      : "not-in-library"
+    : null;
+
   return (
-    <EpisodeShell tmdbId={tmdbId} seasonNumber={seasonNumber} seasonName={season.name}>
+    <EpisodeShell
+      tmdbId={tmdbId}
+      seriesTitle={title.title}
+      seasonNumber={seasonNumber}
+      seasonName={season.name}
+    >
       <article className="mt-6 sm:mt-8">
         <div className="relative aspect-video w-full overflow-hidden rounded-[var(--radius)] border border-border bg-elevated">
           {banner ? (
@@ -198,9 +217,25 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
           )}
         </div>
 
-        <p data-episode-meta="" className="mt-5 text-xs text-muted">
-          {meta}
-        </p>
+        <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p data-episode-meta="" className="text-xs text-muted">
+            {meta}
+          </p>
+          {episodeStatus ? (
+            <span
+              data-episode-status={episodeStatus}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-elevated px-2.5 py-0.5 text-[11px] font-medium leading-4 text-foreground"
+            >
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  episodeStatus === "on-plex" ? "bg-[#e5a00d]" : "bg-muted"
+                }`}
+              />
+              {episodeStatus === "on-plex" ? "On Plex" : "Not in library"}
+            </span>
+          ) : null}
+        </div>
         <h1 className="mt-2 text-balance text-[1.75rem] font-semibold leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[2.25rem]">
           {episode.name}
         </h1>
@@ -255,24 +290,42 @@ export default async function EpisodePage({ params }: { params: Promise<Params> 
 
 function EpisodeShell({
   tmdbId,
+  seriesTitle,
   seasonNumber,
   seasonName,
   children,
 }: {
   tmdbId: number;
+  seriesTitle?: string | null;
   seasonNumber: number;
   seasonName: string;
   children: React.ReactNode;
 }) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
-      <Link
-        href={`/browse/tv/${tmdbId}/season/${seasonNumber}`}
-        data-episode-back=""
-        className="inline-flex items-center gap-1.5 rounded text-sm text-muted hover:text-foreground"
-      >
-        <span aria-hidden="true">←</span> {seasonName}
-      </Link>
+    <main className="mx-auto w-full max-w-5xl px-4 pb-24 pt-8 sm:px-6 sm:pt-12">
+      {seriesTitle ? (
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-sm text-muted">
+          <Link href={`/browse/tv/${tmdbId}`} className="rounded hover:text-foreground">
+            {seriesTitle}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link
+            href={`/browse/tv/${tmdbId}/season/${seasonNumber}`}
+            data-episode-back=""
+            className="rounded hover:text-foreground"
+          >
+            {seasonName}
+          </Link>
+        </nav>
+      ) : (
+        <Link
+          href={`/browse/tv/${tmdbId}/season/${seasonNumber}`}
+          data-episode-back=""
+          className="inline-flex items-center gap-1.5 rounded text-sm text-muted hover:text-foreground"
+        >
+          <span aria-hidden="true">←</span> {seasonName}
+        </Link>
+      )}
       {children}
     </main>
   );

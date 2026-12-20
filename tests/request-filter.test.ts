@@ -24,10 +24,11 @@ describe("parseView / parseSort", () => {
 });
 
 describe("matchesView", () => {
-  it("counts pending and in-flight words as still coming", () => {
+  it("counts pending, inArr, and in-flight words as still coming", () => {
     expect(matchesView({ status: "pending", requestedBy: "Dev" }, "waiting", null)).toBe(true);
     expect(matchesView({ status: "requested", requestedBy: "Dev" }, "waiting", null)).toBe(true);
     expect(matchesView({ status: "downloading", requestedBy: "Dev" }, "waiting", null)).toBe(true);
+    expect(matchesView({ status: "inArr", requestedBy: "Dev" }, "waiting", null)).toBe(true);
     expect(matchesView({ status: "ready", requestedBy: "Dev" }, "waiting", null)).toBe(false);
   });
 
