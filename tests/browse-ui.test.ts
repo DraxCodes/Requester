@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getDb } from "@/server/db";
-import { appSetting, mediaCache, seasonCache, shelf } from "@/server/db/schema";
+import { appSetting, libraryEpisode, libraryItem, mediaCache, mediaServer, seasonCache, shelf } from "@/server/db/schema";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {} }),
@@ -11,6 +11,10 @@ vi.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
+vi.mock("next/server", async () => {
+  const actual = await vi.importActual<typeof import("next/server")>("next/server");
+  return { ...actual, after: () => {} };
+});
 vi.mock("@/server/auth/session", async () => {
   const actual = await vi.importActual<typeof import("@/server/auth/session")>(
     "@/server/auth/session",
@@ -25,12 +29,14 @@ import { PosterRails } from "@/components/poster/poster-rails";
 import { SeasonList } from "@/components/title/season-list";
 import { TitleRails } from "@/components/title/title-rails";
 import { SearchResults } from "@/app/(app)/browse/search-results";
+import TitlePage from "@/app/(app)/browse/[mediaType]/[tmdbId]/page";
 import SeasonPage, { generateMetadata as seasonMetadata } from "@/app/(app)/browse/[mediaType]/[tmdbId]/season/[seasonNumber]/page";
 import EpisodePage from "@/app/(app)/browse/[mediaType]/[tmdbId]/season/[seasonNumber]/episode/[episodeNumber]/page";
 import { genreBySlug } from "@/lib/genres";
 import { seasonBySlug } from "@/lib/seasons";
 import { writeSeason, writeTitle } from "@/server/metadata/cache";
 import { saveTmdbCredential } from "@/server/settings";
+import { encryptSecret } from "@/server/crypto";
 import type { ShelfTitle } from "@/server/metadata";
 
 const sessionMock = vi.mocked(getSessionUser);
@@ -50,6 +56,9 @@ const sampleTitle: ShelfTitle = {
 
 beforeEach(() => {
   const db = getDb();
+  db.delete(libraryEpisode).run();
+  db.delete(libraryItem).run();
+  db.delete(mediaServer).run();
   db.delete(appSetting).run();
   db.delete(shelf).run();
   db.delete(mediaCache).run();
@@ -320,5 +329,167 @@ describe("SeasonPage & EpisodePage recovery states", () => {
     );
     expect(episodeHtml).not.toContain('aria-label="Episodes"');
     expect(episodeHtml).toContain("Showing what we saved earlier");
+    expect(episodeHtml).toContain("max-w-5xl");
+    expect(episodeHtml).toContain('aria-label="Breadcrumb"');
+    expect(episodeHtml).toContain("The Chosen");
+    expect(episodeHtml).toContain("Season 1");
+    expect(episodeHtml).not.toContain("data-episode-status=");
+  });
+
+  it("shows On Plex and Not in library on EpisodePage when the season is indexed", async () => {
+    saveTmdbCredential(V3_KEY);
+    const now = new Date();
+    getDb()
+      .insert(mediaServer)
+      .values({
+        id: "plex-1",
+        kind: "plex",
+        label: "Plex",
+        baseUrl: "http://plex.local:32400",
+        secretEnc: encryptSecret("token"),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    getDb()
+      .insert(libraryEpisode)
+      .values({
+        id: "ep-1",
+        mediaServerId: "plex-1",
+        showTmdbId: 85077,
+        sourceItemId: "1001",
+        seasonNumber: 1,
+        episodeNumber: 1,
+        seenAt: now,
+      })
+      .run();
+    writeTitle(
+      {
+        ...sampleTitle,
+        mediaType: "tv",
+        tmdbId: 85077,
+        title: "The Chosen",
+        seasonCount: 1,
+        seasons: [{ number: 1, name: "Season 1", episodeCount: 2, airYear: 2019 }],
+      },
+      now,
+    );
+    writeSeason(
+      85077,
+      {
+        seasonNumber: 1,
+        name: "Season 1",
+        overview: null,
+        episodes: [
+          { number: 1, name: "Pilot", airDate: "2019-04-21", runtimeMinutes: 54 },
+          { number: 2, name: "Shabbat", airDate: "2019-04-28", runtimeMinutes: 48 },
+        ],
+      },
+      now,
+    );
+
+    const ownedHtml = renderToStaticMarkup(
+      await EpisodePage({
+        params: Promise.resolve({
+          mediaType: "tv",
+          tmdbId: "85077",
+          seasonNumber: "1",
+          episodeNumber: "1",
+        }),
+      }),
+    );
+    expect(ownedHtml).toContain('data-episode-status="on-plex"');
+    expect(ownedHtml).toContain("On Plex");
+
+    const missingHtml = renderToStaticMarkup(
+      await EpisodePage({
+        params: Promise.resolve({
+          mediaType: "tv",
+          tmdbId: "85077",
+          seasonNumber: "1",
+          episodeNumber: "2",
+        }),
+      }),
+    );
+    expect(missingHtml).toContain('data-episode-status="not-in-library"');
+    expect(missingHtml).toContain("Not in library");
+  });
+
+  it("widens SeasonPage container to max-w-5xl", async () => {
+    saveTmdbCredential(V3_KEY);
+    const now = new Date();
+    writeTitle(
+      {
+        ...sampleTitle,
+        mediaType: "tv",
+        tmdbId: 85077,
+        title: "The Chosen",
+        seasonCount: 1,
+        seasons: [{ number: 1, name: "Season 1", episodeCount: 1, airYear: 2019 }],
+      },
+      now,
+    );
+    writeSeason(
+      85077,
+      {
+        seasonNumber: 1,
+        name: "Season 1",
+        overview: null,
+        episodes: [{ number: 1, name: "Pilot", airDate: "2019-04-21", runtimeMinutes: 54 }],
+      },
+      now,
+    );
+
+    const seasonHtml = renderToStaticMarkup(
+      await SeasonPage({
+        params: Promise.resolve({ mediaType: "tv", tmdbId: "85077", seasonNumber: "1" }),
+      }),
+    );
+    expect(seasonHtml).toContain("max-w-5xl");
+  });
+
+  it("omits the w92 blur image and shows Watch on Plex when owned on Plex", async () => {
+    saveTmdbCredential(V3_KEY);
+    const now = new Date();
+    getDb()
+      .insert(mediaServer)
+      .values({
+        id: "plex-1",
+        kind: "plex",
+        label: "Plex",
+        baseUrl: "http://plex.local:32400",
+        secretEnc: encryptSecret("token"),
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    getDb()
+      .insert(libraryItem)
+      .values({
+        id: "item-1",
+        mediaServerId: "plex-1",
+        sourceItemId: "2001",
+        mediaType: "movie",
+        tmdbId: 438631,
+        title: "Dune",
+        year: 2021,
+        episodeCount: null,
+        addedAt: now,
+        seenAt: now,
+      })
+      .run();
+    writeTitle({ ...sampleTitle, tagline: "Beyond fear", seasons: undefined }, now);
+
+    const html = renderToStaticMarkup(
+      await TitlePage({
+        params: Promise.resolve({ mediaType: "movie", tmdbId: "438631" }),
+      }),
+    );
+
+    expect(html).not.toContain("blur-xl");
+    expect(html).not.toContain("w92");
+    expect(html).toContain("Watch on Plex");
+    expect(html).toContain('href="http://plex.local:32400/web/index.html#!/search?query=Dune"');
+    expect(html).toContain('rel="noopener noreferrer"');
   });
 });

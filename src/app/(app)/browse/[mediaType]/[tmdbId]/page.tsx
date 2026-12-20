@@ -19,7 +19,7 @@ import { RetryButton } from "@/components/ui/retry-button";
 import { arrPresenceForTitles, ensureArrPresenceFresh } from "@/server/arr";
 import { getSessionUser } from "@/server/auth/session";
 import { getTitleDetail, getTitleRails, type MediaType, type ShelfTitle } from "@/server/metadata";
-import { availabilityForTitles, seasonOwnership } from "@/server/library";
+import { availabilityForTitles, listMediaServers, seasonOwnership } from "@/server/library";
 import { getRequestState, toView } from "@/server/requests";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +61,20 @@ export async function generateMetadata({
   const { title } = await detailFor(mediaType, tmdbId);
   if (!title) return { title: "Browse — Requester" };
   return { title: `${title.title}${title.year ? ` (${title.year})` : ""} — Requester` };
+}
+
+function plexWatchUrl(title: string): string | null {
+  const plex = listMediaServers().find((server) => server.kind === "plex");
+  if (!plex) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(plex.baseUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  const base = plex.baseUrl.replace(/\/+$/, "");
+  return `${base}/web/index.html#!/search?query=${encodeURIComponent(title)}`;
 }
 
 /** Year, kind, length, score — the one line a person scans before reading anything. */
@@ -132,7 +146,6 @@ export default async function TitlePage({
 
   const full = posterUrl(title.posterPath, "w342");
   const retina = posterUrl(title.posterPath, "w500");
-  const blur = posterUrl(title.posterPath, "w92");
   const facts = factsFor(title);
   const cast = title.cast?.slice(0, 6) ?? [];
   const genres = titleGenres(mediaType, title.genres, title.genreIds);
@@ -145,6 +158,7 @@ export default async function TitlePage({
   const seasonCounts = mediaType === "tv" && seasons.length > 0 ? seasonOwnership(tmdbId) : null;
   const sourceLabel =
     requestState.sources.length === 1 ? librarySourceLabel(requestState.sources[0]!) : "Plex";
+  const watchOnPlexUrl = requestState.sources.includes("plex") ? plexWatchUrl(title.title) : null;
   after(() => ensureArrPresenceFresh());
 
   return (
@@ -159,14 +173,6 @@ export default async function TitlePage({
       <article className="mt-6 flex flex-col gap-8 sm:mt-8 sm:flex-row sm:items-start sm:gap-10">
         <div className="w-[9.5rem] shrink-0 sm:w-[15rem]">
           <div className="relative aspect-[2/3] overflow-hidden rounded-[var(--radius)] border border-border bg-elevated">
-            {blur ? (
-              <img
-                src={blur}
-                alt=""
-                aria-hidden="true"
-                className="absolute inset-0 h-full w-full scale-110 object-cover blur-xl"
-              />
-            ) : null}
             {full ? (
               <img
                 src={full}
@@ -202,14 +208,30 @@ export default async function TitlePage({
             ))}
           </p>
 
-          <RequestControl
-            mediaType={mediaType}
-            tmdbId={tmdbId}
-            tvdbId={title.externalIds?.tvdbId ?? null}
-            initial={toView(requestState)}
-            isAdmin={isAdmin}
-            setupHref="/requests"
-          />
+          <div className="mt-6 flex flex-wrap items-start gap-3">
+            <RequestControl
+              mediaType={mediaType}
+              tmdbId={tmdbId}
+              tvdbId={title.externalIds?.tvdbId ?? null}
+              initial={toView(requestState)}
+              isAdmin={isAdmin}
+              setupHref="/requests"
+              className=""
+            />
+            {watchOnPlexUrl ? (
+              <a
+                href={watchOnPlexUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-full border border-border bg-elevated px-3.5 text-xs font-medium text-foreground transition-colors hover:border-accent"
+              >
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="h-3 w-3 text-[#e5a00d]">
+                  <path d="M8 5.14v14l11-7-11-7z" />
+                </svg>
+                Watch on Plex
+              </a>
+            ) : null}
+          </div>
 
           {title.tagline ? (
             <p className="mt-4 max-w-[46ch] text-base italic leading-relaxed text-muted">{title.tagline}</p>
