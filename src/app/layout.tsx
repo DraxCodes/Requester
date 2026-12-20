@@ -1,6 +1,14 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import { GeistSans } from "geist/font/sans";
 import "./globals.css";
+
+const THEME_COOKIE = "requester-theme";
+type ThemePreference = "dark" | "light" | "system";
+
+function parseTheme(raw: string | undefined): ThemePreference {
+  return raw === "light" || raw === "system" ? raw : "dark";
+}
 
 export const metadata: Metadata = {
   title: "Requester",
@@ -24,9 +32,12 @@ export const viewport: Viewport = {
   themeColor: "#0b0b0d",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const cookieStore = await cookies();
+  const theme = parseTheme(cookieStore.get(THEME_COOKIE)?.value);
+
   return (
-    <html lang="en-GB" data-theme="dark" suppressHydrationWarning>
+    <html lang="en-GB" data-theme={theme} suppressHydrationWarning>
       <body className={`${GeistSans.variable} font-sans antialiased`}>{children}</body>
     </html>
   );
