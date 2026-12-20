@@ -7,10 +7,13 @@ import { getSessionUser } from "@/server/auth/session";
 import { getDb } from "@/server/db";
 import { mediaServer } from "@/server/db/schema";
 import {
+  changeOwnPassword,
   changeRole,
   createAccount,
+  deleteAccount,
   NOT_ADMIN_MESSAGE,
   resetUserPassword,
+  revokeUserSessions,
   setBanned,
   type Actor,
 } from "@/server/auth/users";
@@ -113,7 +116,11 @@ export async function saveTmdb(_previous: SettingsState, formData: FormData): Pr
   return { kind: "save", ok: true, message: "Saved. The next shelf load uses the new key." };
 }
 
-export type AccountsState = { kind: "create" | "role" | "ban" | "password"; ok: boolean; message: string } | null;
+export type AccountsState = {
+  kind: "create" | "role" | "ban" | "password" | "own-password" | "sessions" | "delete";
+  ok: boolean;
+  message: string;
+} | null;
 
 /**
  * Account actions. Like every settings action, each one re-reads the session:
@@ -126,12 +133,18 @@ export async function addAccount(
   const actor = await currentActor();
   if (!actor || actor.role !== "admin") return { kind: "create", ok: false, message: NOT_ADMIN_MESSAGE };
 
+  const rawRole = text(formData.get("role")).trim() || "user";
+  if (rawRole !== "admin" && rawRole !== "user") {
+    return { kind: "create", ok: false, message: "Choose either admin or user." };
+  }
+
   const result = await createAccount(
     actor,
     {
       name: text(formData.get("name")),
       email: text(formData.get("email")),
       password: text(formData.get("password")),
+      role: rawRole,
     },
     { headers: await headers() },
   );
@@ -141,7 +154,10 @@ export async function addAccount(
   return {
     kind: "create",
     ok: true,
-    message: `${result.user.name} can sign in now with the password you set.`,
+    message:
+      result.user.role === "admin"
+        ? `${result.user.name} can sign in now as an admin with the password you set.`
+        : `${result.user.name} can sign in now with the password you set.`,
   };
 }
 
@@ -214,6 +230,90 @@ export async function resetAccountPassword(
     kind: "password",
     ok: true,
     message: `Password updated for ${result.user.name}.`,
+  };
+}
+
+export async function changeAdminPassword(
+  _previous: AccountsState,
+  formData: FormData,
+): Promise<AccountsState> {
+  const actor = await currentActor();
+  if (!actor || actor.role !== "admin") {
+    return { kind: "own-password", ok: false, message: NOT_ADMIN_MESSAGE };
+  }
+
+  const currentPassword = text(formData.get("currentPassword"));
+  const newPassword = text(formData.get("newPassword"));
+  const confirmPassword = text(formData.get("confirmPassword"));
+
+  if (formData.has("confirmPassword") && newPassword !== confirmPassword) {
+    return { kind: "own-password", ok: false, message: "The new passwords don’t match." };
+  }
+
+  const result = await changeOwnPassword(
+    actor,
+    { currentPassword, newPassword },
+    { headers: await headers() },
+  );
+  if (!result.ok) return { kind: "own-password", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  return { kind: "own-password", ok: true, message: "Your password has been updated." };
+}
+
+export async function revokeAccountSessions(
+  _previous: AccountsState,
+  formData: FormData,
+): Promise<AccountsState> {
+  const actor = await currentActor();
+  if (!actor || actor.role !== "admin") {
+    return { kind: "sessions", ok: false, message: NOT_ADMIN_MESSAGE };
+  }
+
+  const userId = text(formData.get("userId"));
+  const result = await revokeUserSessions(actor, userId, { headers: await headers() });
+  if (!result.ok) return { kind: "sessions", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  if (result.user.id === actor.id) {
+    return {
+      kind: "sessions",
+      ok: true,
+      message:
+        result.revoked === 0
+          ? "No other active sessions to sign out."
+          : `Signed out ${result.revoked} other ${result.revoked === 1 ? "device" : "devices"}.`,
+    };
+  }
+  return {
+    kind: "sessions",
+    ok: true,
+    message:
+      result.revoked === 0
+        ? `${result.user.name} had no active sessions.`
+        : `Signed out ${result.user.name} from ${result.revoked} ${result.revoked === 1 ? "device" : "devices"}.`,
+  };
+}
+
+export async function removeAccount(
+  _previous: AccountsState,
+  formData: FormData,
+): Promise<AccountsState> {
+  const actor = await currentActor();
+  if (!actor || actor.role !== "admin") {
+    return { kind: "delete", ok: false, message: NOT_ADMIN_MESSAGE };
+  }
+
+  const userId = text(formData.get("userId"));
+  const result = await deleteAccount(actor, userId, { headers: await headers() });
+  if (!result.ok) return { kind: "delete", ok: false, message: result.error };
+
+  revalidatePath("/settings", "layout");
+  revalidatePath("/requests");
+  return {
+    kind: "delete",
+    ok: true,
+    message: `${result.user.name}’s account was deleted. Historical requests were kept.`,
   };
 }
 

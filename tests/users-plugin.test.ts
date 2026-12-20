@@ -2,7 +2,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { getAuth } from "@/server/auth";
 import { createUserByAdmin } from "@/server/auth/bootstrap";
-import { changeRole, createAccount, resetUserPassword, setBanned, type Actor } from "@/server/auth/users";
+import {
+  changeOwnPassword,
+  changeRole,
+  createAccount,
+  deleteAccount,
+  resetUserPassword,
+  revokeUserSessions,
+  setBanned,
+  type Actor,
+} from "@/server/auth/users";
 import { getDb } from "@/server/db";
 import { session as sessionTable } from "@/server/db/schema";
 import { loadEnv } from "@/server/env";
@@ -129,5 +138,58 @@ describe("through the real plugin", () => {
 
     const newHeaders = await signIn(MEMBER.email, newPassword);
     expect(await sessionRole(newHeaders)).toBe("user");
+  });
+
+  it("changes the signed-in admin password only when current password verifies", async () => {
+    const actor: Actor = { id: adminId, role: "admin" };
+    const updatedPassword = "updated admin password 456";
+
+    const wrong = await changeOwnPassword(
+      actor,
+      { currentPassword: "wrong password 123", newPassword: updatedPassword },
+      { headers: adminHeaders },
+    );
+    expect(wrong.ok).toBe(false);
+
+    const ok = await changeOwnPassword(
+      actor,
+      { currentPassword: ADMIN.password, newPassword: updatedPassword },
+      { headers: adminHeaders },
+    );
+    expect(ok.ok).toBe(true);
+
+    const oldSignIn = await getAuth().api.signInEmail({
+      body: { email: ADMIN.email, password: ADMIN.password },
+      headers: origin(),
+      asResponse: true,
+    });
+    expect(oldSignIn.ok).toBe(false);
+
+    adminHeaders = await signIn(ADMIN.email, updatedPassword);
+    expect(await sessionRole(adminHeaders)).toBe("admin");
+  });
+
+  it("revokes other devices for self while keeping the current session alive", async () => {
+    const actor: Actor = { id: adminId, role: "admin" };
+    const otherAdminHeaders = await signIn(ADMIN.email, "updated admin password 456");
+    expect(await sessionRole(otherAdminHeaders)).toBe("admin");
+
+    const res = await revokeUserSessions(actor, adminId, { headers: adminHeaders });
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.revoked).toBeGreaterThanOrEqual(1);
+
+    expect(await sessionRole(adminHeaders)).toBe("admin");
+    expect(await sessionRole(otherAdminHeaders)).toBeNull();
+  });
+
+  it("deletes another account via removeUser and ends its live sessions", async () => {
+    const actor: Actor = { id: adminId, role: "admin" };
+    const memberHeaders = await signIn(MEMBER.email, "brand new password 123");
+    expect(await sessionRole(memberHeaders)).toBe("user");
+
+    const res = await deleteAccount(actor, memberId, { headers: adminHeaders });
+    expect(res.ok).toBe(true);
+    expect(sessionsFor(memberId)).toHaveLength(0);
+    expect(await sessionRole(memberHeaders)).toBeNull();
   });
 });

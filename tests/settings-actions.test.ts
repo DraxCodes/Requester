@@ -46,7 +46,11 @@ vi.mock("@/server/library", () => ({
 }));
 
 import {
+  addAccount,
+  changeAdminPassword,
+  removeAccount,
   resetAccountPassword,
+  revokeAccountSessions,
   saveApproval,
   saveArr,
   saveIntegrationDefaults,
@@ -153,6 +157,36 @@ describe("account action input validation", () => {
     const shortPassword = await resetAccountPassword(null, form({ userId: "u1", password: "short" }));
     expect(shortPassword?.ok).toBe(false);
     expect(shortPassword?.kind).toBe("password");
+
+    const badCreateRole = await addAccount(
+      null,
+      form({ name: "Test", email: "t@test", password: "valid password 123", role: "superuser" }),
+    );
+    expect(badCreateRole).toEqual({
+      kind: "create",
+      ok: false,
+      message: "Choose either admin or user.",
+    });
+
+    const mismatchedOwn = await changeAdminPassword(
+      null,
+      form({
+        currentPassword: "old password 123",
+        newPassword: "new password 123",
+        confirmPassword: "other password 123",
+      }),
+    );
+    expect(mismatchedOwn).toEqual({
+      kind: "own-password",
+      ok: false,
+      message: "The new passwords don’t match.",
+    });
+
+    sessionMock.mockResolvedValue({ id: "u1", name: "User", email: "u@test", role: "user" });
+    const nonAdminRevoke = await revokeAccountSessions(null, form({ userId: "u2" }));
+    expect(nonAdminRevoke?.ok).toBe(false);
+    const nonAdminDelete = await removeAccount(null, form({ userId: "u2" }));
+    expect(nonAdminDelete?.ok).toBe(false);
   });
 });
 

@@ -2,16 +2,19 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import {
+  changeOwnPassword,
   changeRole,
   createAccount,
+  deleteAccount,
   listUsers,
   resetUserPassword,
+  revokeUserSessions,
   setBanned,
   type UserAdminApi,
   type UserDeps,
 } from "@/server/auth/users";
 import { getDb } from "@/server/db";
-import { account, session, user } from "@/server/db/schema";
+import { account, request, session, user } from "@/server/db/schema";
 
 /**
  * The rules Better Auth does not enforce for us: self-protection, the last
@@ -104,6 +107,18 @@ function stubApi(): { api: UserAdminApi; calls: Array<{ name: string; body: Reco
       calls.push({ name: "setUserPassword", body });
       return { status: true };
     },
+    async changePassword({ body }) {
+      calls.push({ name: "changePassword", body });
+      if (body.currentPassword !== "current-secret-123") {
+        throw Object.assign(new Error("Invalid password"), { status: 400 });
+      }
+      return { status: true };
+    },
+    async removeUser({ body }) {
+      calls.push({ name: "removeUser", body });
+      getDb().delete(user).where(eq(user.id, body.userId)).run();
+      return { success: true };
+    },
   };
 
   return { api, calls };
@@ -114,6 +129,7 @@ function deps(api: UserAdminApi): UserDeps {
 }
 
 beforeEach(() => {
+  getDb().delete(request).run();
   getDb().delete(session).run();
   getDb().delete(account).run();
   getDb().delete(user).run();
@@ -236,6 +252,37 @@ describe("creating an account", () => {
     expect(long.ok).toBe(false);
     if (!long.ok) expect(long.error).toMatch(/too long/i);
     expect(calls).toHaveLength(0);
+  });
+
+  it("creates an admin when requested and rejects invalid roles", async () => {
+    const { api, calls } = stubApi();
+
+    const invalid = await createAccount(
+      actor,
+      {
+        name: "Bad Role",
+        email: "bad@example.test",
+        password: "a very good password",
+        role: "owner" as "user",
+      },
+      deps(api),
+    );
+    expect(invalid.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+
+    const created = await createAccount(
+      actor,
+      {
+        name: "Second Admin",
+        email: "second@example.test",
+        password: "a very good password",
+        role: "admin",
+      },
+      deps(api),
+    );
+    expect(created.ok).toBe(true);
+    if (created.ok) expect(created.user.role).toBe("admin");
+    expect(calls[0]?.body.role).toBe("admin");
   });
 
   it("refuses a duplicate email without calling the plugin", async () => {
@@ -405,5 +452,175 @@ describe("resetting an account password", () => {
       { name: "setUserPassword", body: { userId: target, newPassword: "new secret password" } },
     ]);
     expect(JSON.stringify(result)).not.toContain("new secret password");
+  });
+});
+
+describe("changing own password", () => {
+  it("validates current and new passwords and maps wrong current password cleanly", async () => {
+    const adminId = seed({ role: "admin", email: "admin@example.test" });
+    const { api, calls } = stubApi();
+
+    const empty = await changeOwnPassword(
+      { id: adminId, role: "admin" },
+      { currentPassword: "", newPassword: "new valid password 123" },
+      deps(api),
+    );
+    const short = await changeOwnPassword(
+      { id: adminId, role: "admin" },
+      { currentPassword: "current-secret-123", newPassword: "short" },
+      deps(api),
+    );
+    const same = await changeOwnPassword(
+      { id: adminId, role: "admin" },
+      { currentPassword: "current-secret-123", newPassword: "current-secret-123" },
+      deps(api),
+    );
+    expect(empty.ok).toBe(false);
+    expect(short.ok).toBe(false);
+    expect(same.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+
+    const wrong = await changeOwnPassword(
+      { id: adminId, role: "admin" },
+      { currentPassword: "wrong-password-123", newPassword: "new valid password 123" },
+      deps(api),
+    );
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) expect(wrong.error).toMatch(/current password/i);
+
+    const ok = await changeOwnPassword(
+      { id: adminId, role: "admin" },
+      { currentPassword: "current-secret-123", newPassword: "new valid password 123" },
+      deps(api),
+    );
+    expect(ok.ok).toBe(true);
+    expect(JSON.stringify(ok)).not.toContain("new valid password 123");
+  });
+});
+
+describe("revoking sessions", () => {
+  function seedSession(userId: string): string {
+    const id = randomUUID();
+    const now = new Date();
+    getDb()
+      .insert(session)
+      .values({
+        id,
+        token: randomUUID(),
+        userId,
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+      })
+      .run();
+    return id;
+  }
+
+  it("revokes all sessions for another user and keeps the current session for self", async () => {
+    const adminId = seed({ role: "admin", email: "admin@example.test" });
+    const otherId = seed({ role: "user", email: "other@example.test" });
+    const currentSession = seedSession(adminId);
+    const otherAdminDevice = seedSession(adminId);
+    seedSession(otherId);
+    seedSession(otherId);
+    const { api } = stubApi();
+
+    const otherRes = await revokeUserSessions(
+      { id: adminId, role: "admin" },
+      otherId,
+      deps(api),
+    );
+    expect(otherRes.ok).toBe(true);
+    if (otherRes.ok) expect(otherRes.revoked).toBe(2);
+    expect(getDb().select().from(session).where(eq(session.userId, otherId)).all()).toHaveLength(0);
+
+    const selfRes = await revokeUserSessions(
+      { id: adminId, role: "admin" },
+      adminId,
+      { api, headers, currentSessionId: currentSession },
+    );
+    expect(selfRes.ok).toBe(true);
+    if (selfRes.ok) expect(selfRes.revoked).toBe(1);
+    const remaining = getDb().select().from(session).where(eq(session.userId, adminId)).all();
+    expect(remaining.map((row) => row.id)).toEqual([currentSession]);
+    expect(remaining.map((row) => row.id)).not.toContain(otherAdminDevice);
+  });
+
+  it("refuses self revocation when the current session cannot be identified", async () => {
+    const adminId = seed({ role: "admin", email: "admin@example.test" });
+    seedSession(adminId);
+    const { api } = stubApi();
+
+    const res = await revokeUserSessions(
+      { id: adminId, role: "admin" },
+      adminId,
+      deps(api),
+    );
+    expect(res.ok).toBe(false);
+    expect(getDb().select().from(session).where(eq(session.userId, adminId)).all()).toHaveLength(1);
+  });
+});
+
+describe("deleting an account", () => {
+  it("refuses non-admin, self, and last admin before calling removeUser", async () => {
+    const onlyAdmin = seed({ role: "admin", email: "solo@example.test" });
+    const otherUser = seed({ role: "user", email: "dana@example.test" });
+    const { api, calls } = stubApi();
+
+    const nonAdmin = await deleteAccount({ id: randomUUID(), role: "user" }, otherUser, deps(api));
+    const selfDel = await deleteAccount({ id: onlyAdmin, role: "admin" }, onlyAdmin, deps(api));
+    const lastAdmin = await deleteAccount({ id: randomUUID(), role: "admin" }, onlyAdmin, deps(api));
+
+    expect(nonAdmin.ok).toBe(false);
+    expect(selfDel.ok).toBe(false);
+    expect(lastAdmin.ok).toBe(false);
+    if (!lastAdmin.ok) expect(lastAdmin.error).toMatch(/last admin/i);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("deletes another user, revokes sessions, and keeps historical requests with null attribution", async () => {
+    const adminId = seed({ role: "admin", email: "admin@example.test" });
+    const targetId = seed({ role: "user", email: "dana@example.test" });
+    const now = new Date();
+    getDb()
+      .insert(session)
+      .values({
+        id: randomUUID(),
+        token: randomUUID(),
+        userId: targetId,
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+      })
+      .run();
+    const requestId = randomUUID();
+    getDb()
+      .insert(request)
+      .values({
+        id: requestId,
+        mediaType: "movie",
+        tmdbId: 550,
+        arrId: 1,
+        status: "ready",
+        origin: "asked",
+        requestedBy: targetId,
+        decidedBy: targetId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const { api, calls } = stubApi();
+    const res = await deleteAccount({ id: adminId, role: "admin" }, targetId, deps(api));
+
+    expect(res.ok).toBe(true);
+    expect(calls).toEqual([{ name: "removeUser", body: { userId: targetId } }]);
+    expect(reading(targetId)).toBeUndefined();
+    expect(getDb().select().from(session).where(eq(session.userId, targetId)).all()).toHaveLength(0);
+
+    const kept = getDb().select().from(request).where(eq(request.id, requestId)).get();
+    expect(kept).toBeDefined();
+    expect(kept?.requestedBy).toBeNull();
+    expect(kept?.decidedBy).toBeNull();
   });
 });

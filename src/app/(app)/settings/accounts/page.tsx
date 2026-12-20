@@ -4,6 +4,7 @@ import { plural } from "@/lib/format";
 import { countActiveSessions, countAccounts } from "@/server/admin/overview";
 import { DEFAULT_PAGE_SIZE, parsePage } from "@/server/admin/page";
 import {
+  countActiveSessionsByUser,
   lastAdminReasonFromCount,
   listUsersPage,
 } from "@/server/auth/users";
@@ -24,12 +25,14 @@ export default async function AccountsPage({
   const counts = countAccounts();
   const page = parsePage(rawPage, counts.total, DEFAULT_PAGE_SIZE);
   const users = listUsersPage({ limit: page.pageSize, offset: page.offset });
+  const sessionsByUser = countActiveSessionsByUser(users.map((account) => account.id));
 
   const rows: AccountRow[] = users.map((account) => {
     const isSelf = account.id === current.id;
     return {
       ...account,
       isSelf,
+      activeSessions: sessionsByUser.get(account.id) ?? 0,
       // Only your own row can be the last admin in practice: anyone else who is
       // an active admin has you beside them. The sentence still comes from the
       // seam, so the page cannot disagree with the mutation that would refuse it.

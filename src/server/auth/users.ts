@@ -1,23 +1,25 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, ne } from "drizzle-orm";
 import { getAuth } from "@/server/auth";
 import { passwordProblem } from "@/server/auth/passwords";
 import { getDb } from "@/server/db";
-import { user } from "@/server/db/schema";
+import { request, session, user } from "@/server/db/schema";
 
 /**
  * Account administration, behind the auth seam.
  *
- * The panel creates, changes a role, bans and unbans — it never deletes. Two
- * rules are ours, not Better Auth's: you cannot act on yourself, and an admin
- * cannot demote or ban the last remaining admin. They are enforced here, in the
- * one function that writes each change, and the UI merely declines to offer
- * what the server would refuse.
+ * The panel creates (as user or admin), changes a role, bans and unbans, resets
+ * passwords, changes the signed-in admin's own password, revokes sessions, and
+ * deletes accounts. Two rules are ours, not Better Auth's: you cannot demote,
+ * ban or delete yourself, and an admin cannot demote, ban or delete the last
+ * remaining admin. They are enforced here, in the one function that writes each
+ * change, and the UI merely declines to offer what the server would refuse.
  *
- * Mutations go through `getAuth().api` and never through a direct write to
- * `user` or `session`. That is what makes a ban end the account's live sessions
- * (`banUser` calls `deleteUserSessions`) and what makes a demotion land on the
- * next request (no cookie cache; the session join reads the user row fresh).
- * Writing the table by hand would silently lose both.
+ * User mutations go through `getAuth().api`. Direct writes to `session` are
+ * used only when revoking devices (so self-revocation can keep the current
+ * session and report the exact count removed; `cookieCache` is disabled, so
+ * deletion lands immediately). Deleting an account also clears `request.requestedBy`
+ * and `request.decidedBy` so historical requests remain intact without dangling
+ * user ids.
  */
 
 export type Actor = { id: string; role: "admin" | "user" };
@@ -48,12 +50,20 @@ export type UserAdminApi = {
   banUser(input: { body: { userId: string }; headers: Headers }): Promise<unknown>;
   unbanUser(input: { body: { userId: string }; headers: Headers }): Promise<unknown>;
   setUserPassword(input: { body: { userId: string; newPassword: string }; headers: Headers }): Promise<unknown>;
+  changePassword(input: {
+    body: { currentPassword: string; newPassword: string; revokeOtherSessions?: boolean };
+    headers: Headers;
+  }): Promise<unknown>;
+  removeUser(input: { body: { userId: string }; headers: Headers }): Promise<unknown>;
+  getSession?(input: { headers: Headers }): Promise<{ session?: { id?: string } | null } | null>;
 };
 
 export type UserDeps = {
   /** Defaults to the real plugin. Tests pass a recorder. */
   api?: UserAdminApi;
   headers: Headers;
+  /** Current session id, used when revoking the actor's own other devices. */
+  currentSessionId?: string | null;
 };
 
 function defaultApi(): UserAdminApi {
@@ -110,12 +120,32 @@ export function countActiveAdmins(): number {
   );
 }
 
+/** Active (unexpired) session counts keyed by user id, in one bounded query. */
+export function countActiveSessionsByUser(
+  userIds: readonly string[],
+  now: number = Date.now(),
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  if (userIds.length === 0) return counts;
+
+  const rows = getDb()
+    .select({ userId: session.userId, n: count() })
+    .from(session)
+    .where(and(inArray(session.userId, [...userIds]), gt(session.expiresAt, new Date(now))))
+    .groupBy(session.userId)
+    .all();
+
+  for (const row of rows) counts.set(row.userId, row.n);
+  return counts;
+}
+
 function findUser(userId: string): UserSummary | null {
   const row = getDb().select().from(user).where(eq(user.id, userId)).get();
   return row ? toSummary(row) : null;
 }
 
 export const LAST_ADMIN_MESSAGE = "The last admin can’t be demoted or banned.";
+export const LAST_ADMIN_DELETE_MESSAGE = "The last admin can’t be deleted.";
 
 /**
  * Why a row's controls are withheld, or null when they may be changed.
@@ -198,10 +228,16 @@ function validEmail(email: string): boolean {
 
 export async function createAccount(
   actor: Actor,
-  input: { name: string; email: string; password: string },
+  input: { name: string; email: string; password: string; role?: "admin" | "user" },
   deps: UserDeps,
 ): Promise<UserMutationResult> {
   if (actor.role !== "admin") return { ok: false, error: NOT_ADMIN_MESSAGE };
+
+  const rawRole = input.role ?? "user";
+  if (rawRole !== "admin" && rawRole !== "user") {
+    return { ok: false, error: "Choose either admin or user.", field: "role" };
+  }
+  const role: "admin" | "user" = rawRole;
 
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Enter a name.", field: "name" };
@@ -222,7 +258,7 @@ export async function createAccount(
     try {
       const api = deps.api ?? defaultApi();
       await api.createUser({
-        body: { name, email, password: input.password, role: "user" },
+        body: { name, email, password: input.password, role },
         headers: deps.headers,
       });
     } catch (error) {
@@ -320,6 +356,124 @@ export async function resetUserPassword(
     } catch (error) {
       return apiFailure("reset password", error);
     }
+
+    return { ok: true, user: target };
+  });
+}
+
+export async function changeOwnPassword(
+  actor: Actor,
+  input: { currentPassword: string; newPassword: string },
+  deps: UserDeps,
+): Promise<UserMutationResult> {
+  if (!input.currentPassword) {
+    return { ok: false, error: "Enter your current password.", field: "password" };
+  }
+
+  const problem = passwordProblem(input.newPassword);
+  if (problem) return { ok: false, error: problem, field: "password" };
+
+  if (input.currentPassword === input.newPassword) {
+    return {
+      ok: false,
+      error: "Choose a password different from your current one.",
+      field: "password",
+    };
+  }
+
+  return serialized(async () => {
+    const target = findUser(actor.id);
+    if (!target) return { ok: false, error: "That account no longer exists." };
+
+    try {
+      const api = deps.api ?? defaultApi();
+      await api.changePassword({
+        body: {
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+          revokeOtherSessions: false,
+        },
+        headers: deps.headers,
+      });
+    } catch (error) {
+      const detail = [
+        (error as { body?: { message?: unknown } })?.body?.message,
+        error instanceof Error ? error.message : undefined,
+      ]
+        .filter((value): value is string => typeof value === "string")
+        .join(" ");
+      if (/invalid password|incorrect|wrong password|mismatch/i.test(detail)) {
+        return { ok: false, error: "Your current password wasn’t right.", field: "password" };
+      }
+      return apiFailure("change own password", error);
+    }
+
+    return { ok: true, user: target };
+  });
+}
+
+export async function revokeUserSessions(
+  actor: Actor,
+  userId: string,
+  deps: UserDeps,
+): Promise<{ ok: true; user: UserSummary; revoked: number } | UserFailure> {
+  if (actor.role !== "admin") return { ok: false, error: NOT_ADMIN_MESSAGE };
+
+  return serialized(async () => {
+    const target = findUser(userId);
+    if (!target) return { ok: false, error: "That account no longer exists." };
+
+    if (target.id === actor.id) {
+      let keepSessionId = deps.currentSessionId ?? null;
+      if (keepSessionId === null) {
+        const api = deps.api ?? defaultApi();
+        const current = api.getSession ? await api.getSession({ headers: deps.headers }).catch(() => null) : null;
+        keepSessionId = current?.session?.id ?? null;
+      }
+      if (!keepSessionId) {
+        return { ok: false, error: "Could not identify your current session." };
+      }
+
+      const result = getDb()
+        .delete(session)
+        .where(and(eq(session.userId, userId), ne(session.id, keepSessionId)))
+        .run();
+      return { ok: true, user: target, revoked: result.changes };
+    }
+
+    const result = getDb().delete(session).where(eq(session.userId, userId)).run();
+    return { ok: true, user: target, revoked: result.changes };
+  });
+}
+
+export async function deleteAccount(
+  actor: Actor,
+  userId: string,
+  deps: UserDeps,
+): Promise<UserMutationResult> {
+  if (actor.role !== "admin") return { ok: false, error: NOT_ADMIN_MESSAGE };
+
+  return serialized(async () => {
+    const target = findUser(userId);
+    if (!target) return { ok: false, error: "That account no longer exists." };
+    if (target.id === actor.id) return { ok: false, error: "You can't delete your own account." };
+
+    if (lastAdminReasonFromCount(target, countActiveAdmins())) {
+      return { ok: false, error: LAST_ADMIN_DELETE_MESSAGE };
+    }
+
+    try {
+      const api = deps.api ?? defaultApi();
+      await api.removeUser({ body: { userId }, headers: deps.headers });
+    } catch (error) {
+      return apiFailure("delete account", error);
+    }
+
+    getDb().transaction((tx) => {
+      tx.delete(session).where(eq(session.userId, userId)).run();
+      tx.update(request).set({ requestedBy: null }).where(eq(request.requestedBy, userId)).run();
+      tx.update(request).set({ decidedBy: null }).where(eq(request.decidedBy, userId)).run();
+    });
 
     return { ok: true, user: target };
   });
