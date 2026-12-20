@@ -231,6 +231,8 @@ async function requestJson<T>(
 export type RowSpec = {
   id: RowId;
   path: string;
+  /** Optional secondary endpoint tried only when `path` yields no usable titles. */
+  fallbackPath?: string;
   /** `null` only for trending, whose items carry their own `media_type`. */
   mediaType: MediaType | null;
   params: Record<string, string>;
@@ -240,7 +242,16 @@ export type RowSpec = {
    * keeps only directing and creating credits, which is the "More from …" lens.
    */
   select?: "cast" | "crew";
+  /** TMDB genre ids dropped from this row before ranking/limiting. */
+  excludeGenreIds?: ReadonlySet<number>;
+  /** Rank entries by popularity boosted by log vote count before limiting. */
+  rankByPopularityAndVotes?: boolean;
 };
+
+/** Non-scripted TV genres dropped from the "Airing this week" shelf. */
+const AIRING_EXCLUDED_GENRES = new Set([10763, 10764, 10766, 10767]); // News, Reality, Soap, Talk
+/** Non-acting genres dropped from a person's "More with …" cast rail. */
+const CAST_EXCLUDED_GENRES = new Set([99, 10763, 10764, 10766, 10767]); // Documentary, News, Reality, Soap, Talk
 
 /**
  * Every list the app renders, and the fixed cache row it lands in.
@@ -295,6 +306,8 @@ export const ROW_SPECS: readonly RowSpec[] = [
     mediaType: "tv",
     params: {},
     limit: BROWSE_LIMIT,
+    excludeGenreIds: AIRING_EXCLUDED_GENRES,
+    rankByPopularityAndVotes: true,
   },
 ];
 
@@ -387,7 +400,7 @@ function seasonRowSpec(id: RowId): RowSpec | null {
   };
 }
 
-/** The title page's "More like this" row: TMDB's own similar list. */
+/** The title page's "More like this" row: TMDB recommendations, falling back to similar. */
 const SIMILAR_ROW_PATTERN = /^similar:(movie|tv):(\d+)$/;
 /** A person's combined credits, narrowed by the lens the rail asks for. */
 const PERSON_ROW_PATTERN = /^person:(\d+):(cast|crew)$/;
@@ -410,7 +423,8 @@ function similarRowSpec(id: RowId): RowSpec | null {
 
   return {
     id,
-    path: `/${mediaType}/${tmdbId}/similar`,
+    path: `/${mediaType}/${tmdbId}/recommendations`,
+    fallbackPath: `/${mediaType}/${tmdbId}/similar`,
     mediaType,
     params: {},
     limit: BROWSE_LIMIT,
@@ -492,6 +506,86 @@ function byPopularity(a: unknown, b: unknown): number {
 }
 
 /**
+ * Character labels that mark a self/talk/host appearance rather than an acting
+ * role, without matching real roles like "Ghost", "Hostage" or "Self-Made Man".
+ */
+const SELF_OR_GUEST_CHARACTER =
+  /^(?:self|himself|herself|themselves|host|co-host|guest|guest host|panelist|contestant)(?:\s*(?:$|[(\/,]|-\s))/i;
+
+function hasExcludedGenre(value: unknown, excluded: ReadonlySet<number>): boolean {
+  if (!value || typeof value !== "object") return false;
+  const genreIds = (value as Record<string, unknown>).genre_ids;
+  if (!Array.isArray(genreIds)) return false;
+  return genreIds.some((id) => typeof id === "number" && excluded.has(id));
+}
+
+function isActingCastCredit(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (hasExcludedGenre(value, CAST_EXCLUDED_GENRES)) return false;
+
+  const record = value as Record<string, unknown>;
+  const rawCharacter = typeof record.character === "string" ? record.character.trim() : null;
+  if (rawCharacter && SELF_OR_GUEST_CHARACTER.test(rawCharacter)) return false;
+
+  if (record.media_type === "tv" && rawCharacter === "") {
+    const episodeCount = asNumber(record.episode_count);
+    if (episodeCount === null || episodeCount <= 2) return false;
+  }
+
+  return true;
+}
+
+/** Popularity boosted by log vote count, so known titles lead a rail. */
+function popularityVoteScore(value: unknown): number {
+  if (!value || typeof value !== "object") return 0;
+  const record = value as Record<string, unknown>;
+  const popularity = asNumber(record.popularity) ?? 0;
+  const voteCount = Math.max(0, asNumber(record.vote_count) ?? 0);
+  return popularity * Math.log10(voteCount + 10);
+}
+
+function byPopularityAndVotes(a: unknown, b: unknown): number {
+  return popularityVoteScore(b) - popularityVoteScore(a);
+}
+
+function toTitlesFromBody(body: Record<string, unknown>, spec: RowSpec): ShelfTitle[] {
+  let raw = spec.select
+    ? Array.isArray(body[spec.select])
+      ? [...(body[spec.select] as unknown[])]
+      : []
+    : Array.isArray(body.results)
+      ? [...(body.results as unknown[])]
+      : [];
+
+  if (spec.select === "crew") {
+    raw = raw.filter(isDirectingCredit).sort(byPopularity);
+  } else if (spec.select === "cast") {
+    raw = raw.filter(isActingCastCredit).sort(byPopularityAndVotes);
+  } else {
+    if (spec.excludeGenreIds) {
+      const excluded = spec.excludeGenreIds;
+      raw = raw.filter((entry) => !hasExcludedGenre(entry, excluded));
+    }
+    if (spec.rankByPopularityAndVotes) {
+      raw.sort(byPopularityAndVotes);
+    }
+  }
+
+  const seen = new Set<string>();
+  const titles: ShelfTitle[] = [];
+  for (const entry of raw) {
+    const title = toTitle(entry, spec.mediaType);
+    if (!title) continue;
+    const key = `${title.mediaType}:${title.tmdbId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    titles.push(title);
+    if (titles.length === spec.limit) break;
+  }
+  return titles;
+}
+
+/**
  * One list endpoint's titles, or a person's credits narrowed to one lens.
  *
  * A person can be credited twice on the same title (two roles, or an acting and
@@ -505,27 +599,16 @@ async function fetchList(
   fetchImpl: typeof fetch,
 ): Promise<ShelfTitle[]> {
   const body = await requestJson<Record<string, unknown>>(spec.path, spec.params, credential, fetchImpl);
-  const raw = spec.select
-    ? Array.isArray(body[spec.select])
-      ? [...(body[spec.select] as unknown[])].sort(byPopularity)
-      : []
-    : Array.isArray(body.results)
-      ? (body.results as unknown[])
-      : [];
-  const entries = spec.select === "crew" ? raw.filter(isDirectingCredit) : raw;
+  const titles = toTitlesFromBody(body, spec);
+  if (titles.length > 0 || !spec.fallbackPath) return titles;
 
-  const seen = new Set<string>();
-  const titles: ShelfTitle[] = [];
-  for (const entry of entries) {
-    const title = toTitle(entry, spec.mediaType);
-    if (!title) continue;
-    const key = `${title.mediaType}:${title.tmdbId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    titles.push(title);
-    if (titles.length === spec.limit) break;
-  }
-  return titles;
+  const fallbackBody = await requestJson<Record<string, unknown>>(
+    spec.fallbackPath,
+    spec.params,
+    credential,
+    fetchImpl,
+  );
+  return toTitlesFromBody(fallbackBody, spec);
 }
 
 export function fetchTrending(

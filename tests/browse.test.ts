@@ -1287,7 +1287,8 @@ describe("title rails", () => {
 
   it("builds a similar row and a person row from the page's title", () => {
     expect(rowSpecFor(similarRowId("movie", 634649))).toMatchObject({
-      path: "/movie/634649/similar",
+      path: "/movie/634649/recommendations",
+      fallbackPath: "/movie/634649/similar",
       mediaType: "movie",
       limit: 12,
     });
@@ -1296,6 +1297,110 @@ describe("title rails", () => {
       select: "cast",
     });
     expect(() => rowSpecFor("person:0:cast" as RowId)).toThrow(/Unknown metadata row/);
+  });
+
+  it("uses recommendations first and falls back to similar only when empty", async () => {
+    const recFetch = vi.fn(async (input: URL | RequestInfo) => {
+      const path = new URL(input.toString()).pathname;
+      if (path.endsWith("/recommendations")) {
+        return jsonResponse({
+          results: [{ ...listBody.results[0], id: 101, title: "Recommended Pick" }],
+        });
+      }
+      return jsonResponse({
+        results: [{ ...listBody.results[0], id: 202, title: "Similar Pick" }],
+      });
+    });
+
+    const fromRecs = await fetchRow(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      similarRowId("movie", 634649),
+      recFetch,
+    );
+    expect(fromRecs.map((title) => title.title)).toEqual(["Recommended Pick"]);
+    expect(recFetch).toHaveBeenCalledTimes(1);
+
+    const fallbackFetch = vi.fn(async (input: URL | RequestInfo) => {
+      const path = new URL(input.toString()).pathname;
+      if (path.endsWith("/recommendations")) return jsonResponse({ results: [] });
+      if (path.endsWith("/similar")) {
+        return jsonResponse({
+          results: [{ ...listBody.results[0], id: 202, title: "Similar Fallback" }],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const fromFallback = await fetchRow(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      similarRowId("movie", 634649),
+      fallbackFetch,
+    );
+    expect(fromFallback.map((title) => title.title)).toEqual(["Similar Fallback"]);
+    expect(fallbackFetch).toHaveBeenCalledTimes(2);
+
+    const errorFetch = vi.fn().mockResolvedValue(new Response("", { status: 500 }));
+    await expect(
+      fetchRow(
+        { value: V3_KEY, kind: "key", source: "settings" },
+        similarRowId("movie", 634649),
+        errorFetch,
+      ),
+    ).rejects.toBeInstanceOf(TmdbRequestError);
+    expect(errorFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters talk, news, reality, soap, documentary and self/guest cast credits and ranks by popularity and votes", async () => {
+    const noisyCredits = {
+      cast: [
+        { id: 1, media_type: "tv", name: "Late Night Talk", genre_ids: [10767], character: "Self - Guest", popularity: 900, vote_count: 500 },
+        { id: 2, media_type: "tv", name: "Morning News", genre_ids: [10763], character: "Self", popularity: 800, vote_count: 400 },
+        { id: 3, media_type: "tv", name: "Reality House", genre_ids: [10764], character: "Host", popularity: 700, vote_count: 300 },
+        { id: 4, media_type: "tv", name: "Daily Soap", genre_ids: [10766], character: "Dr. Bob", popularity: 600, vote_count: 200 },
+        { id: 5, media_type: "movie", name: "Making Of Doc", title: "Making Of Doc", genre_ids: [99], character: "Himself", popularity: 500, vote_count: 100 },
+        { id: 6, media_type: "tv", name: "Unnamed Guest Show", genre_ids: [35], character: "", episode_count: 1, popularity: 400, vote_count: 50 },
+        { id: 7, media_type: "tv", name: "Award Special", genre_ids: [35], character: "Herself (archive footage)", episode_count: 1, popularity: 350, vote_count: 50 },
+        { id: 8, media_type: "movie", title: "Obscure Indie", genre_ids: [18], character: "Hostage", popularity: 95, vote_count: 5 },
+        { id: 9, media_type: "movie", title: "Iconic Film", genre_ids: [28], character: "Ghost", popularity: 80, vote_count: 25000 },
+        { id: 10, media_type: "movie", title: "Self-Made Story", genre_ids: [18], character: "Self-Made Man", popularity: 60, vote_count: 1000 },
+      ],
+    };
+
+    const titles = await fetchRow(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      personRowId(3223, "cast"),
+      vi.fn().mockResolvedValue(jsonResponse(noisyCredits)),
+    );
+
+    expect(titles.map((title) => title.title)).toEqual([
+      "Iconic Film",
+      "Self-Made Story",
+      "Obscure Indie",
+    ]);
+  });
+
+  it("drops soaps, talk, news and reality shows from series-on-air and prefers higher popularity and votes", async () => {
+    const airing = {
+      results: [
+        { id: 10, name: "1990s Daily Soap", genre_ids: [10766], popularity: 500, vote_count: 200 },
+        { id: 11, name: "Late Talk Show", genre_ids: [10767], popularity: 450, vote_count: 150 },
+        { id: 12, name: "Evening News", genre_ids: [10763], popularity: 400, vote_count: 100 },
+        { id: 13, name: "Dating Reality", genre_ids: [10764], popularity: 350, vote_count: 100 },
+        { id: 14, name: "Small New Drama", genre_ids: [18], popularity: 90, vote_count: 3 },
+        { id: 15, name: "Flagship Drama", genre_ids: [18, 10765], popularity: 85, vote_count: 12000 },
+      ],
+    };
+
+    const titles = await fetchRow(
+      { value: V3_KEY, kind: "key", source: "settings" },
+      "series-on-air",
+      vi.fn().mockResolvedValue(jsonResponse(airing)),
+    );
+
+    expect(titles.map((title) => title.title)).toEqual([
+      "Flagship Drama",
+      "Small New Drama",
+    ]);
   });
 
   it("keeps cast credits in popularity order and drops a duplicate title", async () => {
