@@ -104,6 +104,7 @@ describe("GenreFilter & SeasonFilter", () => {
       }),
     );
 
+    expect(html).toContain("In season:");
     expect(html).toContain('href="/browse?type=films"');
     expect(html).toContain('aria-current="true"');
   });
@@ -189,6 +190,55 @@ describe("SearchResults edge states", () => {
     expect(html).toContain("No results on page 3.");
     expect(html).toContain("Back to page 1");
     expect(html).not.toContain("Nothing matches");
+  });
+
+  it("filters by type and Hide on Plex, sorts by year, and preserves params in pagination", () => {
+    const titles: ShelfTitle[] = [
+      { ...sampleTitle, tmdbId: 1, mediaType: "movie", title: "Old Film", year: 1984 },
+      { ...sampleTitle, tmdbId: 2, mediaType: "movie", title: "Plex Film", year: 2021 },
+      { ...sampleTitle, tmdbId: 3, mediaType: "tv", title: "New Series", year: 2024 },
+      { ...sampleTitle, tmdbId: 4, mediaType: "movie", title: "New Film", year: 2025 },
+    ];
+    const availability = new Map([["movie:2", ["plex" as const]]]);
+
+    const html = renderToStaticMarkup(
+      createElement(SearchResults, {
+        search: { query: "dune", page: 1, totalPages: 3, titles, state: "fresh" },
+        isAdmin: false,
+        availability,
+        filter: "films",
+        sort: "newest",
+        hidePlex: true,
+      }),
+    );
+
+    expect(html).toContain("New Film");
+    expect(html).toContain("Old Film");
+    expect(html).not.toContain("Plex Film");
+    expect(html).not.toContain("New Series");
+    expect(html.indexOf("New Film")).toBeLessThan(html.indexOf("Old Film"));
+    expect(html).toContain("Showing 2 of 4 on this page");
+    expect(html).toContain('href="/browse?q=dune&amp;type=films&amp;sort=newest&amp;hidePlex=1&amp;page=2"');
+  });
+
+  it("shows a Clear filters panel when filters hide every result on the page", () => {
+    const titles: ShelfTitle[] = [
+      { ...sampleTitle, tmdbId: 1, mediaType: "movie", title: "Plex Film", year: 2021 },
+    ];
+    const availability = new Map([["movie:1", ["plex" as const]]]);
+
+    const html = renderToStaticMarkup(
+      createElement(SearchResults, {
+        search: { query: "dune", page: 1, totalPages: 2, titles, state: "fresh" },
+        isAdmin: false,
+        availability,
+        hidePlex: true,
+      }),
+    );
+
+    expect(html).toContain("No matches on this page with the current filters.");
+    expect(html).toContain("Clear filters");
+    expect(html).toContain('href="/browse?q=dune&amp;hidePlex=1&amp;page=2"');
   });
 });
 

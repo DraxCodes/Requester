@@ -28,7 +28,7 @@ import { getSessionUser } from "@/server/auth/session";
 import { arrPresenceForTitles, ensureArrPresenceFresh } from "@/server/arr";
 import { availabilityForTitles } from "@/server/library";
 import { getBrowseSections, searchTitles } from "@/server/metadata";
-import { SearchResults } from "./search-results";
+import { SearchResults, parseHidePlex, parseSearchSort } from "./search-results";
 
 export const dynamic = "force-dynamic";
 
@@ -67,14 +67,25 @@ export default async function BrowsePage({
     genre?: string;
     sort?: string;
     season?: string;
+    hidePlex?: string;
   }>;
 }) {
-  const { q, page: rawPage, refresh, type, genre: rawGenre, sort: rawSort, season: rawSeason } =
-    await searchParams;
+  const {
+    q,
+    page: rawPage,
+    refresh,
+    type,
+    genre: rawGenre,
+    sort: rawSort,
+    season: rawSeason,
+    hidePlex: rawHidePlex,
+  } = await searchParams;
   const query = (q ?? "").trim();
   const requesting = query.length > 0;
   const page = Number.parseInt(rawPage ?? "1", 10) || 1;
   const filter = parseBrowseFilter(type);
+  const searchSort = parseSearchSort(rawSort);
+  const hidePlex = parseHidePlex(rawHidePlex);
   const season = parseBrowseSeason(rawSeason);
   const seasonDef = seasonBySlug(season);
   // A valid season owns the page when a URL carries both: the seasonal chip
@@ -207,7 +218,15 @@ export default async function BrowsePage({
       />
 
       {search ? (
-        <SearchResults search={search} isAdmin={isAdmin} availability={availability} arrPresence={arrPresence} />
+        <SearchResults
+          search={search}
+          isAdmin={isAdmin}
+          availability={availability}
+          arrPresence={arrPresence}
+          filter={filter}
+          sort={searchSort}
+          hidePlex={hidePlex}
+        />
       ) : null}
 
       {unconfigured ? (
@@ -248,6 +267,9 @@ export default async function BrowsePage({
                   season={season}
                   className="mt-0 sm:mt-0"
                 />
+              ) : null}
+              {!seasonOffSeason && inSeason.length > 0 ? (
+                <span aria-hidden="true" className="hidden h-5 w-px bg-border sm:block" />
               ) : null}
               <SeasonFilter
                 filter={filter}
