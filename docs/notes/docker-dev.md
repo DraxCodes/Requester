@@ -40,6 +40,19 @@ read it back from `:3001`, revert, read the original back, no restart.
 production mount. `dev-next` holds `.next`, so a production build in the same checkout and the
 container do not share it.
 
+## Stale `dev-next` causes an infinite HMR reload loop
+
+Because `dev-next` persists `/app/.next` across image rebuilds (`npm run dev:docker:update`),
+Turbopack kept old chunk lists and HMR graph state (seen at **675 MB** with bootstrap chunks dated
+days earlier than the container's source). On page load, the browser sent `turbopack-subscribe` for
+a stale chunk (e.g. `static/chunks/_1anvha4rlo79g._.js`), Turbopack replied with
+`{"type":"restart"}`, and the client hard-reloaded in a tight loop (~3 reloads/sec forever).
+
+`scripts/dev-live.mjs` now removes `.next/dev` on every startup (`clearDevCache()`, leaving the
+`/app/.next` volume mount point itself intact) after checking the database guard and applying
+migrations, before spawning `next dev`. Cold compile takes under a second and prevents stale
+Turbopack graph state from surviving rebuilds or restarts.
+
 ## Updating the dev snapshot
 
 The image bakes the source, so a committed feature is **not** on `:3001` by itself. With no
