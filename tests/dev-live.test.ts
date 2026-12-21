@@ -1,7 +1,13 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { devDatabaseIsIsolated } from "../src/server/auth/dev-login";
-import { devDatabaseIsIsolated as devLiveDatabaseIsIsolated, startLive } from "../scripts/dev-live.mjs";
+import {
+  clearDevCache,
+  devDatabaseIsIsolated as devLiveDatabaseIsIsolated,
+  startLive,
+} from "../scripts/dev-live.mjs";
 
 /**
  * `scripts/dev-live.mjs` applies migrations before starting the dev server, so
@@ -62,7 +68,7 @@ describe("startLive", () => {
   const stderrWrite = (spy: ReturnType<typeof vi.spyOn>) =>
     (spy.mock.calls as unknown[][]).map((call) => String(call[0])).join("");
 
-  it("migrates before the server starts listening", async () => {
+  it("migrates and clears stale .next/dev cache before the server starts listening", async () => {
     const order: string[] = [];
     const exit = vi.fn();
 
@@ -71,6 +77,9 @@ describe("startLive", () => {
       runMigration: async () => {
         order.push("migrate");
       },
+      cleanCache: () => {
+        order.push("clean");
+      },
       spawnServer: () => {
         order.push("serve");
         return fakeServer();
@@ -78,11 +87,12 @@ describe("startLive", () => {
       exit,
     });
 
-    expect(order).toEqual(["migrate", "serve"]);
+    expect(order).toEqual(["migrate", "clean", "serve"]);
     expect(exit).not.toHaveBeenCalled();
   });
 
-  it("does not start a server when the migration fails, and exits 1", async () => {
+  it("does not clear cache or start a server when the migration fails, and exits 1", async () => {
+    const cleanCache = vi.fn();
     const spawnServer = vi.fn();
     const exit = vi.fn();
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -92,27 +102,37 @@ describe("startLive", () => {
       runMigration: async () => {
         throw new Error("boom");
       },
+      cleanCache,
       spawnServer,
       exit,
     });
     stderr.mockRestore();
 
+    expect(cleanCache).not.toHaveBeenCalled();
     expect(spawnServer).not.toHaveBeenCalled();
     expect(exit).toHaveBeenCalledWith(1);
   });
 
-  it("neither migrates nor serves when the database path is not isolated", async () => {
+  it("neither migrates, clears cache, nor serves when the database path is not isolated", async () => {
     const runMigration = vi.fn();
+    const cleanCache = vi.fn();
     const spawnServer = vi.fn();
     const exit = vi.fn();
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
-    await startLive({ env: { DATABASE_PATH: "./data/requester.db" }, runMigration, spawnServer, exit });
+    await startLive({
+      env: { DATABASE_PATH: "./data/requester.db" },
+      runMigration,
+      cleanCache,
+      spawnServer,
+      exit,
+    });
 
     const written = stderrWrite(stderr);
     stderr.mockRestore();
 
     expect(runMigration).not.toHaveBeenCalled();
+    expect(cleanCache).not.toHaveBeenCalled();
     expect(spawnServer).not.toHaveBeenCalled();
     expect(exit).toHaveBeenCalledWith(1);
     expect(written).toContain("Refusing to start the live dev view");
@@ -125,6 +145,7 @@ describe("startLive", () => {
     await startLive({
       env: DEV_ENV,
       runMigration: async () => {},
+      cleanCache: () => {},
       spawnServer: () => ({
         kill: vi.fn(),
         on: (event: string, callback: (code?: number | null, signal?: NodeJS.Signals | null) => void) => {
@@ -147,6 +168,7 @@ describe("startLive", () => {
     await startLive({
       env: DEV_ENV,
       runMigration: async () => {},
+      cleanCache: () => {},
       spawnServer: () => ({
         kill: vi.fn(),
         on: (event: string, callback: (code?: number | null, signal?: NodeJS.Signals | null) => void) => {
@@ -164,5 +186,28 @@ describe("startLive", () => {
     expect(exit).toHaveBeenCalledWith(128 + (os.constants.signals.SIGTERM ?? 1));
     expect(process.listenerCount("SIGTERM")).toBe(beforeSigTerm);
     expect(process.listenerCount("SIGINT")).toBe(beforeSigInt);
+  });
+
+  it("clearDevCache removes stale .next/dev contents without failing when absent", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "requester-dev-cache-"));
+    try {
+      const devDir = path.join(tmp, ".next", "dev");
+      const prodDir = path.join(tmp, ".next", "standalone");
+      mkdirSync(devDir, { recursive: true });
+      mkdirSync(prodDir, { recursive: true });
+      writeFileSync(path.join(devDir, "stale.js"), "old");
+      writeFileSync(path.join(prodDir, "server.js"), "prod");
+
+      const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      clearDevCache(devDir);
+      // Second call when directory is already absent must be a silent no-op.
+      clearDevCache(devDir);
+      stdout.mockRestore();
+
+      expect(existsSync(devDir)).toBe(false);
+      expect(existsSync(path.join(prodDir, "server.js"))).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

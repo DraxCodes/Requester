@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -101,15 +101,39 @@ const REFUSAL_MESSAGE =
   "to .env.development.local and restart.\n";
 
 /**
- * The start-up sequence, with its three side effects passed in so a test can
- * assert the order without spawning anything. The invariant worth pinning is
- * that a migration runs and succeeds *before* the server listens: reversing it
- * gives the failure this file exists to prevent — a server serving an old
- * schema.
+ * Clears Turbopack's `.next/dev` output before `next dev` starts.
+ *
+ * In Docker dev, `dev-next` persists `/app/.next` across image rebuilds. Stale
+ * chunk manifests and HMR graph state from an older build cause Turbopack to
+ * emit `{"type":"restart"}` on every `turbopack-subscribe` frame, trapping the
+ * browser in a permanent reload loop. Removing only `.next/dev` leaves the
+ * mount point itself and any production build output under `.next/` untouched.
+ */
+export function clearDevCache(dir = resolve(".next/dev")) {
+  if (!existsSync(dir)) return;
+  try {
+    rmSync(dir, { recursive: true, force: true });
+    process.stdout.write("[requester] cleared stale .next/dev cache\n");
+  } catch (error) {
+    process.stderr.write(
+      `[requester] could not clear ${dir}: ${error instanceof Error ? error.message : error}\n`,
+    );
+  }
+}
+
+/**
+ * The start-up sequence, with its side effects passed in so a test can assert
+ * the order without spawning anything. The invariants worth pinning are:
+ * - the database guard refuses before anything touches disk or migrates;
+ * - a migration runs and succeeds *before* the server listens (reversing it
+ *   serves an old schema);
+ * - `.next/dev` is cleared *before* `next dev` starts so stale Turbopack chunks
+ *   cannot trigger an infinite HMR restart loop.
  *
  * @param {{
  *   env?: Record<string, string | undefined>,
  *   runMigration?: () => Promise<void>,
+ *   cleanCache?: () => void,
  *   spawnServer?: () => { kill: (signal: string) => void, on: (event: string, cb: (code?: number | null, signal?: NodeJS.Signals | null) => void) => void },
  *   exit?: (code: number) => void,
  * }} [options]
@@ -117,6 +141,7 @@ const REFUSAL_MESSAGE =
 export async function startLive({
   env = process.env,
   runMigration = () => run(process.execPath, ["scripts/migrate.mjs"]),
+  cleanCache = () => clearDevCache(),
   spawnServer = startNextDev,
   exit = (code) => process.exit(code),
 } = {}) {
@@ -135,6 +160,8 @@ export async function startLive({
     exit(1);
     return;
   }
+
+  cleanCache();
 
   const server = spawnServer();
   const onSigTerm = () => server.kill("SIGTERM");
