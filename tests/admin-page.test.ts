@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { WeeklyChart } from "@/components/admin/weekly-chart";
 import { parsePage } from "@/server/admin/page";
 
 /**
@@ -47,5 +50,20 @@ describe("parsePage", () => {
     expect(parsePage("1", 23, -5).pageSize).toBe(1);
     expect(parsePage("1", 23, 1_000).pageSize).toBe(100);
     expect(parsePage("1", 23, 10).pageSize).toBe(10);
+  });
+});
+
+describe("WeeklyChart", () => {
+  it("renders SVG bar titles as a single text node without SSR comment separators", () => {
+    const html = renderToStaticMarkup(
+      createElement(WeeklyChart, {
+        weeks: [{ start: Date.UTC(2026, 11, 14), movie: 3, tv: 1 }],
+        historyTotal: 4,
+      }),
+    );
+
+    expect(html).toContain("<title>3 films in the week of 14 Dec</title>");
+    expect(html).toContain("<title>1 series in the week of 14 Dec</title>");
+    expect(html).not.toMatch(/<title>[^<]*<!--/);
   });
 });

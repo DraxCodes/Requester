@@ -94,6 +94,8 @@ export function WeeklyChart({ weeks, historyTotal }: { weeks: WeekBucket[]; hist
               const filmHeight = (week.movie / max) * PLOT_HEIGHT;
               const seriesHeight = (week.tv / max) * PLOT_HEIGHT;
               const x = index * slot + (slot - BAR_WIDTH) / 2;
+              const filmTitle = `${plural(week.movie, "film", "films")} in the week of ${weekLabel(week.start)}`;
+              const seriesTitle = `${plural(week.tv, "series", "series")} in the week of ${weekLabel(week.start)}`;
               return (
                 <g key={week.start} data-week={index}>
                   {filmHeight > 0 ? (
@@ -105,9 +107,7 @@ export function WeeklyChart({ weeks, historyTotal }: { weeks: WeekBucket[]; hist
                       rx="1.5"
                       className="fill-accent"
                     >
-                      <title>
-                        {plural(week.movie, "film", "films")} in the week of {weekLabel(week.start)}
-                      </title>
+                      <title>{filmTitle}</title>
                     </rect>
                   ) : null}
                   {seriesHeight > 0 ? (
@@ -119,9 +119,7 @@ export function WeeklyChart({ weeks, historyTotal }: { weeks: WeekBucket[]; hist
                       rx="1.5"
                       className="fill-muted"
                     >
-                      <title>
-                        {plural(week.tv, "series", "series")} in the week of {weekLabel(week.start)}
-                      </title>
+                      <title>{seriesTitle}</title>
                     </rect>
                   ) : null}
                 </g>
